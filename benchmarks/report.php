@@ -16,12 +16,13 @@ $fixtures = [
     'dashboard' => 'Dashboard (flexbox, grid, CSS bars, inline SVG)',
     'fonts-images' => 'Custom font + PNG/JPEG',
 ];
-$engines = ['dompdf' => 'dompdf', 'chrome' => 'Chrome (headless)', 'fulgur' => 'fulgur-cli 0.41 (stand-in for htmlpdf)'];
+$engines = ['dompdf' => 'dompdf', 'chrome' => 'Chrome (headless)', 'fulgur' => 'fulgur-cli 0.41 (raw engine)', 'htmlpdf' => 'htmlpdf (our CLI on fulgur 0.41)'];
 
 // ---- environment ---------------------------------------------------------------------------------
 $envFile = "$root/results/env.json";
 $env = is_file($envFile) ? json_decode((string) file_get_contents($envFile), true) : [];
 if (getenv('HOST_CPU') !== false) {
+    $fullRunDate = $env['date'] ?? null;   // a filtered run must not overwrite the date of the full run
     $env = [
         'host_cpu' => getenv('HOST_CPU'),
         'host_os' => getenv('HOST_OS'),
@@ -31,7 +32,7 @@ if (getenv('HOST_CPU') !== false) {
         'image' => getenv('BENCH_IMAGE') ?: 'rustpdf-bench',
         'memory_cap' => getenv('BENCH_MEMORY') ?: '4g',
         'timeout' => getenv('BENCH_TIMEOUT') ?: '900',
-        'date' => gmdate('Y-m-d H:i') . ' UTC',
+        'date' => (getenv('BENCH_FILTERED') === '1' && $fullRunDate) ? $fullRunDate : gmdate('Y-m-d H:i') . ' UTC',
     ];
     file_put_contents($envFile, json_encode($env, JSON_PRETTY_PRINT) . "\n");
 }
@@ -87,8 +88,9 @@ foreach ($runs as $fx => $byEng) {
 
 // ---- write markdown ---------------------------------------------------------------------------------
 $md = "# Benchmark results\n\n";
-$md .= "> **The Rust column is the raw `fulgur` 0.41 CLI**, standing in for our future `htmlpdf` binary (which does not exist yet). "
-    . "These are baseline numbers: dompdf and Chrome are the real competitors, fulgur-cli is the engine we will wrap.\n\n";
+$md .= "> Two Rust columns: **fulgur-cli** is the raw `fulgur` 0.41 CLI (plus a shell runner that registers assets), **htmlpdf** is our own binary "
+    . "(`rust/`, fulgur 0.41 as a library) with no asset scanning in the runner. The difference between them is the cost of our layer. "
+    . "dompdf and Chrome are the real competitors.\n\n";
 
 $md .= "## Environment\n\n";
 $versions = [];
@@ -101,10 +103,16 @@ $md .= '| Container memory cap | **`--memory ' . ($env['memory_cap'] ?? '4g') . 
 $md .= '| Per-run timeout | ' . ($env['timeout'] ?? '900') . " s |\n";
 $md .= '| dompdf | ' . ($versions['dompdf'] ?? '-') . ", `memory_limit=-1`, `chroot` = fixtures dir, `isRemoteEnabled=false`, A4 |\n";
 $md .= '| Chrome | ' . ($versions['chrome'] ?? '-') . ", `--headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf` |\n";
-$md .= '| fulgur | ' . ($versions['fulgur'] ?? '-') . " (prebuilt CLI, `fulgur render`) |\n";
+$md .= '| fulgur-cli | ' . ($versions['fulgur'] ?? '-') . " (prebuilt CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |\n";
+$md .= '| htmlpdf | ' . ($versions['htmlpdf'] ?? '-') . " (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>, system_fonts: true}`, paper from each fixture's `@page`) |\n";
+$measured = [];
+foreach ($runs as $byEng) { foreach ($byEng as $e => $list) { foreach ($list as $r) { if (isset($r['measured_at'])) { $measured[$e] = max($measured[$e] ?? '', $r['measured_at']); } } } }
+$when = [];
+foreach ($engines as $e => $label) { if (isset($versions[$e])) { $when[] = "$label: " . ($measured[$e] ?? 'earlier full run (' . ($env['date'] ?? '?') . ')'); } }
+$md .= '| Measured | ' . implode('; ', $when) . " |\n";
 $md .= "| Method | 3 runs per (fixture, engine), median reported; `table-20k` 1 run. Wall time and max RSS from GNU `time` around the whole process (all engines measured the same way). |\n\n";
 $md .= "Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest single process it waited for, not the sum). "
-    . "`PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur).\n\n";
+    . "`PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur/htmlpdf).\n\n";
 
 $md .= "## Results\n\n";
 $md .= "| Fixture | Engine | Status | Wall (s) | Max RSS (MB) | PHP peak (MB) | PDF (KB) | Pages | Diff vs Chrome (RMSE) |\n|---|---|---|---:|---:|---:|---:|---:|---:|\n";
@@ -134,6 +142,10 @@ foreach ($fixtures as $fx => $title) {
     $d = $agg[$fx]['dompdf'] ?? null; $c = $agg[$fx]['chrome'] ?? null; $f = $agg[$fx]['fulgur'] ?? null;
     if (!$f || !$f['wall']) { continue; }
     $line = "- **$fx**: fulgur-cli " . fmt($f['wall']) . ' s, ' . fmt($f['rss_mb'], 0) . ' MB RSS, ' . ($f['pages'] ?? '?') . ' pages';
+    $h2 = $agg[$fx]['htmlpdf'] ?? null;
+    if ($h2 && $h2['wall'] !== null) {
+        $line .= '; htmlpdf ' . fmt($h2['wall']) . ' s, ' . fmt($h2['rss_mb'], 0) . ' MB RSS, ' . ($h2['pages'] ?? '?') . ' pages';
+    }
     if ($d) {
         $line .= $d['wall'] !== null
             ? '; dompdf ' . fmt($d['wall']) . ' s (' . fmt($d['wall'] / $f['wall'], 1) . 'x), ' . fmt($d['rss_mb'], 0) . ' MB RSS, ' . ($d['pages'] ?? '?') . ' pages'
@@ -148,8 +160,24 @@ foreach ($fixtures as $fx => $title) {
 }
 $md .= "\n";
 
+// ---- overhead of our layer ------------------------------------------------------------------------
+$md .= "## Overhead of our layer (htmlpdf vs fulgur-cli)\n\n";
+$md .= "Same engine, same fixtures. fulgur-cli is the raw CLI driven by a shell/grep runner; htmlpdf adds options parsing, an HTML parse to find assets "
+    . "(skipped when the document has no `<img>`, `url(` or `<link`), chroot checks, stdout capture and an atomic file write.\n\n";
+$md .= "| Fixture | fulgur-cli wall (s) | htmlpdf wall (s) | Delta | fulgur-cli RSS (MB) | htmlpdf RSS (MB) | Pages (cli / htmlpdf) | PDF KB (cli / htmlpdf) |\n|---|---:|---:|---:|---:|---:|---:|---:|\n";
+foreach ($fixtures as $fx => $title) {
+    $f = $agg[$fx]['fulgur'] ?? null; $h = $agg[$fx]['htmlpdf'] ?? null;
+    if (!$f || !$h || $f['wall'] === null || $h['wall'] === null) { continue; }
+    $delta = $h['wall'] - $f['wall'];
+    $md .= sprintf("| %s | %s | %s | %s%s s (%s%s%%) | %s | %s | %s / %s | %s / %s |\n", $fx, fmt($f['wall']), fmt($h['wall']),
+        $delta >= 0 ? '+' : '-', fmt(abs($delta)), $delta >= 0 ? '+' : '-', fmt(abs($delta) / max($f['wall'], 0.001) * 100, 0),
+        fmt($f['rss_mb'], 0), fmt($h['rss_mb'], 0), $f['pages'] ?? '-', $h['pages'] ?? '-', fmt($f['size_kb'], 0), fmt($h['size_kb'], 0));
+}
+$md .= "\nWall times of a few tens of milliseconds are dominated by process start-up and noise (3 runs, median); the large fixtures show the real overhead. "
+    . "fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops (see the visual findings). htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.\n\n";
+
 // ---- montages ---------------------------------------------------------------------------------------
-$md .= "## Visual comparison (page 1, 72 dpi: Chrome | dompdf | fulgur-cli)\n\n";
+$md .= "## Visual comparison (page 1, 72 dpi: Chrome | dompdf | fulgur-cli | htmlpdf)\n\n";
 foreach ($fixtures as $fx => $title) {
     if (!is_file("$root/results/montage/$fx.png")) { continue; }
     $md .= "### $fx\n\n$title\n\n![$fx](results/montage/$fx.png)\n\n";
@@ -158,11 +186,17 @@ foreach ($fixtures as $fx => $title) {
     if ($noise) {
         $md .= "fulgur stderr: `{$noise[0]}` (" . count($noise) . " line(s) in the last 8 kept); exit code 0 and PDF written.\n\n";
     }
+    $h = $agg[$fx]['htmlpdf'] ?? null;
+    if ($h && $h['stderr_lines'] > 0) {
+        $codes = [];
+        foreach (explode("\n", $h['stderr']) as $l) { $j = json_decode($l, true); if (is_array($j)) { $codes[$j['code'] ?? '?'] = ($codes[$j['code'] ?? '?'] ?? 0) + 1; } }
+        $md .= "htmlpdf stderr: {$h['stderr_lines']} JSON diagnostic line(s) (" . implode(', ', array_map(fn ($k, $v) => "`$k` x$v", array_keys($codes), $codes)) . "); the PDF is the only thing on stdout.\n\n";
+    }
 }
 if (is_file("$root/visual-findings.md")) {
     $md .= trim((string) file_get_contents("$root/visual-findings.md")) . "\n\n";
 }
-$md .= "## Reproduce\n\n```bash\nbash benchmarks/run.sh            # everything\nbash benchmarks/run.sh --fixture invoice --engine fulgur --runs 1\n```\n\nSee `benchmarks/NOTES.md` for methodology, fulgur behaviour notes and known limitations.\n";
+$md .= "## Reproduce\n\n```bash\nbash benchmarks/run.sh            # everything\nbash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept\n```\n\nSee `benchmarks/NOTES.md` for methodology, fulgur behaviour notes and known limitations.\n";
 
 file_put_contents("$root/RESULTS.md", $md);
 echo "RESULTS.md written (" . strlen($md) . " bytes)\n";

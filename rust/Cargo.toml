@@ -1,0 +1,35 @@
+[package]
+name = "htmlpdf"
+version = "0.1.0"
+edition = "2021"
+description = "HTML to PDF command line wrapper around the fulgur engine"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "htmlpdf"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned exactly: fulgur is 0.x and may break its API (or its rendering) in any minor.
+fulgur = "=0.41.0"
+base64 = "0.22"
+html5ever = "0.35"
+imagesize = "0.13"
+libc = "0.2"
+log = "0.4"
+markup5ever_rcdom = "0.35.0"
+percent-encoding = "2"
+serde_json = "1"
+skrifa = "0.47"
+
+[dev-dependencies]
+lopdf = "0.45"
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

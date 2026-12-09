@@ -1,14 +1,15 @@
 {
     "fixture": "report-50-gcpm",
     "engine": "fulgur",
-    "engine_label": "fulgur-cli 0.41 (stand-in for htmlpdf)",
+    "engine_label": "fulgur-cli 0.41 (raw engine)",
     "engine_version": "fulgur 0.41.0",
+    "measured_at": "2026-12-09 23:11 UTC",
     "run": 3,
     "status": "ok",
     "exit_code": 0,
-    "wall_seconds": 0.85,
+    "wall_seconds": 0.69,
     "inprocess_seconds": null,
-    "rss_kb": 69536,
+    "rss_kb": 68936,
     "php_peak_bytes": null,
     "pdf_bytes": 220568,
     "pages": 50,
@@ -16,5 +17,5 @@
     "stderr_lines": 103,
     "stderr_tail": "ERROR: Unexpected token\nERROR: Unexpected token\nERROR: Unexpected token\nERROR: Unexpected token\nERROR: Unexpected token\nERROR: Unexpected token\nERROR: Unexpected token\nPDF written to /tmp/bench-run/report-50-gcpm.fulgur.pdf",
     "timeout_seconds": 900,
-    "time_output": "wall=0.85 rss=69536"
+    "time_output": "wall=0.69 rss=68936"
 }

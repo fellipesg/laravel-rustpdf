@@ -2,7 +2,7 @@
 # Benchmark entrypoint (host). Builds the image, generates fixtures, runs the suite inside Docker,
 # compares page 1 against Chrome and writes RESULTS.md.
 #
-#   bash benchmarks/run.sh [--fixture a,b] [--engine dompdf,chrome,fulgur] [--runs 3] [--runs-big 1]
+#   bash benchmarks/run.sh [--fixture a,b] [--engine dompdf,chrome,fulgur,htmlpdf] [--runs 3] [--runs-big 1]
 #                          [--timeout 900] [--memory 4g] [--skip-build]
 set -euo pipefail
 
@@ -27,6 +27,16 @@ done
 
 [ "$BUILD" = 1 ] && docker build -t "$IMAGE" "$HERE"
 
+# htmlpdf is our own static binary, built by `scripts/rust.sh build` and mounted into the container.
+ROOT="$(cd "$HERE/.." && pwd)"
+case "$(uname -m)" in arm64|aarch64) ARCH=aarch64 ;; *) ARCH=x86_64 ;; esac
+if [ -z "$ENGINE" ] || [[ ",$ENGINE," == *",htmlpdf,"* ]]; then
+  [ -x "$ROOT/bin/htmlpdf-linux-$ARCH" ] || { echo "missing $ROOT/bin/htmlpdf-linux-$ARCH: run scripts/rust.sh build first" >&2; exit 1; }
+fi
+mkdir -p "$ROOT/bin"
+FILTERED=0
+if [ -n "$FIXTURE" ] || [ -n "$ENGINE" ]; then FILTERED=1; fi
+
 # A full run starts from a clean results dir; a filtered run only replaces what it re-measures.
 mkdir -p "$HERE/results"
 if [ -z "$FIXTURE" ] && [ -z "$ENGINE" ]; then
@@ -45,10 +55,10 @@ HOST_DOCKER_CPUS="$(docker info --format '{{.NCPU}}')"
 HOST_DOCKER_MEM="$(docker info --format '{{.MemTotal}}' | awk '{printf "%.1f GB", $1/1073741824}')"
 
 docker run --rm --memory "$MEMORY" --memory-swap "$MEMORY" \
-  -v "$HERE:/bench" -w /bench \
+  -v "$HERE:/bench" -v "$ROOT/bin:/opt/htmlpdf:ro" -w /bench \
   -e HOST_CPU="$HOST_CPU" -e HOST_OS="$HOST_OS" -e HOST_DOCKER="$HOST_DOCKER" \
   -e HOST_DOCKER_CPUS="$HOST_DOCKER_CPUS" -e HOST_DOCKER_MEM="$HOST_DOCKER_MEM" \
-  -e BENCH_IMAGE="$IMAGE" -e BENCH_MEMORY="$MEMORY" -e BENCH_TIMEOUT="$TIMEOUT" \
+  -e BENCH_IMAGE="$IMAGE" -e BENCH_MEMORY="$MEMORY" -e BENCH_TIMEOUT="$TIMEOUT" -e BENCH_FILTERED="$FILTERED" \
   "$IMAGE" bash -c '
     set -e
     php fixtures/generate.php

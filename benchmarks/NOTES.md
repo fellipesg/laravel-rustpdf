@@ -7,6 +7,7 @@ Methodology, observed engine behaviour and known limitations. The numbers are in
 `bash benchmarks/run.sh` builds `benchmarks/Dockerfile` (`debian:trixie`, arm64 or x86_64), then runs everything inside one
 container started with `--memory 4g` (and the same value as `--memory-swap`, so there is no swap to hide behind):
 
+0. (host) `run.sh` checks that `bin/htmlpdf-linux-<arch>` exists (build it with `scripts/rust.sh build`) and mounts `bin/` read-only at `/opt/htmlpdf`.
 1. `fixtures/generate.php` writes the three large fixtures (`report-50-fixed`, `report-50-gcpm`, `table-20k`); they are gitignored.
 2. `runners/suite.php` runs every (fixture, engine) pair `--runs` times (default 3; `table-20k` defaults to 1 via `--runs-big`).
    Every runner is wrapped identically: `/usr/bin/time` around `timeout -k 10 900 <runner>`. So wall time and max RSS come from GNU time
@@ -15,6 +16,11 @@ container started with `--memory 4g` (and the same value as `--memory-swap`, so 
 3. `compare/compare.php` rasterizes page 1 at 72 dpi (`pdftoppm`), scores each engine against Chrome with ImageMagick
    (`compare -metric RMSE`, normalized 0..1, and the share of pixels differing under a 10% fuzz) and builds the montage.
 4. `report.php` turns `results/*.json` into `RESULTS.md`. Hand-written visual findings are in `visual-findings.md` and are included verbatim.
+
+A filtered run (`--engine` and/or `--fixture`) only replaces the (fixture, engine) pairs it re-measures: it deletes those pairs' old run files first, leaves every
+other engine's JSON alone, keeps the full run's date in `results/env.json`, and rebuilds the montages and `RESULTS.md` from everything on disk (the `Measured`
+row of `RESULTS.md` says which engine was measured when). Page-1 PNGs are re-rasterized from `results/pdf/`, which is local and gitignored: a filtered run
+needs the other engines' PDFs from an earlier run on the same machine to rebuild their tiles.
 
 Raw JSON (one file per run) and the page-1 PNGs/montages are committed; PDFs are not (`results/pdf/` is gitignored; only run 1's PDF is kept).
 
@@ -31,11 +37,18 @@ rss_kb, php_peak_bytes (dompdf only), pdf_bytes, pages (pdfinfo), stderr_lines, 
   (Docker's small `/dev/shm`) and a throw-away `--user-data-dir`. It is the fidelity reference. **Its RSS is approximate**: Chromium is
   multi-process, and GNU time reports the largest process it waited for, not the sum. Chromium also prints dbus/UPower errors in
   every container run; the suite drops those lines from `stderr_tail`.
-- **fulgur**: the raw `fulgur render` CLI, labelled `fulgur-cli 0.41 (stand-in for htmlpdf)`. Our own binary does not exist yet.
+- **fulgur**: the raw `fulgur render` CLI (prebuilt, glibc), labelled `fulgur-cli 0.41 (raw engine)`. Its runner (`runners/fulgur.sh`) greps the HTML for
+  assets and passes `-i` / `-f`; that scanning is part of its time.
+- **htmlpdf**: our own binary (`rust/`, fulgur 0.41 as a library), the static musl build from `scripts/rust.sh build`, run as
+  `htmlpdf render --input <html> --output <pdf> --options '{"base_path":"<fixtures dir>","system_fonts":true}'` (`runners/htmlpdf.sh`). **No asset scanning in the
+  runner**: finding, chroot-checking and registering assets is the binary's job. `system_fonts` is on only because the fixtures ask for DejaVu Sans, which fulgur-cli
+  also finds as a system font; paper comes from each fixture's `@page`. The gap between this row and fulgur-cli is the cost of our layer (options, an HTML parse
+  for asset discovery when the document has `<img`/`url(`/`<link`, the stdout capture, the atomic write).
 
 ## fulgur behaviour our `htmlpdf` has to handle
 
-Observed with fulgur 0.41.0 (prebuilt CLI, Debian trixie), all by experiment.
+Observed with fulgur 0.41.0 (prebuilt CLI, Debian trixie), all by experiment. `htmlpdf` now handles items 1 to 3 (see `rust/README.md`: what fulgur's `base_path`
+does by itself, what the binary adds, and the JPEG workaround); items 4 to 7 are engine limitations that are documented, not patched.
 
 1. **No relative asset resolution.** `<img src="assets/logo.png">` and `@font-face { src: url("assets/x.ttf") }` are **not** resolved against
    the HTML file's directory, neither when run from the same directory nor from another one. With no flags the PDF is written, exit code 0,
@@ -45,18 +58,24 @@ Observed with fulgur 0.41.0 (prebuilt CLI, Debian trixie), all by experiment.
    `fulgur.sh` therefore scans the HTML for `<img src="...">` and `url(...)` and passes the local files it finds (skipping `data:` and `http(s):`).
    If the file named in `-i` does not exist fulgur prints `Warning: failed to load image ...`; if the image is never registered there is no message at all.
    Our CLI needs a base-path resolver (and a policy for remote URLs and for `chroot`-style escapes, like dompdf's).
+   **Update (library API):** `Engine::builder().base_path(..)` makes fulgur resolve `<link rel="stylesheet">` and `@import` itself (refusing paths outside the base),
+   but still not `<img>`, CSS `url()` images or `@font-face`; `@font-face` is not implemented at all (fonts match by the name inside the font file), and `data:`
+   URIs do not work for `<img>` or CSS images. `htmlpdf` implements all of that on top.
 2. **JPEG without explicit dimensions collapses.** `<img src="photo.jpg" style="width:300px">` (or `width=` only, or no size) renders nothing and
    takes zero height, even though the file is registered and valid. The same JPEG with both `width` and `height` attributes renders. PNG and GIF
    size correctly from CSS `width` alone. `fonts-images.html` deliberately uses CSS width only (that is how templates are written), so
-   fulgur shows no JPEG there. The CLI should read image intrinsic sizes itself and inject `width`/`height`, or this has to be fixed upstream.
-3. **stderr noise.** `ERROR: Unexpected token` is printed, exit code 0, PDF written and correct. Cause found: it is emitted for the CSS Paged Media
-   `@page { @top-center {...} @bottom-right {...} }` block (the nested margin-box at-rules; it appears once per rule in `report-50-gcpm`, 7 lines),
-   and never for the other fixtures. The margin boxes themselves are still parsed and rendered, so it is a cosmetic parser diagnostic.
-   stderr also always contains `PDF written to <path>`. Our CLI must not treat stderr output as failure; use the exit code and the output file.
+   fulgur shows no JPEG there. **Update:** adding `width`/`height` attributes is not enough (attributes plus a CSS `width` still collapse); `htmlpdf` adds
+   `aspect-ratio: w/h` from the file header (and the attributes when the author gave neither). Details and the guard test: `rust/README.md`.
+3. **`ERROR: ...` noise.** `ERROR: Unexpected token` is printed, exit code 0, PDF written and correct. It is html5ever's HTML parse-error report, which blitz-html
+   prints with `println!`, i.e. on **stdout** (an earlier version of this note said stderr). `htmlpdf` therefore captures
+   fd 1 during the render and reports each line as an `engine` warning, so a PDF on stdout is never corrupted. It appears for the `@page { @top-center ... }`
+   block in `report-50-gcpm` (7 lines) and for any document with misnested or unusual markup. The CLI also prints `PDF written to <path>` on stderr;
+   `htmlpdf` has no such line. Our CLI must not treat engine output as failure; use the exit code and the output file.
 4. **Margin boxes are misplaced** (known upstream, `:right` pages): `@top-center` renders at the top-left edge and `@bottom-right` at the bottom-left.
 5. **`position: fixed` is not repeated per page like dompdf does**, and `counter(pages)` in generated content is not supported (see `visual-findings.md`).
 6. **`border-collapse: collapse` is ignored** (borders double), floats and `display: table` blocks in the invoice differ from Chrome (see findings).
-7. **glibc >= 2.39** for the prebuilt gnu binaries (hence `debian:trixie`).
+7. **glibc >= 2.39** for the prebuilt gnu binaries (hence `debian:trixie`). `htmlpdf` is a static musl build and runs on `debian:bookworm-slim` and `alpine`.
+   A static binary cannot use the engine's system-font discovery (fontconfig via `dlopen`), so `htmlpdf` scans the font directories itself for `system_fonts: true`.
 8. Performance and memory: see `RESULTS.md`. The memory is in the Rust process; PHP memory stays flat.
 
 ## Fixture notes

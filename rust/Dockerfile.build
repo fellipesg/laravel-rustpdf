@@ -1,0 +1,12 @@
+# Static musl build of htmlpdf. Used by `scripts/rust.sh build`, which builds this image and runs
+# cargo inside it with the repository mounted (the image itself only carries the toolchain).
+#
+# rust:1-alpine is a musl toolchain, so on an arm64 host this produces aarch64-unknown-linux-musl
+# and on an x86_64 host x86_64-unknown-linux-musl. Rust's musl targets link statically by default
+# (do not set RUSTFLAGS=-C target-feature=+crt-static: it also applies to proc-macros, which then
+# fail to build). `scripts/rust.sh build` prints `file` and `ldd` output to prove the result.
+FROM rust:1-alpine
+
+RUN apk add --no-cache musl-dev build-base file python3
+
+WORKDIR /repo/rust

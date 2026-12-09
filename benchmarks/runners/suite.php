@@ -2,7 +2,7 @@
 /**
  * Suite driver (runs inside the container). One JSON per (fixture, engine, run) in results/.
  *
- *   php runners/suite.php [--fixture=a,b] [--engine=dompdf,chrome,fulgur] [--runs=3] [--runs-big=1] [--timeout=900]
+ *   php runners/suite.php [--fixture=a,b] [--engine=dompdf,chrome,fulgur,htmlpdf] [--runs=3] [--runs-big=1] [--timeout=900]
  *
  * Runner contract: a runner takes <input.html> <output.pdf>, exits 0 and writes the PDF on success.
  * This driver wraps every runner identically in `timeout` and GNU time, so wall time and max RSS are
@@ -13,7 +13,7 @@ declare(strict_types=1);
 $root = dirname(__DIR__);
 $opts = getopt('', ['fixture::', 'engine::', 'runs::', 'runs-big::', 'timeout::']);
 $allFixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images'];
-$allEngines = ['dompdf', 'chrome', 'fulgur'];
+$allEngines = ['dompdf', 'chrome', 'fulgur', 'htmlpdf'];
 $fixtures = !empty($opts['fixture']) ? explode(',', $opts['fixture']) : $allFixtures;
 $engines = !empty($opts['engine']) ? explode(',', $opts['engine']) : $allEngines;
 $runs = (int) ($opts['runs'] ?? 3);
@@ -24,11 +24,13 @@ $versions = [
     'dompdf' => 'dompdf ' . trim((string) shell_exec("composer --working-dir=/opt/bench show dompdf/dompdf 2>/dev/null | awk '/^versions/{print \$4}'")) . ' (PHP ' . PHP_VERSION . ')',
     'chrome' => trim((string) shell_exec('chromium --version 2>/dev/null')),
     'fulgur' => trim((string) shell_exec('fulgur --version 2>/dev/null')),
+    'htmlpdf' => trim(str_replace("\n", ' / ', trim((string) shell_exec('/opt/htmlpdf/htmlpdf-linux-$(uname -m) --version 2>/dev/null')))),
 ];
 $labels = [
     'dompdf' => 'dompdf',
     'chrome' => 'Chrome (headless)',
-    'fulgur' => 'fulgur-cli 0.41 (stand-in for htmlpdf)',
+    'fulgur' => 'fulgur-cli 0.41 (raw engine)',
+    'htmlpdf' => 'htmlpdf (our CLI on fulgur 0.41)',
 ];
 
 @mkdir("$root/results/pdf", 0777, true);
@@ -43,6 +45,10 @@ foreach ($fixtures as $fx) {
     }
     foreach ($engines as $eng) {
         $n = $fx === 'table-20k' ? $runsBig : $runs;
+        // A filtered run replaces this pair's results: drop stale run files (e.g. run2/run3 of an earlier 3-run measurement).
+        foreach (glob("$root/results/$fx.$eng.run*.json") ?: [] as $old) {
+            @unlink($old);
+        }
         for ($i = 1; $i <= $n; $i++) {
             $pdf = "$tmp/$fx.$eng.pdf";
             $timeFile = "$tmp/time.txt";
@@ -56,6 +62,7 @@ foreach ($fixtures as $fx) {
                 'dompdf' => sprintf('php -d memory_limit=-1 %s %s %s %s', escapeshellarg("$root/runners/dompdf.php"), escapeshellarg($html), escapeshellarg($pdf), escapeshellarg($metrics)),
                 'chrome' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/chrome.sh"), escapeshellarg($html), escapeshellarg($pdf)),
                 'fulgur' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/fulgur.sh"), escapeshellarg($html), escapeshellarg($pdf)),
+                'htmlpdf' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/htmlpdf.sh"), escapeshellarg($html), escapeshellarg($pdf)),
             };
             // GNU time wraps timeout, so wall/RSS survive a timeout kill.
             $full = sprintf(
@@ -104,6 +111,7 @@ foreach ($fixtures as $fx) {
                 'engine' => $eng,
                 'engine_label' => $labels[$eng],
                 'engine_version' => $versions[$eng],
+                'measured_at' => gmdate('Y-m-d H:i') . ' UTC',
                 'run' => $i,
                 'status' => $status,
                 'exit_code' => $rc,

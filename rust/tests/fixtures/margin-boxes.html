@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  @page {
+    size: A4;
+    margin: 25mm 18mm;
+    @top-center { content: "Relatório operacional"; font-size: 10px; }
+    @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 10px; }
+  }
+  body { font-size: 14px; }
+  section { page-break-before: always; }
+  section:first-of-type { page-break-before: auto; }
+</style>
+</head>
+<body>
+<section><h1>Capítulo 1</h1><p>Primeira seção.</p></section>
+<section><h1>Capítulo 2</h1><p>Segunda seção.</p></section>
+<section><h1>Capítulo 3</h1><p>Terceira seção.</p></section>
+<section><h1>Capítulo 4</h1><p>Quarta seção.</p></section>
+</body>
+</html>

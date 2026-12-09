@@ -14,6 +14,11 @@
             "rmse": 0.159889,
             "diff_pixels_pct": 11.47,
             "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.159889,
+            "diff_pixels_pct": 11.47,
+            "page1_size": "596x842"
         }
     },
     "report-50-fixed": {
@@ -28,6 +33,11 @@
             "page1_size": "596x842"
         },
         "fulgur": {
+            "rmse": 0.130146,
+            "diff_pixels_pct": 10.81,
+            "page1_size": "596x842"
+        },
+        "htmlpdf": {
             "rmse": 0.130146,
             "diff_pixels_pct": 10.81,
             "page1_size": "596x842"
@@ -48,12 +58,22 @@
             "rmse": 0.123359,
             "diff_pixels_pct": 10.36,
             "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.123359,
+            "diff_pixels_pct": 10.36,
+            "page1_size": "596x842"
         }
     },
     "table-20k": {
         "chrome": null,
         "dompdf": null,
         "fulgur": {
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "page1_size": "596x842"
+        },
+        "htmlpdf": {
             "rmse": null,
             "diff_pixels_pct": null,
             "page1_size": "596x842"
@@ -74,6 +94,11 @@
             "rmse": 0.109945,
             "diff_pixels_pct": 6.22,
             "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.109945,
+            "diff_pixels_pct": 6.22,
+            "page1_size": "596x842"
         }
     },
     "fonts-images": {
@@ -90,6 +115,11 @@
         "fulgur": {
             "rmse": 0.209388,
             "diff_pixels_pct": 13,
+            "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.17069,
+            "diff_pixels_pct": 9.21,
             "page1_size": "596x842"
         }
     }

@@ -14,7 +14,7 @@ declare(strict_types=1);
 $root = dirname(__DIR__);
 $font = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
 $fixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images'];
-$engines = ['chrome' => 'Chrome', 'dompdf' => 'dompdf', 'fulgur' => 'fulgur-cli 0.41'];
+$engines = ['chrome' => 'Chrome', 'dompdf' => 'dompdf', 'fulgur' => 'fulgur-cli 0.41', 'htmlpdf' => 'htmlpdf'];
 @mkdir("$root/results/png", 0777, true);
 @mkdir("$root/results/montage", 0777, true);
 
@@ -81,7 +81,7 @@ foreach ($fixtures as $fx) {
         $args .= sprintf(' -label %s %s', escapeshellarg($t['caption']), escapeshellarg($t['file']));
     }
     $montage = "$root/results/montage/$fx.png";
-    exec(sprintf('montage -font %s -pointsize 16 %s -tile 3x1 -geometry +8+8 -background "#cfcfcf" %s', $font, $args, escapeshellarg($montage)));
+    exec(sprintf('montage -font %s -pointsize 16 %s -tile 4x1 -geometry +8+8 -background "#cfcfcf" %s', $font, $args, escapeshellarg($montage)));
     foreach (glob("$root/results/png/$fx.*.missing.png") ?: [] as $f) { @unlink($f); }
     $out[$fx] = $scores;
     echo "$fx: " . json_encode($scores) . "\n";

@@ -1,14 +1,15 @@
 {
     "fixture": "table-20k",
     "engine": "fulgur",
-    "engine_label": "fulgur-cli 0.41 (stand-in for htmlpdf)",
+    "engine_label": "fulgur-cli 0.41 (raw engine)",
     "engine_version": "fulgur 0.41.0",
+    "measured_at": "2026-12-09 23:11 UTC",
     "run": 1,
     "status": "ok",
     "exit_code": 0,
-    "wall_seconds": 8.07,
+    "wall_seconds": 5.01,
     "inprocess_seconds": null,
-    "rss_kb": 729836,
+    "rss_kb": 730932,
     "php_peak_bytes": null,
     "pdf_bytes": 2245221,
     "pages": 385,
@@ -16,5 +17,5 @@
     "stderr_lines": 1,
     "stderr_tail": "PDF written to /tmp/bench-run/table-20k.fulgur.pdf",
     "timeout_seconds": 900,
-    "time_output": "wall=8.07 rss=729836"
+    "time_output": "wall=5.01 rss=730932"
 }

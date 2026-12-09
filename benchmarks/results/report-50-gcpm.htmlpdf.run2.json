@@ -1,0 +1,21 @@
+{
+    "fixture": "report-50-gcpm",
+    "engine": "htmlpdf",
+    "engine_label": "htmlpdf (our CLI on fulgur 0.41)",
+    "engine_version": "htmlpdf 0.1.0 / fulgur 0.41.0",
+    "measured_at": "2026-12-09 23:11 UTC",
+    "run": 2,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.33,
+    "inprocess_seconds": null,
+    "rss_kb": 65696,
+    "php_peak_bytes": null,
+    "pdf_bytes": 220568,
+    "pages": 50,
+    "note": null,
+    "stderr_lines": 101,
+    "stderr_tail": "{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"ERROR: Unexpected token\",\"stream\":\"stdout\"}\n{\"code\":\"engine\",\"level\":\"warn\",\"message\":\"further engine messages suppressed after 100\"}",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.33 rss=65696"
+}

@@ -1,14 +1,15 @@
 {
     "fixture": "report-50-fixed",
     "engine": "fulgur",
-    "engine_label": "fulgur-cli 0.41 (stand-in for htmlpdf)",
+    "engine_label": "fulgur-cli 0.41 (raw engine)",
     "engine_version": "fulgur 0.41.0",
+    "measured_at": "2026-12-09 23:11 UTC",
     "run": 2,
     "status": "ok",
     "exit_code": 0,
-    "wall_seconds": 0.15,
+    "wall_seconds": 0.14,
     "inprocess_seconds": null,
-    "rss_kb": 37564,
+    "rss_kb": 37716,
     "php_peak_bytes": null,
     "pdf_bytes": 227602,
     "pages": 50,
@@ -16,5 +17,5 @@
     "stderr_lines": 1,
     "stderr_tail": "PDF written to /tmp/bench-run/report-50-fixed.fulgur.pdf",
     "timeout_seconds": 900,
-    "time_output": "wall=0.15 rss=37564"
+    "time_output": "wall=0.14 rss=37716"
 }

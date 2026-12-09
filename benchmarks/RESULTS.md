@@ -1,6 +1,6 @@
 # Benchmark results
 
-> **The Rust column is the raw `fulgur` 0.41 CLI**, standing in for our future `htmlpdf` binary (which does not exist yet). These are baseline numbers: dompdf and Chrome are the real competitors, fulgur-cli is the engine we will wrap.
+> Two Rust columns: **fulgur-cli** is the raw `fulgur` 0.41 CLI (plus a shell runner that registers assets), **htmlpdf** is our own binary (`rust/`, fulgur 0.41 as a library) with no asset scanning in the runner. The difference between them is the cost of our layer. dompdf and Chrome are the real competitors.
 
 ## Environment
 
@@ -13,10 +13,12 @@
 | Per-run timeout | 900 s |
 | dompdf | dompdf v3.1.6 (PHP 8.4.28), `memory_limit=-1`, `chroot` = fixtures dir, `isRemoteEnabled=false`, A4 |
 | Chrome | Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie), `--headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf` |
-| fulgur | fulgur 0.41.0 (prebuilt CLI, `fulgur render`) |
+| fulgur-cli | fulgur 0.41.0 (prebuilt CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |
+| htmlpdf | htmlpdf 0.1.0 / fulgur 0.41.0 (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>, system_fonts: true}`, paper from each fixture's `@page`) |
+| Measured | dompdf: earlier full run (2026-12-09 21:56 UTC); Chrome (headless): earlier full run (2026-12-09 21:56 UTC); fulgur-cli 0.41 (raw engine): 2026-12-09 23:11 UTC; htmlpdf (our CLI on fulgur 0.41): 2026-12-09 23:11 UTC |
 | Method | 3 runs per (fixture, engine), median reported; `table-20k` 1 run. Wall time and max RSS from GNU `time` around the whole process (all engines measured the same way). |
 
-Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest single process it waited for, not the sum). `PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur).
+Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest single process it waited for, not the sum). `PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur/htmlpdf).
 
 ## Results
 
@@ -24,22 +26,28 @@ Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest 
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | invoice | dompdf | ok | 0.12 | 50 | 22 | 29 | 1 | 0.164 |
 | invoice | Chrome (headless) | ok | 0.43 | 211 | - | 53 | 1 | reference |
-| invoice | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 0.02 | 18 | - | 37 | 1 | 0.160 |
+| invoice | fulgur-cli 0.41 (raw engine) | ok | 0.02 | 18 | - | 37 | 1 | 0.160 |
+| invoice | htmlpdf (our CLI on fulgur 0.41) | ok | 0.04 | 19 | - | 37 | 1 | 0.160 |
 | report-50-fixed | dompdf | ok | 1.04 | 76 | 48 | 186 | 50 | 0.239 |
 | report-50-fixed | Chrome (headless) | ok | 0.93 | 228 | - | 681 | 50 | reference |
-| report-50-fixed | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 0.15 | 37 | - | 222 | 50 | 0.130 |
+| report-50-fixed | fulgur-cli 0.41 (raw engine) | ok | 0.13 | 37 | - | 222 | 50 | 0.130 |
+| report-50-fixed | htmlpdf (our CLI on fulgur 0.41) | ok | 0.15 | 39 | - | 222 | 50 | 0.130 |
 | report-50-gcpm | dompdf | ok | 0.95 | 72 | 42 | 176 | 50 | 0.235 |
 | report-50-gcpm | Chrome (headless) | ok | 0.68 | 228 | - | 675 | 50 | reference |
-| report-50-gcpm | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 0.85 | 68 | - | 215 | 50 | 0.123 |
+| report-50-gcpm | fulgur-cli 0.41 (raw engine) | ok | 0.65 | 69 | - | 215 | 50 | 0.123 |
+| report-50-gcpm | htmlpdf (our CLI on fulgur 0.41) | ok | 0.36 | 64 | - | 215 | 50 | 0.123 |
 | table-20k | dompdf | FAILED: oom | (died at 736.3) | (peak 4,078) | - | - | - | - |
 | table-20k | Chrome (headless) | FAILED: error | (died at 21.7) | (peak 217) | - | - | - | - |
-| table-20k | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 8.07 | 713 | - | 2,193 | 385 | - |
+| table-20k | fulgur-cli 0.41 (raw engine) | ok | 5.01 | 714 | - | 2,193 | 385 | - |
+| table-20k | htmlpdf (our CLI on fulgur 0.41) | ok | 5.05 | 752 | - | 2,193 | 385 | - |
 | dashboard | dompdf | ok | 0.12 | 50 | 20 | 38 | 2 | 0.132 |
 | dashboard | Chrome (headless) | ok | 0.43 | 211 | - | 56 | 1 | reference |
-| dashboard | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 0.02 | 19 | - | 34 | 1 | 0.110 |
+| dashboard | fulgur-cli 0.41 (raw engine) | ok | 0.02 | 19 | - | 34 | 1 | 0.110 |
+| dashboard | htmlpdf (our CLI on fulgur 0.41) | ok | 0.03 | 19 | - | 34 | 1 | 0.110 |
 | fonts-images | dompdf | ok | 0.08 | 49 | 18 | 38 | 1 | 0.218 |
 | fonts-images | Chrome (headless) | ok | 0.42 | 212 | - | 50 | 1 | reference |
-| fonts-images | fulgur-cli 0.41 (stand-in for htmlpdf) | ok | 0.02 | 18 | - | 32 | 1 | 0.209 |
+| fonts-images | fulgur-cli 0.41 (raw engine) | ok | 0.02 | 18 | - | 32 | 1 | 0.209 |
+| fonts-images | htmlpdf (our CLI on fulgur 0.41) | ok | 0.04 | 19 | - | 44 | 1 | 0.171 |
 
 - `table-20k` / Chrome (headless): FAILED: error (runner exited 0 but wrote no PDF)
 - `table-20k` / dompdf: FAILED: oom
@@ -48,14 +56,29 @@ The diff score is the normalized RMSE of page 1 (72 dpi) against Chrome (0 = ide
 
 ## Summary (computed from the runs above)
 
-- **invoice**: fulgur-cli 0.02 s, 18 MB RSS, 1 pages; dompdf 0.12 s (6.0x), 50 MB RSS, 1 pages; Chrome 0.43 s (21.5x), 211 MB RSS (approx.).
-- **report-50-fixed**: fulgur-cli 0.15 s, 37 MB RSS, 50 pages; dompdf 1.04 s (6.9x), 76 MB RSS, 50 pages; Chrome 0.93 s (6.2x), 228 MB RSS (approx.).
-- **report-50-gcpm**: fulgur-cli 0.85 s, 68 MB RSS, 50 pages; dompdf 0.95 s (1.1x), 72 MB RSS, 50 pages; Chrome 0.68 s (0.8x), 228 MB RSS (approx.).
-- **table-20k**: fulgur-cli 8.07 s, 713 MB RSS, 385 pages; dompdf FAILED: oom after 736.3 s at ~4,078 MB RSS; Chrome FAILED: error.
-- **dashboard**: fulgur-cli 0.02 s, 19 MB RSS, 1 pages; dompdf 0.12 s (6.0x), 50 MB RSS, 2 pages; Chrome 0.43 s (21.5x), 211 MB RSS (approx.).
-- **fonts-images**: fulgur-cli 0.02 s, 18 MB RSS, 1 pages; dompdf 0.08 s (4.0x), 49 MB RSS, 1 pages; Chrome 0.42 s (21.0x), 212 MB RSS (approx.).
+- **invoice**: fulgur-cli 0.02 s, 18 MB RSS, 1 pages; htmlpdf 0.04 s, 19 MB RSS, 1 pages; dompdf 0.12 s (6.0x), 50 MB RSS, 1 pages; Chrome 0.43 s (21.5x), 211 MB RSS (approx.).
+- **report-50-fixed**: fulgur-cli 0.13 s, 37 MB RSS, 50 pages; htmlpdf 0.15 s, 39 MB RSS, 50 pages; dompdf 1.04 s (8.0x), 76 MB RSS, 50 pages; Chrome 0.93 s (7.2x), 228 MB RSS (approx.).
+- **report-50-gcpm**: fulgur-cli 0.65 s, 69 MB RSS, 50 pages; htmlpdf 0.36 s, 64 MB RSS, 50 pages; dompdf 0.95 s (1.5x), 72 MB RSS, 50 pages; Chrome 0.68 s (1.0x), 228 MB RSS (approx.).
+- **table-20k**: fulgur-cli 5.01 s, 714 MB RSS, 385 pages; htmlpdf 5.05 s, 752 MB RSS, 385 pages; dompdf FAILED: oom after 736.3 s at ~4,078 MB RSS; Chrome FAILED: error.
+- **dashboard**: fulgur-cli 0.02 s, 19 MB RSS, 1 pages; htmlpdf 0.03 s, 19 MB RSS, 1 pages; dompdf 0.12 s (6.0x), 50 MB RSS, 2 pages; Chrome 0.43 s (21.5x), 211 MB RSS (approx.).
+- **fonts-images**: fulgur-cli 0.02 s, 18 MB RSS, 1 pages; htmlpdf 0.04 s, 19 MB RSS, 1 pages; dompdf 0.08 s (4.0x), 49 MB RSS, 1 pages; Chrome 0.42 s (21.0x), 212 MB RSS (approx.).
 
-## Visual comparison (page 1, 72 dpi: Chrome | dompdf | fulgur-cli)
+## Overhead of our layer (htmlpdf vs fulgur-cli)
+
+Same engine, same fixtures. fulgur-cli is the raw CLI driven by a shell/grep runner; htmlpdf adds options parsing, an HTML parse to find assets (skipped when the document has no `<img>`, `url(` or `<link`), chroot checks, stdout capture and an atomic file write.
+
+| Fixture | fulgur-cli wall (s) | htmlpdf wall (s) | Delta | fulgur-cli RSS (MB) | htmlpdf RSS (MB) | Pages (cli / htmlpdf) | PDF KB (cli / htmlpdf) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| invoice | 0.02 | 0.04 | +0.02 s (+100%) | 18 | 19 | 1 / 1 | 37 / 37 |
+| report-50-fixed | 0.13 | 0.15 | +0.02 s (+15%) | 37 | 39 | 50 / 50 | 222 / 222 |
+| report-50-gcpm | 0.65 | 0.36 | -0.29 s (-45%) | 69 | 64 | 50 / 50 | 215 / 215 |
+| table-20k | 5.01 | 5.05 | +0.04 s (+1%) | 714 | 752 | 385 / 385 | 2,193 / 2,193 |
+| dashboard | 0.02 | 0.03 | +0.01 s (+50%) | 19 | 19 | 1 / 1 | 34 / 34 |
+| fonts-images | 0.02 | 0.04 | +0.02 s (+100%) | 18 | 19 | 1 / 1 | 32 / 44 |
+
+Wall times of a few tens of milliseconds are dominated by process start-up and noise (3 runs, median); the large fixtures show the real overhead. fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops (see the visual findings). htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.
+
+## Visual comparison (page 1, 72 dpi: Chrome | dompdf | fulgur-cli | htmlpdf)
 
 ### invoice
 
@@ -76,6 +99,8 @@ Report, CSS Paged Media (`@page` margin boxes)
 ![report-50-gcpm](results/montage/report-50-gcpm.png)
 
 fulgur stderr: `ERROR: Unexpected token` (7 line(s) in the last 8 kept); exit code 0 and PDF written.
+
+htmlpdf stderr: 101 JSON diagnostic line(s) (`engine` x8); the PDF is the only thing on stdout.
 
 ### table-20k
 
@@ -126,12 +151,15 @@ These are observations from this run's PNGs and `pdftotext`, not scores. Chrome 
   in dompdf and in fulgur-cli (once the runner passes `-f`; without it fulgur silently falls back to DejaVu Serif). Accents render correctly in all three,
   including `Relatório de Manutenção – São Paulo`. The PNG renders in all three. **The JPEG does not render in fulgur-cli**: with only a CSS width the
   image has zero height (see NOTES.md).
+- **htmlpdf** (fourth tile): same engine, so the same CSS gaps as fulgur-cli (`border-collapse`, border colours, margin-box corners, floats are all unchanged: they are
+  documented, not patched). What differs is what our layer adds: on **fonts-images the JPEG now renders** (the zero-height workaround; the page-1 diff vs Chrome drops
+  from RMSE 0.209 to 0.171), assets are found by the binary instead of the runner, and the engine's `ERROR: ...` lines are reported as JSON diagnostics instead of text.
 
 ## Reproduce
 
 ```bash
 bash benchmarks/run.sh            # everything
-bash benchmarks/run.sh --fixture invoice --engine fulgur --runs 1
+bash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept
 ```
 
 See `benchmarks/NOTES.md` for methodology, fulgur behaviour notes and known limitations.

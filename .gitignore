@@ -10,3 +10,7 @@ benchmarks/fixtures/report-50-gcpm.html
 benchmarks/fixtures/table-20k.html
 benchmarks/fixtures/*.pdf
 *.pdf
+
+# rust CLI
+bin/
+rust/target/
