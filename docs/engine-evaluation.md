@@ -97,3 +97,18 @@ It is also far slower on large documents: 443–498 s for 20,000 rows across two
 Use **fulgur 0.41**, called as a Rust library from our own `htmlpdf` binary (not by shelling out to `fulgur-cli`), so we control options, the asset resolution, error codes and the static build.
 
 Keep ironpress as the fallback to watch: it has the better CSS coverage on paper (`border-collapse`, `position: fixed`, `:right` pages) and a stable C ABI that would suit the FFI phase. If the pagination bug gets fixed, it is worth re-running this probe.
+
+## Addendum: fulgur vs dompdf vs wkhtmltopdf (quick check)
+
+Same `probe.html` with 120, 2,000 and 20,000 rows, each tool in Docker on the same Mac (arm64). fulgur on `debian:trixie`; dompdf 3 (PHP 8.2, `memory_limit=-1`) and wkhtmltopdf 0.12.6 (Debian package, unpatched Qt, via `xvfb-run`) on `debian:bookworm`. Preliminary: one run each, not the benchmark harness.
+
+| Rows | fulgur | dompdf | wkhtmltopdf |
+|---|---|---|---|
+| 120 | 0.15 s, 26 MB, 5 pages | 0.25 s, 49 MB, 5 pages | 0.69 s, 88 MB, 4 pages |
+| 2,000 | 1.0 s, 91 MB, 53 pages | 11.2 s, 528 MB, 53 pages | 0.77 s, 101 MB, 36 pages |
+| 20,000 | 12–20 s, 727 MB, 514 pages | **killed (OOM at 2.6 GB)** | 9.1 s, 251 MB, 343 pages |
+
+Fidelity on page 1 of the probe:
+- **fulgur**: flex and grid correct, `@page` margins and margin boxes rendered (wrong corner, see above).
+- **dompdf**: no flex, no grid (both stack vertically), no `@page` margin boxes (no header/footer, no page count).
+- **wkhtmltopdf**: grid ignored, `@page` margins and margin boxes ignored (content runs edge to edge), and its default smart shrinking scales the page down, which is why it produces fewer pages. The project has been archived since 2023 (Qt WebKit from ~2012).
