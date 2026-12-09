@@ -1,0 +1,20 @@
+{
+    "fixture": "report-50-fixed",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 1.04,
+    "inprocess_seconds": 1.0145,
+    "rss_kb": 78460,
+    "php_peak_bytes": 50331648,
+    "pdf_bytes": 190563,
+    "pages": 50,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=1.04 rss=78460"
+}

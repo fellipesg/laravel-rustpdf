@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fontes e imagens</title>
+<style>
+  @font-face {
+    font-family: "Pacifico";
+    src: url("assets/Pacifico-Regular.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+  }
+  @page { size: A4; margin: 18mm; }
+  body { font-family: DejaVu Sans, sans-serif; font-size: 12px; color: #222; margin: 0; }
+  h1 { font-family: "Pacifico", serif; font-size: 34px; font-weight: normal; color: #b4236a; margin: 0 0 10px; }
+  .fancy { font-family: "Pacifico", serif; font-size: 20px; color: #143462; }
+  .plain { font-size: 14px; }
+  p { line-height: 1.5; }
+  .imgs td { vertical-align: top; padding-right: 14px; }
+  img.logo { width: 220px; border: 1px solid #ccd3dd; }
+  img.photo { width: 300px; border: 1px solid #ccd3dd; }
+  .caption { font-size: 9px; color: #666; margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1>Relatório de Manutenção – São Paulo</h1>
+<p class="fancy">Relatório de Manutenção – São Paulo</p>
+<p class="plain">Relatório de Manutenção – São Paulo (fonte padrão do documento, para comparação).</p>
+<p>
+  Acentuação completa: á é í ó ú â ê ô ã õ à ç ü · Á É Í Ó Ú Â Ê Ô Ã Õ À Ç · ñ ¿ ¡ · “aspas” ‘simples’ · R$ 1.234,56 · 100% · nº 7 · ½ · €
+</p>
+<p class="fancy">Ação, coração, informação, avaliação, conceição, pão de queijo.</p>
+<table class="imgs">
+  <tr>
+    <td><img class="logo" src="assets/logo.png" alt="logo"><div class="caption">PNG (logo.png)</div></td>
+    <td><img class="photo" src="assets/photo.jpg" alt="foto"><div class="caption">JPEG (photo.jpg)</div></td>
+  </tr>
+</table>
+<p>
+  Lorem ipsum em português: o rápido zorro marrom salta sobre o cão preguiçoso. A manutenção preventiva reduz o tempo de
+  parada e prolonga a vida útil dos equipamentos, garantindo segurança e eficiência operacional em toda a frota.
+</p>
+</body>
+</html>

@@ -1,0 +1,87 @@
+# Benchmark notes
+
+Methodology, observed engine behaviour and known limitations. The numbers are in `RESULTS.md` (generated).
+
+## How it works
+
+`bash benchmarks/run.sh` builds `benchmarks/Dockerfile` (`debian:trixie`, arm64 or x86_64), then runs everything inside one
+container started with `--memory 4g` (and the same value as `--memory-swap`, so there is no swap to hide behind):
+
+1. `fixtures/generate.php` writes the three large fixtures (`report-50-fixed`, `report-50-gcpm`, `table-20k`); they are gitignored.
+2. `runners/suite.php` runs every (fixture, engine) pair `--runs` times (default 3; `table-20k` defaults to 1 via `--runs-big`).
+   Every runner is wrapped identically: `/usr/bin/time` around `timeout -k 10 900 <runner>`. So wall time and max RSS come from GNU time
+   for all engines, and a timeout or an OOM kill still yields a JSON row with `status` = `timeout` / `oom` instead of a missing row.
+   Status rules: exit 124 = `timeout`; SIGKILL / exit 137 = `oom` (the container cap); exit 0 and a PDF on disk = `ok`; anything else = `error`.
+3. `compare/compare.php` rasterizes page 1 at 72 dpi (`pdftoppm`), scores each engine against Chrome with ImageMagick
+   (`compare -metric RMSE`, normalized 0..1, and the share of pixels differing under a 10% fuzz) and builds the montage.
+4. `report.php` turns `results/*.json` into `RESULTS.md`. Hand-written visual findings are in `visual-findings.md` and are included verbatim.
+
+Raw JSON (one file per run) and the page-1 PNGs/montages are committed; PDFs are not (`results/pdf/` is gitignored; only run 1's PDF is kept).
+
+Per-run JSON fields: fixture, engine, engine_version, run, status, exit_code, wall_seconds, inprocess_seconds (dompdf only),
+rss_kb, php_peak_bytes (dompdf only), pdf_bytes, pages (pdfinfo), stderr_lines, stderr_tail.
+
+## Engines
+
+- **dompdf**: plain `dompdf/dompdf` ^3, the library laravel-dompdf wraps. `setPaper('A4')`, `chroot` = the fixtures directory, `setBasePath`
+  = the same directory, `isRemoteEnabled=false`, font dir in `/tmp`. `php -d memory_limit=-1`. `php_peak_bytes` is
+  `memory_get_peak_usage(true)` at the end; `inprocess_seconds` is hrtime around load + render + output. If the process is killed
+  there is no metrics file, so those two fields are `null` and the row is a failure.
+- **chrome**: `chromium --headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf`, plus `--disable-dev-shm-usage`
+  (Docker's small `/dev/shm`) and a throw-away `--user-data-dir`. It is the fidelity reference. **Its RSS is approximate**: Chromium is
+  multi-process, and GNU time reports the largest process it waited for, not the sum. Chromium also prints dbus/UPower errors in
+  every container run; the suite drops those lines from `stderr_tail`.
+- **fulgur**: the raw `fulgur render` CLI, labelled `fulgur-cli 0.41 (stand-in for htmlpdf)`. Our own binary does not exist yet.
+
+## fulgur behaviour our `htmlpdf` has to handle
+
+Observed with fulgur 0.41.0 (prebuilt CLI, Debian trixie), all by experiment.
+
+1. **No relative asset resolution.** `<img src="assets/logo.png">` and `@font-face { src: url("assets/x.ttf") }` are **not** resolved against
+   the HTML file's directory, neither when run from the same directory nor from another one. With no flags the PDF is written, exit code 0,
+   **no warning**, the font silently falls back (DejaVu Serif/Sans) and the images are simply absent. Assets must be registered up front:
+   `-f path/to/font.ttf` and `-i <name>=<path>`, where `<name>` must equal the `src` string **verbatim** (`-i assets/logo.png=/abs/logo.png`;
+   `-i logo.png=...` does not match `src="assets/logo.png"`). The font family comes from the font file, so `-f` plus `font-family: "Pacifico"` works.
+   `fulgur.sh` therefore scans the HTML for `<img src="...">` and `url(...)` and passes the local files it finds (skipping `data:` and `http(s):`).
+   If the file named in `-i` does not exist fulgur prints `Warning: failed to load image ...`; if the image is never registered there is no message at all.
+   Our CLI needs a base-path resolver (and a policy for remote URLs and for `chroot`-style escapes, like dompdf's).
+2. **JPEG without explicit dimensions collapses.** `<img src="photo.jpg" style="width:300px">` (or `width=` only, or no size) renders nothing and
+   takes zero height, even though the file is registered and valid. The same JPEG with both `width` and `height` attributes renders. PNG and GIF
+   size correctly from CSS `width` alone. `fonts-images.html` deliberately uses CSS width only (that is how templates are written), so
+   fulgur shows no JPEG there. The CLI should read image intrinsic sizes itself and inject `width`/`height`, or this has to be fixed upstream.
+3. **stderr noise.** `ERROR: Unexpected token` is printed, exit code 0, PDF written and correct. Cause found: it is emitted for the CSS Paged Media
+   `@page { @top-center {...} @bottom-right {...} }` block (the nested margin-box at-rules; it appears once per rule in `report-50-gcpm`, 7 lines),
+   and never for the other fixtures. The margin boxes themselves are still parsed and rendered, so it is a cosmetic parser diagnostic.
+   stderr also always contains `PDF written to <path>`. Our CLI must not treat stderr output as failure; use the exit code and the output file.
+4. **Margin boxes are misplaced** (known upstream, `:right` pages): `@top-center` renders at the top-left edge and `@bottom-right` at the bottom-left.
+5. **`position: fixed` is not repeated per page like dompdf does**, and `counter(pages)` in generated content is not supported (see `visual-findings.md`).
+6. **`border-collapse: collapse` is ignored** (borders double), floats and `display: table` blocks in the invoice differ from Chrome (see findings).
+7. **glibc >= 2.39** for the prebuilt gnu binaries (hence `debian:trixie`).
+8. Performance and memory: see `RESULTS.md`. The memory is in the Rust process; PHP memory stays flat.
+
+## Fixture notes
+
+- Paper is A4 portrait everywhere, set with `@page { size: A4 }` in each file (Chromium otherwise defaults to Letter) and with the engines' own
+  A4 settings (`setPaper('A4')` for dompdf).
+- Zebra rows use an explicit `class="alt"` rather than `:nth-child`, so no engine is penalized for selector support.
+- `report-50-fixed.html` uses the pattern from the dompdf docs: `@page` margins, `header`/`footer` with `position: fixed` and **negative**
+  `top`/`bottom` offsets that move them into the page margin, and `.pagenum:before { content: "Página " counter(page) " de " counter(pages); }`.
+  **Chrome does not render this idiom correctly** (it positions the fixed blocks against the whole document, so they land mid-page and the
+  numbers are not generated). I did not change the fixture to make Chrome look right, because this is exactly the markup dompdf users have.
+  Consequence: Chrome is not a valid fidelity reference for `report-50-fixed`, and its diff scores there are not meaningful. `report-50-gcpm`
+  is the same document with margin boxes and is the valid Chrome comparison for the report layout. Chrome gives 50 pages for both.
+- The two report fixtures are 25 chapters (~2 pages each) and come out at exactly 50 pages in Chrome. `table-20k` is 20,000 rows.
+- Font: Pacifico (SIL OFL 1.1, from github.com/google/fonts), license in `fixtures/assets/OFL-Pacifico.txt`. Its script look makes a fallback
+  to DejaVu obvious. The PNG/JPEG are generated by `fixtures/assets/make-assets.php` (PHP GD) and committed.
+
+## Limitations
+
+- One machine, one Docker VM (see the environment block). Absolute numbers are for comparison between engines in the same run only.
+- Wall time includes process start-up; Chrome's includes launching the browser every time (no warm instance).
+- Page-1 diff scores are a rough signal. Pixel differences from anti-aliasing and 1 px sizing (595 vs 596 px page width) contribute a floor
+  of a few percent, which is why Chrome-vs-itself is 0 and everything else is not.
+- The suite compares only page 1 visually. Later pages (header repetition, thead repetition on `table-20k`) were checked by hand, see findings.
+
+## Pattern: border colours (reviewer note)
+
+Across fixtures, fulgur draws several borders in the wrong colour: the orange `border-bottom` under the report `h1` comes out navy, table row separators come out black instead of light grey (invoice, report, table-20k), and the coloured `border-left` on the dashboard KPI tiles comes out black. Worth isolating in a minimal fixture before `docs/css-support.md` is written: it may be a single bug in fulgur's border painting (e.g. one side's colour applied to all sides).

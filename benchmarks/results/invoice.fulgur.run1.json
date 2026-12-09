@@ -1,0 +1,20 @@
+{
+    "fixture": "invoice",
+    "engine": "fulgur",
+    "engine_label": "fulgur-cli 0.41 (stand-in for htmlpdf)",
+    "engine_version": "fulgur 0.41.0",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.02,
+    "inprocess_seconds": null,
+    "rss_kb": 18428,
+    "php_peak_bytes": null,
+    "pdf_bytes": 38068,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "PDF written to /tmp/bench-run/invoice.fulgur.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.02 rss=18428"
+}

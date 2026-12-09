@@ -1,0 +1,20 @@
+{
+    "fixture": "report-50-fixed",
+    "engine": "chrome",
+    "engine_label": "Chrome (headless)",
+    "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.93,
+    "inprocess_seconds": null,
+    "rss_kb": 233900,
+    "php_peak_bytes": null,
+    "pdf_bytes": 697214,
+    "pages": 50,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "697214 bytes written to file /tmp/bench-run/report-50-fixed.chrome.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.93 rss=233900"
+}

@@ -1,1 +1,12 @@
 docs/engine-evaluation/out/
+
+# benchmarks
+benchmarks/vendor/
+benchmarks/composer.lock
+benchmarks/results/pdf/
+benchmarks/results/*.pdf
+benchmarks/fixtures/report-50-fixed.html
+benchmarks/fixtures/report-50-gcpm.html
+benchmarks/fixtures/table-20k.html
+benchmarks/fixtures/*.pdf
+*.pdf

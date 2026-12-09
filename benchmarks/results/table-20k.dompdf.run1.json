@@ -1,0 +1,20 @@
+{
+    "fixture": "table-20k",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "run": 1,
+    "status": "oom",
+    "exit_code": 137,
+    "wall_seconds": 736.34,
+    "inprocess_seconds": null,
+    "rss_kb": 4175752,
+    "php_peak_bytes": null,
+    "pdf_bytes": null,
+    "pages": null,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "Command terminated by signal 9\nwall=736.34 rss=4175752"
+}

@@ -1,0 +1,20 @@
+{
+    "fixture": "fonts-images",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.08,
+    "inprocess_seconds": 0.0591,
+    "rss_kb": 49592,
+    "php_peak_bytes": 18874368,
+    "pdf_bytes": 38775,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.08 rss=49592"
+}

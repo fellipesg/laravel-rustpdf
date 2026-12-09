@@ -1,0 +1,14 @@
+{
+    "name": "vendor/laravel-rustpdf-benchmarks",
+    "description": "Benchmark harness dependencies (dompdf baseline).",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "dompdf/dompdf": "^3.0"
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "platform": {}
+    }
+}
