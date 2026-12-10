@@ -10,6 +10,11 @@
             "diff_pixels_pct": 11.25,
             "page1_size": "596x842"
         },
+        "wkhtmltopdf": {
+            "rmse": 0.192176,
+            "diff_pixels_pct": 12.92,
+            "page1_size": "595x842"
+        },
         "fulgur": {
             "rmse": 0.159889,
             "diff_pixels_pct": 11.47,
@@ -31,6 +36,11 @@
             "rmse": 0.238517,
             "diff_pixels_pct": 23.82,
             "page1_size": "596x842"
+        },
+        "wkhtmltopdf": {
+            "rmse": 0.230772,
+            "diff_pixels_pct": 24.92,
+            "page1_size": "595x842"
         },
         "fulgur": {
             "rmse": 0.130146,
@@ -54,6 +64,11 @@
             "diff_pixels_pct": 23.3,
             "page1_size": "596x842"
         },
+        "wkhtmltopdf": {
+            "rmse": 0.228776,
+            "diff_pixels_pct": 24.73,
+            "page1_size": "595x842"
+        },
         "fulgur": {
             "rmse": 0.123359,
             "diff_pixels_pct": 10.36,
@@ -68,6 +83,11 @@
     "table-20k": {
         "chrome": null,
         "dompdf": null,
+        "wkhtmltopdf": {
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "page1_size": "595x842"
+        },
         "fulgur": {
             "rmse": null,
             "diff_pixels_pct": null,
@@ -89,6 +109,11 @@
             "rmse": 0.131657,
             "diff_pixels_pct": 14.99,
             "page1_size": "596x842"
+        },
+        "wkhtmltopdf": {
+            "rmse": 0.147112,
+            "diff_pixels_pct": 13.62,
+            "page1_size": "595x842"
         },
         "fulgur": {
             "rmse": 0.109945,
@@ -112,6 +137,11 @@
             "diff_pixels_pct": 16.54,
             "page1_size": "596x842"
         },
+        "wkhtmltopdf": {
+            "rmse": 0.224638,
+            "diff_pixels_pct": 15.67,
+            "page1_size": "595x842"
+        },
         "fulgur": {
             "rmse": 0.209388,
             "diff_pixels_pct": 13,
@@ -120,6 +150,60 @@
         "htmlpdf": {
             "rmse": 0.17069,
             "diff_pixels_pct": 9.21,
+            "page1_size": "596x842"
+        }
+    },
+    "tailwind": {
+        "chrome": {
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "page1_size": "595x842"
+        },
+        "dompdf": {
+            "rmse": 0.305047,
+            "diff_pixels_pct": 18.98,
+            "page1_size": "596x842"
+        },
+        "wkhtmltopdf": {
+            "rmse": 0.305993,
+            "diff_pixels_pct": 19.5,
+            "page1_size": "595x842"
+        },
+        "fulgur": {
+            "rmse": 0.239595,
+            "diff_pixels_pct": 14.76,
+            "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.239595,
+            "diff_pixels_pct": 14.76,
+            "page1_size": "596x842"
+        }
+    },
+    "breaks": {
+        "chrome": {
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "page1_size": "595x842"
+        },
+        "dompdf": {
+            "rmse": 0.0804646,
+            "diff_pixels_pct": 1.99,
+            "page1_size": "596x842"
+        },
+        "wkhtmltopdf": {
+            "rmse": 0.0666936,
+            "diff_pixels_pct": 1.85,
+            "page1_size": "595x842"
+        },
+        "fulgur": {
+            "rmse": 0.0103293,
+            "diff_pixels_pct": 0.29,
+            "page1_size": "596x842"
+        },
+        "htmlpdf": {
+            "rmse": 0.0103293,
+            "diff_pixels_pct": 0.29,
             "page1_size": "596x842"
         }
     }

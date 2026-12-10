@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Relatório de Manutenção – São Paulo</title>
+<link rel="stylesheet" href="assets/tailwind.css">
+</head>
+<body class="bg-slate-50 font-sans text-sm text-slate-800 [--accent:var(--color-brand-500)]">
+<div class="mx-auto max-w-3xl space-y-5">
+
+  <header class="flex items-center justify-between rounded-2xl bg-brand-900 p-5 text-white shadow-lg">
+    <div class="flex items-center gap-4">
+      <img src="assets/logo.png" alt="Logo" class="h-12 w-auto rounded-lg bg-white p-1">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">Relatório de Manutenção – São Paulo</h1>
+        <p class="text-xs text-brand-50/80">Oficina Aurora Serviços Técnicos Ltda. · Ordem 2026-000482</p>
+      </div>
+    </div>
+    <span class="pill bg-emerald-100 text-emerald-800 ring-1 ring-emerald-600/30">CONCLUÍDO</span>
+  </header>
+
+  <section class="grid grid-cols-3 gap-4">
+    <div class="kpi-card">
+      <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Veículos ativos</p>
+      <p class="mt-1 text-2xl font-bold text-(--accent)">128</p>
+      <p class="text-xs text-emerald-700">+12 neste mês</p>
+    </div>
+    <div class="kpi-card">
+      <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Serviços concluídos</p>
+      <p class="mt-1 text-2xl font-bold text-(--accent)">342</p>
+      <p class="text-xs text-emerald-700">96% no prazo</p>
+    </div>
+    <div class="kpi-card">
+      <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Custo médio</p>
+      <p class="mt-1 text-2xl font-bold text-[oklch(0.62_0.19_40)]">R$ 1.482,90</p>
+      <p class="text-xs text-rose-700">-3,2% vs. mês anterior</p>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-2 gap-6 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+    <div>
+      <h2 class="mb-1 text-xs font-semibold uppercase text-slate-500">Cliente</h2>
+      <p class="font-semibold">Transportes Horizonte S.A.</p>
+      <p class="text-slate-600">CNPJ 98.765.432/0001-10</p>
+      <p class="text-slate-600">Rua das Acácias, 410 – Pinheiros</p>
+    </div>
+    <div>
+      <h2 class="mb-1 text-xs font-semibold uppercase text-slate-500">Responsável técnico</h2>
+      <p class="font-semibold">Marina Albuquerque</p>
+      <p class="text-slate-600">CREA-SP 5069-123456</p>
+      <p class="text-slate-600">Atendimento: 09/12/2026</p>
+    </div>
+  </section>
+
+  <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    <div class="flex items-center justify-between bg-brand-50 px-5 py-3">
+      <h2 class="font-semibold text-brand-700">Serviços executados</h2>
+      <span class="pill bg-brand-500 text-white">5 itens</span>
+    </div>
+    <ul class="divide-y divide-slate-200">
+      <li class="flex items-center justify-between px-5 py-3">
+        <span class="flex items-center gap-3"><span class="size-2 rounded-full bg-emerald-500"></span>Troca de óleo e filtros</span>
+        <span class="font-mono text-slate-600">R$ 389,90</span>
+      </li>
+      <li class="flex items-center justify-between px-5 py-3">
+        <span class="flex items-center gap-3"><span class="size-2 rounded-full bg-emerald-500"></span>Alinhamento e balanceamento</span>
+        <span class="font-mono text-slate-600">R$ 210,00</span>
+      </li>
+      <li class="flex items-center justify-between px-5 py-3">
+        <span class="flex items-center gap-3"><span class="size-2 rounded-full bg-amber-500"></span>Pastilhas de freio (dianteiras)</span>
+        <span class="font-mono text-slate-600">R$ 745,50</span>
+      </li>
+      <li class="flex items-center justify-between px-5 py-3">
+        <span class="flex items-center gap-3"><span class="size-2 rounded-full bg-emerald-500"></span>Revisão elétrica completa</span>
+        <span class="font-mono text-slate-600">R$ 520,00</span>
+      </li>
+      <li class="flex items-center justify-between px-5 py-3">
+        <span class="flex items-center gap-3"><span class="size-2 rounded-full bg-rose-500"></span>Substituição da correia dentada</span>
+        <span class="font-mono text-slate-600">R$ 1.280,00</span>
+      </li>
+    </ul>
+    <div class="flex items-center justify-between bg-slate-900 px-5 py-4 text-white">
+      <span class="text-xs uppercase tracking-wider text-slate-300">Total do serviço</span>
+      <span class="text-lg font-bold">R$ 3.145,40</span>
+    </div>
+  </section>
+
+  <section class="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+    <div class="mb-2 flex justify-between text-xs font-medium text-slate-600">
+      <span>Meta de manutenção preventiva</span><span>72%</span>
+    </div>
+    <div class="h-3 w-full rounded-full bg-slate-100">
+      <div class="h-3 w-[72%] rounded-full bg-linear-to-r from-brand-500 to-emerald-500"></div>
+    </div>
+    <p class="mt-4 rounded-lg border border-dashed border-amber-400 bg-amber-50 p-3 text-xs text-amber-900">
+      Próxima revisão em 10.000 km ou 12 meses, o que ocorrer primeiro. Guarde este relatório junto ao manual do veículo.
+    </p>
+  </section>
+
+  <footer class="flex items-center justify-between text-xs text-slate-500">
+    <span>Emitido em 09/12/2026</span>
+    <span class="font-mono">OS-2026-000482</span>
+  </footer>
+</div>
+</body>
+</html>

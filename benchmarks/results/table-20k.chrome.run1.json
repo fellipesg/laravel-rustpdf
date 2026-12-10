@@ -3,18 +3,19 @@
     "engine": "chrome",
     "engine_label": "Chrome (headless)",
     "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-10 13:20 UTC",
     "run": 1,
     "status": "error",
     "exit_code": 0,
-    "wall_seconds": 21.72,
+    "wall_seconds": 138.02,
     "inprocess_seconds": null,
-    "rss_kb": 222652,
+    "rss_kb": 162512,
     "php_peak_bytes": null,
     "pdf_bytes": null,
     "pages": null,
     "note": "runner exited 0 but wrote no PDF",
     "stderr_lines": 0,
     "stderr_tail": "",
-    "timeout_seconds": 900,
-    "time_output": "wall=21.72 rss=222652"
+    "timeout_seconds": 600,
+    "time_output": "wall=138.02 rss=162512"
 }

@@ -34,8 +34,18 @@ fn no_options_at_all_works() {
     let o = run(&["render"], Some(HELLO.as_bytes()));
     assert_eq!(o.code, 0);
     assert!(o.is_pdf());
-    // system_fonts is off by default and nothing is registered: say so instead of silently drawing no text.
+    // The embedded DejaVu set is on by default, so there is a font to draw with and nothing to warn about.
+    assert!(!o.has_code("no_fonts"), "{}", o.stderr);
+    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("DejaVuSans")), "{:?}", base_font_names(&o.stdout));
+}
+
+#[test]
+fn no_fonts_warns_only_when_the_embedded_set_is_disabled_too() {
+    let o = render_html(HELLO, &json!({"default_fonts": false}));
+    assert_eq!(o.code, 0);
     assert!(o.has_code("no_fonts"), "{}", o.stderr);
+    assert!(base_font_names(&o.stdout).is_empty(), "no font, no text");
+    assert!(o.find("no_fonts").unwrap()["message"].as_str().unwrap().contains("default_fonts"));
 }
 
 #[test]
@@ -378,7 +388,7 @@ fn title_author_and_lang_land_in_the_pdf() {
 #[test]
 fn default_font_applies_when_the_document_sets_none_and_loses_to_the_document() {
     // Pacifico is the only font registered; without a default font the document has nothing to use.
-    let opts_no_default = json!({"fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]});
+    let opts_no_default = json!({"fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()], "default_fonts": false});
     let o = render_html("<html><body><p>Texto</p></body></html>", &opts_no_default);
     assert!(base_font_names(&o.stdout).is_empty(), "no font-family and no default_font: nothing matches the registered font");
 
@@ -398,7 +408,7 @@ fn default_font_applies_when_the_document_sets_none_and_loses_to_the_document() 
 fn system_fonts_scans_the_font_directories_itself() {
     // The static binary cannot use fontconfig (it is dlopen-ed), so `system_fonts` walks the font
     // directories and registers what it finds. HTMLPDF_SYSTEM_FONT_DIRS points it at the fixtures.
-    let opts = json!({"system_fonts": true, "default_font": "Pacifico"}).to_string();
+    let opts = json!({"system_fonts": true, "default_font": "Pacifico", "default_fonts": false}).to_string();
     let dirs = fixture("assets");
     let o = run_env(&["render", "--options", &opts], Some(b"<html><body><p>Fonte do sistema</p></body></html>"), &[("HTMLPDF_SYSTEM_FONT_DIRS", dirs.to_str().unwrap())]);
     assert_eq!(o.code, 0, "{}", o.stderr);

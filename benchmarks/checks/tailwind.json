@@ -1,0 +1,113 @@
+{
+ "fixture": "tailwind",
+ "checks": [
+  {
+   "id": "one-page",
+   "label": "fits on one page",
+   "criterion": "styles",
+   "type": "pages",
+   "min": 1,
+   "max": 1
+  },
+  {
+   "id": "title",
+   "label": "title text",
+   "criterion": "content",
+   "type": "text",
+   "text": "Relatório de Manutenção"
+  },
+  {
+   "id": "ligatures",
+   "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+   "criterion": "content",
+   "type": "text",
+   "text": "Oficina Aurora Serviços Técnicos Ltda."
+  },
+  {
+   "id": "key-texts",
+   "label": "all key texts present",
+   "criterion": "content",
+   "type": "texts",
+   "texts": [
+    "R$ 3.145,40",
+    "Transportes Horizonte S.A.",
+    "Marina Albuquerque",
+    "Alinhamento e balanceamento",
+    "Pastilhas de freio (dianteiras)",
+    "Substituição da correia dentada",
+    "10.000 km ou 12 meses",
+    "OS-2026-000482"
+   ]
+  },
+  {
+   "id": "grid-3col",
+   "label": "grid-cols-3: three KPI values on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "128",
+   "b": "342"
+  },
+  {
+   "id": "grid-3col-3",
+   "label": "...including the third (oklch colour card)",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "342",
+   "b": "R$ 1.482,90"
+  },
+  {
+   "id": "grid-2col",
+   "label": "grid-cols-2: client and technician side by side",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Transportes Horizonte S.A.",
+   "b": "Marina Albuquerque"
+  },
+  {
+   "id": "flex-justify-row",
+   "label": "flex justify-between: item and price on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Alinhamento e balanceamento",
+   "b": "R$ 210,00"
+  },
+  {
+   "id": "flex-justify-head",
+   "label": "flex justify-between header: title and pill",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Serviços executados",
+   "b": "5 itens"
+  },
+  {
+   "id": "flex-footer",
+   "label": "footer flex: date and order id on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Emitido em 09/12/2026",
+   "b": "OS-2026-000482"
+  },
+  {
+   "id": "flex-progress",
+   "label": "label and percentage on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Meta de manutenção preventiva",
+   "b": "72%"
+  },
+  {
+   "id": "uppercase",
+   "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+   "criterion": "styles",
+   "type": "text",
+   "text": "VEÍCULOS ATIVOS"
+  },
+  {
+   "id": "images",
+   "label": "logo image embedded",
+   "criterion": "styles",
+   "type": "images",
+   "min": 1
+  }
+ ]
+}

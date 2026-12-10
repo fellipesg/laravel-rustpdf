@@ -3,18 +3,19 @@
     "engine": "chrome",
     "engine_label": "Chrome (headless)",
     "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-10 13:07 UTC",
     "run": 1,
     "status": "ok",
     "exit_code": 0,
-    "wall_seconds": 0.79,
+    "wall_seconds": 3.03,
     "inprocess_seconds": null,
-    "rss_kb": 233512,
+    "rss_kb": 233824,
     "php_peak_bytes": null,
     "pdf_bytes": 691344,
     "pages": 50,
     "note": null,
     "stderr_lines": 1,
     "stderr_tail": "691344 bytes written to file /tmp/bench-run/report-50-gcpm.chrome.pdf",
-    "timeout_seconds": 900,
-    "time_output": "wall=0.79 rss=233512"
+    "timeout_seconds": 600,
+    "time_output": "wall=3.03 rss=233824"
 }

@@ -116,6 +116,12 @@ pub fn build_engine(opts: &Options, bundle: AssetBundle, base_path: Option<&std:
 /// CSS that makes `family` the document's default font. `:where()` keeps specificity at zero so
 /// any `html`, `body` or `*` rule written by the author wins.
 pub fn default_font_css(family: &str) -> String {
+    default_font_css_with_fallback(family, None)
+}
+
+/// Same, with an optional second family (the embedded DejaVu Sans) for glyphs and documents the
+/// first one cannot serve.
+pub fn default_font_css_with_fallback(family: &str, fallback: Option<&str>) -> String {
     let escaped: String = family
         .chars()
         .flat_map(|c| match c {
@@ -123,7 +129,10 @@ pub fn default_font_css(family: &str) -> String {
             _ => vec![c],
         })
         .collect();
-    format!(":where(html){{font-family:\"{escaped}\"}}")
+    match fallback {
+        Some(f) if f != family => format!(":where(html){{font-family:\"{escaped}\",\"{f}\"}}"),
+        _ => format!(":where(html){{font-family:\"{escaped}\"}}"),
+    }
 }
 
 /// Render `html`, capturing the engine's stdout noise. Panics inside the engine become errors.
@@ -162,5 +171,6 @@ mod tests {
     fn default_font_css_escapes_quotes() {
         assert_eq!(default_font_css("DejaVu Sans"), ":where(html){font-family:\"DejaVu Sans\"}");
         assert_eq!(default_font_css("a\"b\\c"), ":where(html){font-family:\"a\\\"b\\\\c\"}");
+        assert_eq!(default_font_css_with_fallback("X", Some("DejaVu Sans")), ":where(html){font-family:\"X\",\"DejaVu Sans\"}");
     }
 }

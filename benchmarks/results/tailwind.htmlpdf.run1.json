@@ -1,0 +1,21 @@
+{
+    "fixture": "tailwind",
+    "engine": "htmlpdf",
+    "engine_label": "htmlpdf (our CLI on fulgur 0.41)",
+    "engine_version": "htmlpdf 0.1.0 / fulgur 0.41.0",
+    "measured_at": "2026-12-10 13:21 UTC",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.1,
+    "inprocess_seconds": null,
+    "rss_kb": 24532,
+    "php_peak_bytes": null,
+    "pdf_bytes": 45681,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 600,
+    "time_output": "wall=0.10 rss=24532"
+}

@@ -88,12 +88,14 @@ pub fn render_html(html: &str, options: &Value) -> Out {
     run(&["render", "--options", &opts], Some(html.as_bytes()))
 }
 
-/// Options that make rendering text possible and deterministic: the bundled Pacifico font.
+/// Options that make rendering text possible and deterministic: the bundled Pacifico font, and no
+/// embedded DejaVu set (the tests that exercise it say so explicitly).
 pub fn base_options() -> Value {
     serde_json::json!({
         "base_path": fixtures().to_str().unwrap(),
         "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()],
         "default_font": "Pacifico",
+        "default_fonts": false,
     })
 }
 

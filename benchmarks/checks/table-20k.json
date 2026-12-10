@@ -1,0 +1,41 @@
+{
+ "fixture": "table-20k",
+ "checks": [
+  {
+   "id": "pages",
+   "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+   "criterion": "breaks",
+   "type": "pages",
+   "min": 300,
+   "max": 500,
+   "chrome_exempt": true
+  },
+  {
+   "id": "thead-p2",
+   "label": "thead repeated on page 2",
+   "criterion": "breaks",
+   "type": "text",
+   "text": "Descrição",
+   "page": 2,
+   "chrome_exempt": true
+  },
+  {
+   "id": "thead-last",
+   "label": "thead repeated on the last page",
+   "criterion": "breaks",
+   "type": "text",
+   "text": "Valor (R$)",
+   "page": "last",
+   "chrome_exempt": true
+  },
+  {
+   "id": "last-row",
+   "label": "last row present",
+   "criterion": "content",
+   "type": "text",
+   "text": "Serviço de manutenção nº 20000",
+   "page": "last",
+   "chrome_exempt": true
+  }
+ ]
+}

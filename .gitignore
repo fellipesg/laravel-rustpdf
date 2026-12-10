@@ -14,3 +14,4 @@ benchmarks/fixtures/*.pdf
 # rust CLI
 bin/
 rust/target/
+benchmarks/fixtures/real/

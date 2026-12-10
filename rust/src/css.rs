@@ -243,6 +243,248 @@ pub fn rewrite(src: &str, urls: &[UrlRef], mut f: impl FnMut(&UrlRef) -> Option<
     out
 }
 
+// ---- generic font families -----------------------------------------------------------------------
+//
+// fulgur 0.41 only knows the fonts it was handed, and its generic-family table (`sans-serif`,
+// `serif`, `monospace`, ...) stays empty unless system fonts are loaded, which a static binary cannot
+// do. So a generic keyword resolves to nothing and the text is not drawn. When the embedded DejaVu
+// set is on, the keywords are rewritten here into the DejaVu family names.
+
+pub const SANS: &str = "DejaVu Sans";
+pub const SERIF: &str = "DejaVu Serif";
+pub const MONO: &str = "DejaVu Sans Mono";
+
+fn generic_target(keyword: &str) -> Option<&'static str> {
+    match keyword.to_ascii_lowercase().as_str() {
+        "sans-serif" | "system-ui" | "ui-sans-serif" | "ui-rounded" | "cursive" | "fantasy" => Some(SANS),
+        "serif" | "ui-serif" => Some(SERIF),
+        "monospace" | "ui-monospace" | "-moz-fixed" => Some(MONO),
+        _ => None,
+    }
+}
+
+/// Which DejaVu family stands in for a common named family when none of the list resolves
+/// (dompdf does the same with its core fonts: Times is serif, Courier is mono, the rest sans).
+fn named_fallback(unquoted_lower: &str) -> Option<&'static str> {
+    match unquoted_lower {
+        "courier" | "courier new" | "consolas" | "menlo" | "monaco" | "lucida console" | "sf mono" | "sfmono-regular"
+        | "liberation mono" | "andale mono" | "fira code" | "source code pro" | "roboto mono" => Some(MONO),
+        "times" | "times new roman" | "georgia" | "garamond" | "palatino" | "palatino linotype" | "book antiqua"
+        | "cambria" | "liberation serif" | "baskerville" => Some(SERIF),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FamilyProp {
+    /// `font-family`: generics are replaced and a DejaVu fallback is appended.
+    Family,
+    /// `font` shorthand: the family list is its tail.
+    Shorthand,
+    /// `--*font*` / `--*family*` custom property: generics are replaced, nothing is appended.
+    Custom,
+}
+
+/// Read a declaration value starting at `k` (after the colon). Returns the end (exclusive) at `;`,
+/// `}` or the end of input, or `None` when a `{` shows this was a selector, not a declaration.
+fn read_value_end(src: &str, mut k: usize) -> Option<usize> {
+    let b = src.as_bytes();
+    let mut parens = 0usize;
+    while k < b.len() {
+        match b[k] {
+            b'/' if b.get(k + 1) == Some(&b'*') => k = src[k + 2..].find("*/").map(|p| k + 2 + p + 2).unwrap_or(b.len()),
+            b'"' | b'\'' => k = read_string(src, k).1,
+            b'(' => {
+                parens += 1;
+                k += 1;
+            }
+            b')' => {
+                parens = parens.saturating_sub(1);
+                k += 1;
+            }
+            b'{' => return None,
+            b';' | b'}' if parens == 0 => return Some(k),
+            _ => k += 1,
+        }
+    }
+    Some(b.len())
+}
+
+fn unquote(s: &str) -> &str {
+    s.trim().trim_matches(|c| c == '"' || c == '\'').trim()
+}
+
+/// Rewrite one declaration value (without `!important`). Returns the new text.
+fn map_family_value(value: &str, prop: FamilyProp) -> String {
+    let b = value.as_bytes();
+    // Split into segments at `,` `(` `)` outside strings; remember each delimiter.
+    let mut segments: Vec<(String, Option<char>)> = Vec::new();
+    let mut cur = String::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' | b'\'' => {
+                let end = read_string(value, i).1;
+                cur.push_str(&value[i..end]);
+                i = end;
+            }
+            b',' | b'(' | b')' => {
+                segments.push((std::mem::take(&mut cur), Some(b[i] as char)));
+                i += 1;
+            }
+            _ => {
+                let ch = value[i..].chars().next().unwrap();
+                cur.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    segments.push((cur, None));
+
+    let mut out = String::with_capacity(value.len() + 32);
+    let mut has_dejavu = false;
+    let mut fallback: Option<&'static str> = None;
+    let mut saw_var = false;
+    let n = segments.len();
+    for (idx, (seg, delim)) in segments.iter().enumerate() {
+        let core = seg.trim();
+        let lead = &seg[..seg.len() - seg.trim_start().len()];
+        let trail = &seg[seg.trim_end().len()..];
+        let mut text = seg.clone();
+        if core.to_ascii_lowercase().ends_with("var") && *delim == Some('(') {
+            saw_var = true;
+        }
+        if let Some(t) = generic_target(core) {
+            text = format!("{lead}\"{t}\"{trail}");
+            has_dejavu = true;
+        } else if prop == FamilyProp::Shorthand && idx == 0 {
+            // `12px/1.4 sans-serif`: the family is the last token, after a size.
+            if let Some((head, last)) = core.rsplit_once(char::is_whitespace) {
+                let prev = head.trim_end().rsplit(char::is_whitespace).next().unwrap_or("");
+                let sized = prev.starts_with(|c: char| c.is_ascii_digit() || c == '.') || prev.contains('/');
+                if let (Some(t), true) = (generic_target(last), sized) {
+                    text = format!("{lead}{head} \"{t}\"{trail}");
+                    has_dejavu = true;
+                }
+            }
+        }
+        if core.to_ascii_lowercase().contains("dejavu") {
+            has_dejavu = true;
+        }
+        if fallback.is_none() {
+            fallback = named_fallback(&unquote(core).to_ascii_lowercase());
+        }
+        out.push_str(&text);
+        if let Some(d) = delim {
+            out.push(*d);
+        }
+        let _ = n;
+    }
+
+    if prop == FamilyProp::Custom || has_dejavu || saw_var {
+        return out;
+    }
+    let trimmed = out.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let css_wide = matches!(lower.as_str(), "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "");
+    if css_wide {
+        return out;
+    }
+    if prop == FamilyProp::Shorthand {
+        // Only append to a real shorthand (it has a size); `font: caption`, `font: inherit` are left alone.
+        if !trimmed.bytes().any(|c| c.is_ascii_digit()) {
+            return out;
+        }
+    }
+    format!("{trimmed}, \"{}\"", fallback.unwrap_or(SANS))
+}
+
+/// Rewrite `font-family` / `font` declarations (and `--*font*` custom properties) so generic
+/// families and unknown named families end up in the embedded DejaVu set. `@font-face` blocks are
+/// left alone. Works on stylesheets and on `style=""` declaration lists. `None` when nothing changed.
+pub fn rewrite_font_families(src: &str) -> Option<String> {
+    let b = src.as_bytes();
+    let mut out = String::new();
+    let mut last = 0;
+    let mut i = 0;
+    let mut depth = 0usize;
+    let mut pending_face = false;
+    let mut face_depth: Option<usize> = None;
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => i = src[i + 2..].find("*/").map(|p| i + 2 + p + 2).unwrap_or(b.len()),
+            b'"' | b'\'' => i = read_string(src, i).1,
+            b'{' => {
+                depth += 1;
+                if pending_face {
+                    pending_face = false;
+                    face_depth = Some(depth);
+                }
+                i += 1;
+            }
+            b'}' => {
+                if face_depth == Some(depth) {
+                    face_depth = None;
+                }
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'@' if starts_with_ci(b, i, "@font-face") && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c)) => {
+                pending_face = true;
+                i += 10;
+            }
+            c if (c.is_ascii_alphabetic() || c == b'-') && (i == 0 || !is_ident_byte(b[i - 1])) => {
+                let mut j = i;
+                while j < b.len() && is_ident_byte(b[j]) {
+                    j += 1;
+                }
+                let lower = src[i..j].to_ascii_lowercase();
+                let prop = match lower.as_str() {
+                    "font-family" => Some(FamilyProp::Family),
+                    "font" => Some(FamilyProp::Shorthand),
+                    l if l.starts_with("--") && (l.contains("font") || l.contains("family")) => Some(FamilyProp::Custom),
+                    _ => None,
+                };
+                let mut k = j;
+                while k < b.len() && b[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                match prop {
+                    Some(prop) if face_depth.is_none() && b.get(k) == Some(&b':') => {
+                        let vstart = k + 1;
+                        let Some(vend) = read_value_end(src, vstart) else {
+                            i = j;
+                            continue;
+                        };
+                        let raw = &src[vstart..vend];
+                        let lower_raw = raw.to_ascii_lowercase();
+                        let (value, important) = match lower_raw.rfind("!important") {
+                            Some(p) if lower_raw[p + 10..].trim().is_empty() => (&raw[..p], &raw[p..]),
+                            _ => (raw, ""),
+                        };
+                        let lead = &value[..value.len() - value.trim_start().len()];
+                        let mapped = map_family_value(value.trim(), prop);
+                        let new = format!("{lead}{mapped}{}{important}", if important.is_empty() { "" } else { " " });
+                        if new.trim() != raw.trim() {
+                            out.push_str(&src[last..vstart]);
+                            out.push_str(&new);
+                            last = vend;
+                        }
+                        i = vend;
+                    }
+                    _ => i = j,
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    if last == 0 && out.is_empty() {
+        return None;
+    }
+    out.push_str(&src[last..]);
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,5 +571,66 @@ mod tests {
         let css = "a{background:url(a.png)}";
         let s = scan(css);
         assert_eq!(rewrite(css, &s.urls, |_| Some("q\"z".into())), "a{background:url(\"q\\\"z\")}");
+    }
+
+    fn fam(css: &str) -> String {
+        rewrite_font_families(css).unwrap_or_else(|| css.to_string())
+    }
+
+    #[test]
+    fn generic_families_map_to_dejavu() {
+        assert_eq!(fam("p{font-family: Arial, sans-serif}"), "p{font-family: Arial, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font-family:Georgia,serif;color:red}"), "p{font-family:Georgia,\"DejaVu Serif\";color:red}");
+        assert_eq!(fam("code{font-family: monospace !important}"), "code{font-family: \"DejaVu Sans Mono\" !important}");
+    }
+
+    #[test]
+    fn unknown_family_lists_get_a_dejavu_fallback_chosen_like_dompdf() {
+        assert_eq!(fam("p{font-family: Helvetica}"), "p{font-family: Helvetica, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font-family: 'Times New Roman'}"), "p{font-family: 'Times New Roman', \"DejaVu Serif\"}");
+        assert_eq!(fam("p{font-family: Courier}"), "p{font-family: Courier, \"DejaVu Sans Mono\"}");
+    }
+
+    #[test]
+    fn font_family_edge_cases_are_left_alone() {
+        for css in [
+            "p{font-family: inherit}",
+            "p{font-family: \"DejaVu Serif\"}",
+            "p{font-family: var(--f)}",
+            "@font-face{font-family:Brand;src:url(a.ttf)}",
+            "p{color:red}",
+            "a{content:\"font-family: serif\"}",
+            "/* font-family: serif */ p{margin:0}",
+            "font:hover{color:red}",
+        ] {
+            assert!(rewrite_font_families(css).is_none(), "{css}");
+        }
+    }
+
+    #[test]
+    fn font_shorthand_and_custom_properties() {
+        assert_eq!(fam("p{font: 12px/1.4 sans-serif}"), "p{font: 12px/1.4 \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font: bold 12px Arial}"), "p{font: bold 12px Arial, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font: inherit}"), "p{font: inherit}");
+        // Tailwind v4 theme variables: replaced, never appended to.
+        assert_eq!(
+            fam(":root{--font-sans: ui-sans-serif, system-ui, sans-serif, \"Apple Color Emoji\"; --font-mono: ui-monospace, Menlo, monospace}"),
+            ":root{--font-sans: \"DejaVu Sans\", \"DejaVu Sans\", \"DejaVu Sans\", \"Apple Color Emoji\"; --font-mono: \"DejaVu Sans Mono\", Menlo, \"DejaVu Sans Mono\"}"
+        );
+        assert_eq!(
+            fam("html{font-family: var(--default-font-family, ui-sans-serif, sans-serif)}"),
+            "html{font-family: var(--default-font-family, \"DejaVu Sans\", \"DejaVu Sans\")}"
+        );
+    }
+
+    #[test]
+    fn noto_sans_serif_is_not_mistaken_for_the_generic() {
+        assert_eq!(fam("p{font-family: Noto Sans Serif, serif}"), "p{font-family: Noto Sans Serif, \"DejaVu Serif\"}");
+        assert!(rewrite_font_families("p{font-family: Noto Sans Serif}").is_some_and(|s| s.contains("Noto Sans Serif, \"DejaVu Sans\"")));
+    }
+
+    #[test]
+    fn style_attribute_lists_work_too() {
+        assert_eq!(fam("color:red; font-family: serif"), "color:red; font-family: \"DejaVu Serif\"");
     }
 }

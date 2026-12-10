@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Benchmark entrypoint (host). Builds the image, generates fixtures, runs the suite inside Docker,
-# compares page 1 against Chrome and writes RESULTS.md.
+# compares page 1 against Chrome, evaluates checks/*.json on every PDF and writes RESULTS.md.
 #
-#   bash benchmarks/run.sh [--fixture a,b] [--engine dompdf,chrome,fulgur,htmlpdf] [--runs 3] [--runs-big 1]
+#   bash benchmarks/run.sh [--fixture a,b] [--engine dompdf,chrome,wkhtmltopdf,fulgur,htmlpdf] [--runs 3] [--runs-big 1]
 #                          [--timeout 900] [--memory 4g] [--skip-build]
 set -euo pipefail
 
@@ -64,6 +64,7 @@ docker run --rm --memory "$MEMORY" --memory-swap "$MEMORY" \
     php fixtures/generate.php
     php runners/suite.php "--fixture='"$FIXTURE"'" "--engine='"$ENGINE"'" --runs='"$RUNS"' --runs-big='"$RUNS_BIG"' --timeout='"$TIMEOUT"'
     php compare/compare.php
+    php checks/run.php
     php report.php
   '
 echo "Done. See benchmarks/RESULTS.md"

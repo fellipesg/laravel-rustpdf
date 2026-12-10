@@ -1,0 +1,22 @@
+{
+ "fixture": "report-50-fixed",
+ "checks": [
+  {
+   "id": "pages",
+   "label": "50 pages",
+   "criterion": "breaks",
+   "type": "pages",
+   "min": 50,
+   "max": 50
+  },
+  {
+   "id": "page-2",
+   "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+   "criterion": "breaks",
+   "type": "text",
+   "text": "Página 2 de 50",
+   "page": 2,
+   "chrome_exempt": true
+  }
+ ]
+}

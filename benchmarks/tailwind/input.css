@@ -1,0 +1,28 @@
+/* Source of fixtures/assets/tailwind.css. Compile with `bash benchmarks/tailwind/build.sh`
+   (Tailwind CSS v4 standalone CLI, pinned in the Dockerfile). Only the page's own classes are emitted:
+   the compiler scans fixtures/tailwind.html. No `print:` variants anywhere: the point of this fixture
+   is "use the same CSS as your app". */
+@import "tailwindcss";
+@source "../fixtures/tailwind.html";
+
+@page {
+  size: A4;
+  margin: 14mm;
+}
+
+@theme {
+  --color-brand-50: oklch(0.97 0.02 255);
+  --color-brand-500: oklch(0.58 0.17 255);
+  --color-brand-700: oklch(0.42 0.15 258);
+  --color-brand-900: oklch(0.28 0.09 260);
+  --font-sans: "DejaVu Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer components {
+  .kpi-card {
+    @apply rounded-xl bg-white p-4 shadow-md ring-1 ring-slate-200;
+  }
+  .pill {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+}

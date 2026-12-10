@@ -7,15 +7,16 @@ Methodology, observed engine behaviour and known limitations. The numbers are in
 `bash benchmarks/run.sh` builds `benchmarks/Dockerfile` (`debian:trixie`, arm64 or x86_64), then runs everything inside one
 container started with `--memory 4g` (and the same value as `--memory-swap`, so there is no swap to hide behind):
 
-0. (host) `run.sh` checks that `bin/htmlpdf-linux-<arch>` exists (build it with `scripts/rust.sh build`) and mounts `bin/` read-only at `/opt/htmlpdf`.
+0. (host) `run.sh` builds the image (it also installs wkhtmltopdf 0.12.6.1-3 and the Tailwind v4 standalone CLI, see Engines) and checks that `bin/htmlpdf-linux-<arch>` exists (build it with `scripts/rust.sh build`) and mounts `bin/` read-only at `/opt/htmlpdf`.
 1. `fixtures/generate.php` writes the three large fixtures (`report-50-fixed`, `report-50-gcpm`, `table-20k`); they are gitignored.
 2. `runners/suite.php` runs every (fixture, engine) pair `--runs` times (default 3; `table-20k` defaults to 1 via `--runs-big`).
    Every runner is wrapped identically: `/usr/bin/time` around `timeout -k 10 900 <runner>`. So wall time and max RSS come from GNU time
    for all engines, and a timeout or an OOM kill still yields a JSON row with `status` = `timeout` / `oom` instead of a missing row.
    Status rules: exit 124 = `timeout`; SIGKILL / exit 137 = `oom` (the container cap); exit 0 and a PDF on disk = `ok`; anything else = `error`.
 3. `compare/compare.php` rasterizes page 1 at 72 dpi (`pdftoppm`), scores each engine against Chrome with ImageMagick
-   (`compare -metric RMSE`, normalized 0..1, and the share of pixels differing under a 10% fuzz) and builds the montage.
-4. `report.php` turns `results/*.json` into `RESULTS.md`. Hand-written visual findings are in `visual-findings.md` and are included verbatim.
+   (`compare -metric RMSE`, normalized 0..1, and the share of pixels differing under a 10% fuzz) and builds the montage (Chrome | dompdf | wkhtmltopdf | htmlpdf; fulgur-cli is scored and in the tables but not drawn, five tiles are too wide and htmlpdf is the same engine).
+4. `checks/run.php` evaluates `checks/<fixture>.json` on every engine's PDF with poppler (`pdftotext -layout` per page, `pdfinfo`, `pdffonts`, `pdfimages -list`) and writes `results/checks.json`; it prints `BROKEN CHECK` if Chrome (the reference) fails a check that is not `chrome_exempt`. Rules and check types: `docs/viability.md`.
+5. `report.php` turns `results/*.json` into `RESULTS.md`. Its first section is the **Viability scorecard** (checks passed, diff, time, RSS per fixture and engine, plus the three computed criterion verdicts). Hand-written visual findings are in `visual-findings.md` and are included verbatim.
 
 A filtered run (`--engine` and/or `--fixture`) only replaces the (fixture, engine) pairs it re-measures: it deletes those pairs' old run files first, leaves every
 other engine's JSON alone, keeps the full run's date in `results/env.json`, and rebuilds the montages and `RESULTS.md` from everything on disk (the `Measured`
@@ -37,13 +38,23 @@ rss_kb, php_peak_bytes (dompdf only), pdf_bytes, pages (pdfinfo), stderr_lines, 
   (Docker's small `/dev/shm`) and a throw-away `--user-data-dir`. It is the fidelity reference. **Its RSS is approximate**: Chromium is
   multi-process, and GNU time reports the largest process it waited for, not the sum. Chromium also prints dbus/UPower errors in
   every container run; the suite drops those lines from `stderr_tail`.
+- **wkhtmltopdf**: the **official patched-Qt build 0.12.6.1-3** from github.com/wkhtmltopdf/packaging (the one people run in production through Snappy; Debian's package is the unpatched build without `--footer-*` and with weaker `@page` support). The release has no trixie package, so the Dockerfile unpacks the bookworm `.deb` (arm64 or amd64) with `dpkg-deb -x` and installs its runtime libraries from trixie (`libssl3t64`, `libpng16-16t64` are the renamed bookworm packages); `ldd` is checked at build time. Runner (`runners/wkhtmltopdf.sh`): `wkhtmltopdf --quiet --enable-local-file-access -s A4 in.html out.pdf`. **Everything else is the default** on purpose, because that is how it is used: **smart shrinking ON** (the default; it scales the page content to fit, which changes where pages break and makes text smaller than in a browser), 10 mm margins (so the `@page` margins of the fixtures are not what it uses), no `--print-media-type`, no `--dpi`, JavaScript on. `--enable-local-file-access` is required in 0.12.6.1 for relative assets.
 - **fulgur**: the raw `fulgur render` CLI (prebuilt, glibc), labelled `fulgur-cli 0.41 (raw engine)`. Its runner (`runners/fulgur.sh`) greps the HTML for
   assets and passes `-i` / `-f`; that scanning is part of its time.
 - **htmlpdf**: our own binary (`rust/`, fulgur 0.41 as a library), the static musl build from `scripts/rust.sh build`, run as
-  `htmlpdf render --input <html> --output <pdf> --options '{"base_path":"<fixtures dir>","system_fonts":true}'` (`runners/htmlpdf.sh`). **No asset scanning in the
-  runner**: finding, chroot-checking and registering assets is the binary's job. `system_fonts` is on only because the fixtures ask for DejaVu Sans, which fulgur-cli
-  also finds as a system font; paper comes from each fixture's `@page`. The gap between this row and fulgur-cli is the cost of our layer (options, an HTML parse
+  `htmlpdf render --input <html> --output <pdf> --options '{"base_path":"<fixtures dir>"}'` (`runners/htmlpdf.sh`). **No asset scanning in the
+  runner**: finding, chroot-checking and registering assets is the binary's job. **No fonts are configured**: the fixtures ask for DejaVu Sans (or only generic families), which the binary embeds (`default_fonts`, on by default),
+  i.e. what a user who sets nothing gets. fulgur-cli still sees the container's system DejaVu. Paper comes from each fixture's `@page`. The gap between this row and fulgur-cli is the cost of our layer (options, an HTML parse
   for asset discovery when the document has `<img`/`url(`/`<link`, the stdout capture, the atomic write).
+
+## Fixtures added for the viability criteria
+
+- **`tailwind.html`**: a Tailwind **v4** report card (flex, grid, gap, rounded, shadow, ring, `divide-y`, oklch colours, an arbitrary-value colour, CSS variables, `@layer components`, a gradient). The CSS is *compiled*, not hand-written: `tailwind/input.css` (`@import "tailwindcss"`, `@source` the HTML, a small `@theme`) is compiled by `tailwind/build.sh` with the official standalone CLI (v4.3.5, pinned in the Dockerfile) into `fixtures/assets/tailwind.css`, which is committed and linked with `<link rel="stylesheet" href="assets/tailwind.css">`, so it tests stylesheet linking too. No `print:` variants: the point is "use the same CSS as your app".
+- **`breaks.html`** (written by `fixtures/make-breaks.php`, committed): only page-break behaviour, 17 pages in Chrome, unique `[[MARKERS]]`, every block a fixed pixel height so breaks do not depend on font metrics. Each construct was verified to matter by removing the property and re-running Chrome (the card straddles, the heading is orphaned, a row splits, orphans and widows leave 2 and 1 lines). Notable engine behaviour (see RESULTS.md for the numbers): dompdf honours `page-break-before/after: always` and the empty-div idiom but ignores `break-before: page` / `break-after: page`; wkhtmltopdf's smart shrinking changes the page budget, so nothing lines up.
+
+## Known limitation found by the checks
+
+Text drawn with DejaVu by fulgur loses the `fi`/`fl`/`ff` characters in `pdftotext` ("Oficina" becomes "Ofcina") although the page looks right. It is the engine (the raw fulgur CLI does the same), it affects copy and search, and a `content` check (`tailwind` / `ligatures`, `invoice` / `texts`) shows it. dompdf and wkhtmltopdf extract it correctly.
 
 ## fulgur behaviour our `htmlpdf` has to handle
 

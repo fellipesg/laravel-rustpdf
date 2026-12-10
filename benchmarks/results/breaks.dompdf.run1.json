@@ -1,0 +1,21 @@
+{
+    "fixture": "breaks",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "measured_at": "2026-12-10 13:21 UTC",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.48,
+    "inprocess_seconds": 0.398,
+    "rss_kb": 59624,
+    "php_peak_bytes": 33554432,
+    "pdf_bytes": 35057,
+    "pages": 15,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 600,
+    "time_output": "wall=0.48 rss=59624"
+}

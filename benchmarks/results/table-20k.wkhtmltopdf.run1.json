@@ -1,0 +1,21 @@
+{
+    "fixture": "table-20k",
+    "engine": "wkhtmltopdf",
+    "engine_label": "wkhtmltopdf",
+    "engine_version": "wkhtmltopdf 0.12.6.1 (with patched qt)",
+    "measured_at": "2026-12-10 13:20 UTC",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 10.56,
+    "inprocess_seconds": null,
+    "rss_kb": 178768,
+    "php_peak_bytes": null,
+    "pdf_bytes": 1864385,
+    "pages": 313,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 600,
+    "time_output": "wall=10.56 rss=178768"
+}

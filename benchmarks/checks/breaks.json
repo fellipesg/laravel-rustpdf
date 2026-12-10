@@ -1,0 +1,226 @@
+{
+ "fixture": "breaks",
+ "checks": [
+  {
+   "id": "page-count",
+   "label": "17 pages, like Chrome",
+   "criterion": "breaks",
+   "type": "pages",
+   "min": 17,
+   "max": 17
+  },
+  {
+   "id": "break-before-page",
+   "label": "break-before: page starts a new page (first thing on p2)",
+   "criterion": "breaks",
+   "type": "first_on_page",
+   "marker": "[[BEFORE-PAGE]]"
+  },
+  {
+   "id": "break-before-page-no",
+   "label": "...and it is not on page 1",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[BEFORE-PAGE]]",
+   "page": 2
+  },
+  {
+   "id": "page-break-before-always",
+   "label": "page-break-before: always starts p3",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[BEFORE-ALWAYS]]",
+   "page": 3
+  },
+  {
+   "id": "break-after-page",
+   "label": "break-after: page: next block starts p4",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[AFTER-NEXT]]",
+   "page": 4
+  },
+  {
+   "id": "break-after-same",
+   "label": "the block with break-after stays with its page",
+   "criterion": "breaks",
+   "type": "same_page",
+   "a": "[[BEFORE-ALWAYS]]",
+   "b": "[[AFTER-PAGE]]"
+  },
+  {
+   "id": "dompdf-idiom",
+   "label": "<div style=\"page-break-after: always\"> then next block on p5",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[IDIOM-NEXT]]",
+   "page": 5
+  },
+  {
+   "id": "card-not-split",
+   "label": "break-inside: avoid card kept whole",
+   "criterion": "breaks",
+   "type": "all_same_page",
+   "pairs": [
+    [
+     "[[CARD-A-TOP]]",
+     "[[CARD-A-MID]]"
+    ],
+    [
+     "[[CARD-A-TOP]]",
+     "[[CARD-A-END]]"
+    ]
+   ]
+  },
+  {
+   "id": "card-moved",
+   "label": "...and moved to the next page, not left straddling",
+   "criterion": "breaks",
+   "type": "not_same_page",
+   "a": "[[CARD-SPACER]]",
+   "b": "[[CARD-A-TOP]]"
+  },
+  {
+   "id": "heading-keeps-with-next",
+   "label": "break-after: avoid: heading is not orphaned at the page bottom",
+   "criterion": "breaks",
+   "type": "same_page",
+   "a": "[[HEAD-AVOID]]",
+   "b": "[[HEAD-AVOID-BODY]]"
+  },
+  {
+   "id": "thead-repeats",
+   "label": "thead repeats on every page of the 70-row table (p8-10)",
+   "criterion": "breaks",
+   "type": "on_pages",
+   "marker": "[[THEAD]]",
+   "from": 8,
+   "to": 10
+  },
+  {
+   "id": "thead-table-end",
+   "label": "last table row is on the third table page",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[LROW-070]]",
+   "page": 10
+  },
+  {
+   "id": "tr-not-split",
+   "label": "tr { break-inside: avoid }: no row split across pages",
+   "criterion": "breaks",
+   "type": "all_same_page",
+   "pairs": [
+    [
+     "[[TROW-01-L1]]",
+     "[[TROW-01-L3]]"
+    ],
+    [
+     "[[TROW-02-L1]]",
+     "[[TROW-02-L3]]"
+    ],
+    [
+     "[[TROW-03-L1]]",
+     "[[TROW-03-L3]]"
+    ],
+    [
+     "[[TROW-04-L1]]",
+     "[[TROW-04-L3]]"
+    ],
+    [
+     "[[TROW-05-L1]]",
+     "[[TROW-05-L3]]"
+    ],
+    [
+     "[[TROW-06-L1]]",
+     "[[TROW-06-L3]]"
+    ],
+    [
+     "[[TROW-07-L1]]",
+     "[[TROW-07-L3]]"
+    ],
+    [
+     "[[TROW-08-L1]]",
+     "[[TROW-08-L3]]"
+    ],
+    [
+     "[[TROW-09-L1]]",
+     "[[TROW-09-L3]]"
+    ],
+    [
+     "[[TROW-10-L1]]",
+     "[[TROW-10-L3]]"
+    ],
+    [
+     "[[TROW-11-L1]]",
+     "[[TROW-11-L3]]"
+    ],
+    [
+     "[[TROW-12-L1]]",
+     "[[TROW-12-L3]]"
+    ],
+    [
+     "[[TROW-13-L1]]",
+     "[[TROW-13-L3]]"
+    ],
+    [
+     "[[TROW-14-L1]]",
+     "[[TROW-14-L3]]"
+    ]
+   ]
+  },
+  {
+   "id": "tr-page-split",
+   "label": "...and rows are spread over p11-13 (5 per page)",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[TROW-14-L1]]",
+   "page": 13
+  },
+  {
+   "id": "orphans",
+   "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+   "criterion": "breaks",
+   "type": "all_same_page",
+   "pairs": [
+    [
+     "[[ORPH-L01]]",
+     "[[ORPH-L12]]"
+    ]
+   ]
+  },
+  {
+   "id": "orphans-moved",
+   "label": "...to the next page",
+   "criterion": "breaks",
+   "type": "not_same_page",
+   "a": "[[ORPH-SPACER]]",
+   "b": "[[ORPH-L01]]"
+  },
+  {
+   "id": "widows",
+   "label": "widows: 3: at least 3 lines carried to the next page",
+   "criterion": "breaks",
+   "type": "lines_on_page",
+   "regex": "/\\[\\[WID-L\\d\\d\\]\\]/",
+   "with": "[[WID-L12]]",
+   "min": 3
+  },
+  {
+   "id": "widows-split",
+   "label": "...and the paragraph did break (9 lines then 3)",
+   "criterion": "breaks",
+   "type": "not_same_page",
+   "a": "[[WID-L01]]",
+   "b": "[[WID-L12]]"
+  },
+  {
+   "id": "end-last-page",
+   "label": "document ends on the last page",
+   "criterion": "breaks",
+   "type": "page_is",
+   "marker": "[[END]]",
+   "page": "last"
+  }
+ ]
+}

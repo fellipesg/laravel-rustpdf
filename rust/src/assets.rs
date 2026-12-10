@@ -261,12 +261,12 @@ pub fn decode_data_uri(uri: &str) -> Option<(String, Vec<u8>)> {
 
 /// Cheap check that the document can contain anything we handle; avoids parsing huge documents
 /// (a 20,000-row table) that only have text.
-fn may_reference_assets(html: &str) -> bool {
+fn may_reference_assets(html: &str, families: bool) -> bool {
     fn has(hay: &[u8], needle: &[u8]) -> bool {
         hay.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
     }
     let b = html.as_bytes();
-    has(b, b"<img") || has(b, b"url(") || has(b, b"<link")
+    has(b, b"<img") || has(b, b"url(") || has(b, b"<link") || (families && has(b, b"font"))
 }
 
 struct Preparer<'a> {
@@ -280,14 +280,16 @@ struct Preparer<'a> {
     /// (code, url) pairs already reported.
     reported: HashSet<(String, String)>,
     data_keys: HashMap<u64, String>,
+    /// Rewrite generic font families into the embedded DejaVu set (`default_fonts`).
+    families: bool,
     dirty: bool,
 }
 
 /// Find local assets in `html`, register them in `bundle`, and return the HTML to render
 /// (unchanged unless a `<link>` was inlined, a `data:` URI was swapped for a registered name, or
 /// a JPEG needed the zero-height workaround).
-pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle) -> String {
-    if !may_reference_assets(&html) {
+pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families: bool) -> String {
+    if !may_reference_assets(&html, families) {
         return html;
     }
     let dom = parse_document(RcDom::default(), ParseOpts::default()).from_utf8().one(html.as_bytes());
@@ -299,6 +301,7 @@ pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle) -> Strin
         fonts_done: HashSet::new(),
         reported: HashSet::new(),
         data_keys: HashMap::new(),
+        families,
         dirty: false,
     };
 
@@ -313,7 +316,10 @@ pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle) -> Strin
         } else if is_html && tag == "style" {
             p.handle_style_element(&node);
         }
-        if attr(&node, "style").is_some_and(|s| s.to_ascii_lowercase().contains("url(")) {
+        if attr(&node, "style").is_some_and(|s| {
+            let l = s.to_ascii_lowercase();
+            l.contains("url(") || (families && l.contains("font"))
+        }) {
             p.handle_style_attr(&node);
         }
     }
@@ -529,20 +535,41 @@ impl Preparer<'_> {
     // -- CSS -----------------------------------------------------------------------------------
 
     fn handle_style_element(&mut self, node: &Handle) {
-        let css = text_of(node);
-        if !css.to_ascii_lowercase().contains("url(") {
-            return;
+        let mut css = text_of(node);
+        let mut changed = false;
+        if self.families {
+            if let Some(new) = css::rewrite_font_families(&css) {
+                css = new;
+                changed = true;
+            }
         }
-        if let Some(new) = self.process_css(&css) {
-            set_text(node, &new);
+        if css.to_ascii_lowercase().contains("url(") {
+            if let Some(new) = self.process_css(&css) {
+                css = new;
+                changed = true;
+            }
+        }
+        if changed {
+            set_text(node, &css);
             self.dirty = true;
         }
     }
 
     fn handle_style_attr(&mut self, node: &Handle) {
-        let Some(css) = attr(node, "style") else { return };
+        let Some(mut css) = attr(node, "style") else { return };
+        let mut changed = false;
+        if self.families {
+            if let Some(new) = css::rewrite_font_families(&css) {
+                css = new;
+                changed = true;
+            }
+        }
         if let Some(new) = self.process_css(&css) {
-            set_attr(node, "style", new);
+            css = new;
+            changed = true;
+        }
+        if changed {
+            set_attr(node, "style", css);
             self.dirty = true;
         }
     }
@@ -642,6 +669,7 @@ impl Preparer<'_> {
             self.report("asset_not_found", &href, &format!("{href}: stylesheet is not valid UTF-8"), None);
             return;
         };
+        let css = if self.families { css::rewrite_font_families(&css).unwrap_or(css) } else { css };
 
         // Make the stylesheet's own relative URLs relative to the document base, so that they keep
         // pointing at the right files once the CSS lives inside the document.
@@ -1038,7 +1066,7 @@ mod tests {
 
     fn run(html: &str, p: &Policy) -> (String, AssetBundle) {
         let mut b = AssetBundle::new();
-        let out = prepare(html.to_string(), p, &mut b);
+        let out = prepare(html.to_string(), p, &mut b, false);
         (out, b)
     }
 
@@ -1121,10 +1149,10 @@ mod tests {
 
     #[test]
     fn document_without_assets_is_not_parsed() {
-        assert!(!may_reference_assets("<html><body><table><tr><td>x</td></tr></table></body></html>"));
-        assert!(may_reference_assets("<IMG SRC=x>"));
-        assert!(may_reference_assets("<style>a{background:URL(x)}</style>"));
-        assert!(may_reference_assets("<link rel=stylesheet href=x>"));
+        assert!(!may_reference_assets("<html><body><table><tr><td>x</td></tr></table></body></html>", false));
+        assert!(may_reference_assets("<IMG SRC=x>", false));
+        assert!(may_reference_assets("<style>a{background:URL(x)}</style>", false));
+        assert!(may_reference_assets("<link rel=stylesheet href=x>", false));
     }
 
     /// Smallest valid JPEG header: SOI, SOF0 with the given size, EOI.

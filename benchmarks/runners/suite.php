@@ -2,7 +2,7 @@
 /**
  * Suite driver (runs inside the container). One JSON per (fixture, engine, run) in results/.
  *
- *   php runners/suite.php [--fixture=a,b] [--engine=dompdf,chrome,fulgur,htmlpdf] [--runs=3] [--runs-big=1] [--timeout=900]
+ *   php runners/suite.php [--fixture=a,b] [--engine=dompdf,chrome,wkhtmltopdf,fulgur,htmlpdf] [--runs=3] [--runs-big=1] [--timeout=900]
  *
  * Runner contract: a runner takes <input.html> <output.pdf>, exits 0 and writes the PDF on success.
  * This driver wraps every runner identically in `timeout` and GNU time, so wall time and max RSS are
@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__);
 $opts = getopt('', ['fixture::', 'engine::', 'runs::', 'runs-big::', 'timeout::']);
-$allFixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images'];
-$allEngines = ['dompdf', 'chrome', 'fulgur', 'htmlpdf'];
+$allFixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images', 'tailwind', 'breaks'];
+$allEngines = ['dompdf', 'chrome', 'wkhtmltopdf', 'fulgur', 'htmlpdf'];
 $fixtures = !empty($opts['fixture']) ? explode(',', $opts['fixture']) : $allFixtures;
 $engines = !empty($opts['engine']) ? explode(',', $opts['engine']) : $allEngines;
 $runs = (int) ($opts['runs'] ?? 3);
@@ -23,12 +23,14 @@ $timeout = (int) ($opts['timeout'] ?? 900);
 $versions = [
     'dompdf' => 'dompdf ' . trim((string) shell_exec("composer --working-dir=/opt/bench show dompdf/dompdf 2>/dev/null | awk '/^versions/{print \$4}'")) . ' (PHP ' . PHP_VERSION . ')',
     'chrome' => trim((string) shell_exec('chromium --version 2>/dev/null')),
+    'wkhtmltopdf' => trim((string) shell_exec('wkhtmltopdf --version 2>/dev/null')),
     'fulgur' => trim((string) shell_exec('fulgur --version 2>/dev/null')),
     'htmlpdf' => trim(str_replace("\n", ' / ', trim((string) shell_exec('/opt/htmlpdf/htmlpdf-linux-$(uname -m) --version 2>/dev/null')))),
 ];
 $labels = [
     'dompdf' => 'dompdf',
     'chrome' => 'Chrome (headless)',
+    'wkhtmltopdf' => 'wkhtmltopdf',
     'fulgur' => 'fulgur-cli 0.41 (raw engine)',
     'htmlpdf' => 'htmlpdf (our CLI on fulgur 0.41)',
 ];
@@ -61,6 +63,7 @@ foreach ($fixtures as $fx) {
             $cmd = match ($eng) {
                 'dompdf' => sprintf('php -d memory_limit=-1 %s %s %s %s', escapeshellarg("$root/runners/dompdf.php"), escapeshellarg($html), escapeshellarg($pdf), escapeshellarg($metrics)),
                 'chrome' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/chrome.sh"), escapeshellarg($html), escapeshellarg($pdf)),
+                'wkhtmltopdf' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/wkhtmltopdf.sh"), escapeshellarg($html), escapeshellarg($pdf)),
                 'fulgur' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/fulgur.sh"), escapeshellarg($html), escapeshellarg($pdf)),
                 'htmlpdf' => sprintf('bash %s %s %s', escapeshellarg("$root/runners/htmlpdf.sh"), escapeshellarg($html), escapeshellarg($pdf)),
             };

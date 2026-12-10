@@ -1,0 +1,21 @@
+{
+    "fixture": "report-50-gcpm",
+    "engine": "wkhtmltopdf",
+    "engine_label": "wkhtmltopdf",
+    "engine_version": "wkhtmltopdf 0.12.6.1 (with patched qt)",
+    "measured_at": "2026-12-10 13:07 UTC",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.81,
+    "inprocess_seconds": null,
+    "rss_kb": 51144,
+    "php_peak_bytes": null,
+    "pdf_bytes": 274098,
+    "pages": 25,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 600,
+    "time_output": "wall=0.81 rss=51144"
+}

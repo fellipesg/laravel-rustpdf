@@ -3,18 +3,19 @@
     "engine": "chrome",
     "engine_label": "Chrome (headless)",
     "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-10 13:07 UTC",
     "run": 1,
     "status": "ok",
     "exit_code": 0,
-    "wall_seconds": 0.61,
+    "wall_seconds": 1.56,
     "inprocess_seconds": null,
-    "rss_kb": 215616,
+    "rss_kb": 221584,
     "php_peak_bytes": null,
     "pdf_bytes": 53851,
     "pages": 1,
     "note": null,
     "stderr_lines": 1,
     "stderr_tail": "53851 bytes written to file /tmp/bench-run/invoice.chrome.pdf",
-    "timeout_seconds": 900,
-    "time_output": "wall=0.61 rss=215616"
+    "timeout_seconds": 600,
+    "time_output": "wall=1.56 rss=221584"
 }

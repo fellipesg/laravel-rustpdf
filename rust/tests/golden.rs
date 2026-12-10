@@ -41,7 +41,9 @@ fn font_face_family_that_differs_from_the_font_file_name_is_reported() {
     let d = o.find("font_family_mismatch").expect("mismatch reported");
     assert_eq!(d["declared"], "Brand");
     assert_eq!(d["actual"][0], "Pacifico");
-    assert!(base_font_names(&o.stdout).is_empty(), "the alias does not match, so the text falls back to nothing");
+    let names = base_font_names(&o.stdout);
+    assert!(!names.iter().any(|n| n.contains("Pacifico")), "the alias does not match the Pacifico file: {names:?}");
+    assert!(names.iter().any(|n| n.ends_with("DejaVuSans")), "so the text falls back to the embedded DejaVu Sans: {names:?}");
 }
 
 #[test]
@@ -174,4 +176,94 @@ fn document_text_without_assets_is_not_rewritten_or_slowed() {
     let o = render_html(&table_html(30), &base_options());
     assert_eq!(o.code, 0);
     assert_eq!(o.stderr, "");
+}
+
+// ---- embedded default fonts (DejaVu) ---------------------------------------------------------------
+
+fn dejavu_names(pdf: &[u8]) -> Vec<String> {
+    base_font_names(pdf).into_iter().filter_map(|n| n.split_once('+').map(|(_, f)| f.to_string())).collect()
+}
+
+#[test]
+fn plain_html_without_any_font_configuration_renders_text_in_dejavu_sans() {
+    let o = render_html("<html><body><h3><b>Relatório de Manutenção – São Paulo</b></h3><p>Texto <b>forte</b> e <i>inclinado</i>.</p></body></html>", &json!({}));
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(!o.has_code("no_fonts"), "{}", o.stderr);
+    let text = page_texts(&o.stdout).join("\n");
+    assert!(text.contains("Relatório de Manutenção – São Paulo"), "{text:?}");
+    assert!(text.contains("forte") && text.contains("inclinado"), "{text:?}");
+    let names = dejavu_names(&o.stdout);
+    assert!(names.contains(&"DejaVuSans".to_string()), "{names:?}");
+    assert!(names.contains(&"DejaVuSans-Bold".to_string()), "bold face for <b>/<h1>: {names:?}");
+    assert!(names.contains(&"DejaVuSans-Oblique".to_string()), "oblique face for <i>: {names:?}");
+    assert!(names.iter().all(|n| n.starts_with("DejaVuSans")), "nothing but DejaVu Sans: {names:?}");
+}
+
+#[test]
+fn generic_families_map_to_dejavu_sans_serif_and_mono() {
+    let html = r#"<html><head><style>
+        .a { font-family: sans-serif } .b { font-family: serif } .c { font-family: monospace }
+        .d { font-family: Arial, Helvetica, sans-serif } .e { font-family: Georgia, "Times New Roman", serif }
+        .f { font-family: "Courier New", monospace } .g { font-family: Verdana } .h { font: italic 14px/1.2 serif }
+        </style></head><body>
+        <p class="a">AAA</p><p class="b">BBB</p><p class="c">CCC</p><p class="d">DDD</p><p class="e">EEE</p>
+        <p class="f">FFF</p><p class="g">GGG</p><p class="h">HHH</p><p style="font-family: serif">III</p>
+        <pre>JJJ</pre></body></html>"#;
+    let o = render_html(html, &json!({}));
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let text = page_texts(&o.stdout).join("\n");
+    for t in ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ"] {
+        assert!(text.contains(t), "{t} not drawn: {text:?}");
+    }
+    let names = dejavu_names(&o.stdout);
+    for expected in ["DejaVuSans", "DejaVuSerif", "DejaVuSerif-Italic", "DejaVuSansMono"] {
+        assert!(names.contains(&expected.to_string()), "{expected} missing: {names:?}");
+    }
+}
+
+#[test]
+fn each_generic_family_alone_uses_its_own_dejavu_face() {
+    for (css, face) in [("sans-serif", "DejaVuSans"), ("serif", "DejaVuSerif"), ("monospace", "DejaVuSansMono"), ("system-ui", "DejaVuSans"), ("ui-monospace", "DejaVuSansMono")] {
+        let o = render_html(&format!("<html><body><p style=\"font-family: {css}\">texto</p></body></html>"), &json!({}));
+        assert_eq!(o.code, 0, "{}", o.stderr);
+        assert_eq!(dejavu_names(&o.stdout), vec![face.to_string()], "{css}");
+    }
+}
+
+#[test]
+fn generic_families_in_a_linked_stylesheet_and_css_variables_are_mapped() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("app.css"), ":root{--font-body: ui-serif, Georgia, serif} body{font-family: var(--font-body)} code{font-family: ui-monospace, monospace}").unwrap();
+    let html = r#"<html><head><link rel="stylesheet" href="app.css"></head><body><p>Serifada</p><code>mono</code></body></html>"#;
+    let o = render_html(html, &json!({"base_path": d.path().to_str().unwrap()}));
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let names = dejavu_names(&o.stdout);
+    assert!(names.contains(&"DejaVuSerif".to_string()) && names.contains(&"DejaVuSansMono".to_string()), "{names:?}");
+}
+
+#[test]
+fn author_fonts_and_the_fonts_option_win_over_the_embedded_set() {
+    let mut opts = base_options();
+    opts["default_fonts"] = json!(true);
+    // Pacifico is named by the author (via the default_font option here and via font-family below).
+    let o = render_html(r#"<html><body><p>Script</p><p style="font-family: Pacifico, sans-serif">Também script</p><p style="font-family: serif">Serifada</p></body></html>"#, &opts);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let names = base_font_names(&o.stdout);
+    assert!(names.iter().any(|n| n.ends_with("Pacifico-Regular")), "{names:?}");
+    assert!(names.iter().any(|n| n.ends_with("DejaVuSerif")), "serif still maps to the embedded serif: {names:?}");
+    assert!(!names.iter().any(|n| n.ends_with("DejaVuSans")), "DejaVu Sans is not drawn: Pacifico is the default: {names:?}");
+}
+
+#[test]
+fn default_fonts_false_disables_the_embedded_set() {
+    let o = render_html("<html><body><p style=\"font-family: sans-serif\">Texto</p></body></html>", &json!({"default_fonts": false}));
+    assert_eq!(o.code, 0);
+    assert!(base_font_names(&o.stdout).is_empty());
+    assert!(o.has_code("no_fonts"));
+}
+
+#[test]
+fn embedded_fonts_are_registered_by_need_and_keep_the_pdf_small() {
+    let plain = render_html("<html><body><p>Texto</p></body></html>", &json!({}));
+    assert!(plain.stdout.len() < 100_000, "only the used glyphs of DejaVu Sans are embedded: {} bytes", plain.stdout.len());
 }

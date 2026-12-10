@@ -1,0 +1,2858 @@
+{
+    "breaks": {
+        "chrome": {
+            "passed": 19,
+            "total": 19,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "page-count",
+                    "criterion": "breaks",
+                    "label": "17 pages, like Chrome",
+                    "pass": true,
+                    "detail": "17 pages (want 17-17)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page",
+                    "criterion": "breaks",
+                    "label": "break-before: page starts a new page (first thing on p2)",
+                    "pass": true,
+                    "detail": "first line of page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page-no",
+                    "criterion": "breaks",
+                    "label": "...and it is not on page 1",
+                    "pass": true,
+                    "detail": "[[BEFORE-PAGE]] on page 2 (want 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-break-before-always",
+                    "criterion": "breaks",
+                    "label": "page-break-before: always starts p3",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] on page 3 (want 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-page",
+                    "criterion": "breaks",
+                    "label": "break-after: page: next block starts p4",
+                    "pass": true,
+                    "detail": "[[AFTER-NEXT]] on page 4 (want 4)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-same",
+                    "criterion": "breaks",
+                    "label": "the block with break-after stays with its page",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] p3, [[AFTER-PAGE]] p3",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "dompdf-idiom",
+                    "criterion": "breaks",
+                    "label": "<div style=\"page-break-after: always\"> then next block on p5",
+                    "pass": true,
+                    "detail": "[[IDIOM-NEXT]] on page 5 (want 5)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-not-split",
+                    "criterion": "breaks",
+                    "label": "break-inside: avoid card kept whole",
+                    "pass": true,
+                    "detail": "2 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-moved",
+                    "criterion": "breaks",
+                    "label": "...and moved to the next page, not left straddling",
+                    "pass": true,
+                    "detail": "[[CARD-SPACER]] p5, [[CARD-A-TOP]] p6",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "heading-keeps-with-next",
+                    "criterion": "breaks",
+                    "label": "break-after: avoid: heading is not orphaned at the page bottom",
+                    "pass": true,
+                    "detail": "[[HEAD-AVOID]] p7, [[HEAD-AVOID-BODY]] p7",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-repeats",
+                    "criterion": "breaks",
+                    "label": "thead repeats on every page of the 70-row table (p8-10)",
+                    "pass": true,
+                    "detail": "on pages 8-10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-table-end",
+                    "criterion": "breaks",
+                    "label": "last table row is on the third table page",
+                    "pass": true,
+                    "detail": "[[LROW-070]] on page 10 (want 10)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-not-split",
+                    "criterion": "breaks",
+                    "label": "tr { break-inside: avoid }: no row split across pages",
+                    "pass": true,
+                    "detail": "14 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-page-split",
+                    "criterion": "breaks",
+                    "label": "...and rows are spread over p11-13 (5 per page)",
+                    "pass": true,
+                    "detail": "[[TROW-14-L1]] on page 13 (want 13)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans",
+                    "criterion": "breaks",
+                    "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+                    "pass": true,
+                    "detail": "1 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans-moved",
+                    "criterion": "breaks",
+                    "label": "...to the next page",
+                    "pass": true,
+                    "detail": "[[ORPH-SPACER]] p14, [[ORPH-L01]] p15",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows",
+                    "criterion": "breaks",
+                    "label": "widows: 3: at least 3 lines carried to the next page",
+                    "pass": true,
+                    "detail": "3 match(es) on page 17 (want >= 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows-split",
+                    "criterion": "breaks",
+                    "label": "...and the paragraph did break (9 lines then 3)",
+                    "pass": true,
+                    "detail": "[[WID-L01]] p16, [[WID-L12]] p17",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "end-last-page",
+                    "criterion": "breaks",
+                    "label": "document ends on the last page",
+                    "pass": true,
+                    "detail": "[[END]] on page 17 (want 17)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 10,
+            "total": 19,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "page-count",
+                    "criterion": "breaks",
+                    "label": "17 pages, like Chrome",
+                    "pass": false,
+                    "detail": "15 pages (want 17-17)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page",
+                    "criterion": "breaks",
+                    "label": "break-before: page starts a new page (first thing on p2)",
+                    "pass": false,
+                    "detail": "page 1 starts with: [[P1-TOP]] Quebras de página",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page-no",
+                    "criterion": "breaks",
+                    "label": "...and it is not on page 1",
+                    "pass": false,
+                    "detail": "[[BEFORE-PAGE]] on page 1 (want 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-break-before-always",
+                    "criterion": "breaks",
+                    "label": "page-break-before: always starts p3",
+                    "pass": false,
+                    "detail": "[[BEFORE-ALWAYS]] on page 2 (want 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-page",
+                    "criterion": "breaks",
+                    "label": "break-after: page: next block starts p4",
+                    "pass": false,
+                    "detail": "[[AFTER-NEXT]] on page 2 (want 4)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-same",
+                    "criterion": "breaks",
+                    "label": "the block with break-after stays with its page",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] p2, [[AFTER-PAGE]] p2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "dompdf-idiom",
+                    "criterion": "breaks",
+                    "label": "<div style=\"page-break-after: always\"> then next block on p5",
+                    "pass": false,
+                    "detail": "[[IDIOM-NEXT]] on page 3 (want 5)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-not-split",
+                    "criterion": "breaks",
+                    "label": "break-inside: avoid card kept whole",
+                    "pass": true,
+                    "detail": "2 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-moved",
+                    "criterion": "breaks",
+                    "label": "...and moved to the next page, not left straddling",
+                    "pass": true,
+                    "detail": "[[CARD-SPACER]] p3, [[CARD-A-TOP]] p4",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "heading-keeps-with-next",
+                    "criterion": "breaks",
+                    "label": "break-after: avoid: heading is not orphaned at the page bottom",
+                    "pass": true,
+                    "detail": "[[HEAD-AVOID]] p5, [[HEAD-AVOID-BODY]] p5",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-repeats",
+                    "criterion": "breaks",
+                    "label": "thead repeats on every page of the 70-row table (p8-10)",
+                    "pass": false,
+                    "detail": "missing on pages 8,9,10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-table-end",
+                    "criterion": "breaks",
+                    "label": "last table row is on the third table page",
+                    "pass": false,
+                    "detail": "[[LROW-070]] on page 7 (want 10)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-not-split",
+                    "criterion": "breaks",
+                    "label": "tr { break-inside: avoid }: no row split across pages",
+                    "pass": true,
+                    "detail": "14 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-page-split",
+                    "criterion": "breaks",
+                    "label": "...and rows are spread over p11-13 (5 per page)",
+                    "pass": false,
+                    "detail": "[[TROW-14-L1]] on page 11 (want 13)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans",
+                    "criterion": "breaks",
+                    "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+                    "pass": true,
+                    "detail": "1 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans-moved",
+                    "criterion": "breaks",
+                    "label": "...to the next page",
+                    "pass": true,
+                    "detail": "[[ORPH-SPACER]] p12, [[ORPH-L01]] p13",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows",
+                    "criterion": "breaks",
+                    "label": "widows: 3: at least 3 lines carried to the next page",
+                    "pass": true,
+                    "detail": "4 match(es) on page 15 (want >= 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows-split",
+                    "criterion": "breaks",
+                    "label": "...and the paragraph did break (9 lines then 3)",
+                    "pass": true,
+                    "detail": "[[WID-L01]] p14, [[WID-L12]] p15",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "end-last-page",
+                    "criterion": "breaks",
+                    "label": "document ends on the last page",
+                    "pass": true,
+                    "detail": "[[END]] on page 15 (want 15)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 8,
+            "total": 19,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "page-count",
+                    "criterion": "breaks",
+                    "label": "17 pages, like Chrome",
+                    "pass": false,
+                    "detail": "10 pages (want 17-17)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page",
+                    "criterion": "breaks",
+                    "label": "break-before: page starts a new page (first thing on p2)",
+                    "pass": false,
+                    "detail": "page 1 starts with: [[P1-TOP]] Quebras de página",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page-no",
+                    "criterion": "breaks",
+                    "label": "...and it is not on page 1",
+                    "pass": false,
+                    "detail": "[[BEFORE-PAGE]] on page 1 (want 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-break-before-always",
+                    "criterion": "breaks",
+                    "label": "page-break-before: always starts p3",
+                    "pass": false,
+                    "detail": "[[BEFORE-ALWAYS]] on page 2 (want 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-page",
+                    "criterion": "breaks",
+                    "label": "break-after: page: next block starts p4",
+                    "pass": false,
+                    "detail": "[[AFTER-NEXT]] on page 2 (want 4)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-same",
+                    "criterion": "breaks",
+                    "label": "the block with break-after stays with its page",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] p2, [[AFTER-PAGE]] p2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "dompdf-idiom",
+                    "criterion": "breaks",
+                    "label": "<div style=\"page-break-after: always\"> then next block on p5",
+                    "pass": false,
+                    "detail": "[[IDIOM-NEXT]] on page 3 (want 5)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-not-split",
+                    "criterion": "breaks",
+                    "label": "break-inside: avoid card kept whole",
+                    "pass": true,
+                    "detail": "2 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-moved",
+                    "criterion": "breaks",
+                    "label": "...and moved to the next page, not left straddling",
+                    "pass": false,
+                    "detail": "[[CARD-SPACER]] p3, [[CARD-A-TOP]] p3",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "heading-keeps-with-next",
+                    "criterion": "breaks",
+                    "label": "break-after: avoid: heading is not orphaned at the page bottom",
+                    "pass": true,
+                    "detail": "[[HEAD-AVOID]] p4, [[HEAD-AVOID-BODY]] p4",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-repeats",
+                    "criterion": "breaks",
+                    "label": "thead repeats on every page of the 70-row table (p8-10)",
+                    "pass": false,
+                    "detail": "missing on pages 8,9,10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-table-end",
+                    "criterion": "breaks",
+                    "label": "last table row is on the third table page",
+                    "pass": false,
+                    "detail": "[[LROW-070]] on page 6 (want 10)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-not-split",
+                    "criterion": "breaks",
+                    "label": "tr { break-inside: avoid }: no row split across pages",
+                    "pass": true,
+                    "detail": "14 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-page-split",
+                    "criterion": "breaks",
+                    "label": "...and rows are spread over p11-13 (5 per page)",
+                    "pass": false,
+                    "detail": "[[TROW-14-L1]] on page 8 (want 13)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans",
+                    "criterion": "breaks",
+                    "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+                    "pass": true,
+                    "detail": "1 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans-moved",
+                    "criterion": "breaks",
+                    "label": "...to the next page",
+                    "pass": true,
+                    "detail": "[[ORPH-SPACER]] p8, [[ORPH-L01]] p9",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows",
+                    "criterion": "breaks",
+                    "label": "widows: 3: at least 3 lines carried to the next page",
+                    "pass": true,
+                    "detail": "12 match(es) on page 10 (want >= 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows-split",
+                    "criterion": "breaks",
+                    "label": "...and the paragraph did break (9 lines then 3)",
+                    "pass": false,
+                    "detail": "[[WID-L01]] p10, [[WID-L12]] p10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "end-last-page",
+                    "criterion": "breaks",
+                    "label": "document ends on the last page",
+                    "pass": true,
+                    "detail": "[[END]] on page 10 (want 10)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 17,
+            "total": 19,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "page-count",
+                    "criterion": "breaks",
+                    "label": "17 pages, like Chrome",
+                    "pass": true,
+                    "detail": "17 pages (want 17-17)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page",
+                    "criterion": "breaks",
+                    "label": "break-before: page starts a new page (first thing on p2)",
+                    "pass": true,
+                    "detail": "first line of page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page-no",
+                    "criterion": "breaks",
+                    "label": "...and it is not on page 1",
+                    "pass": true,
+                    "detail": "[[BEFORE-PAGE]] on page 2 (want 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-break-before-always",
+                    "criterion": "breaks",
+                    "label": "page-break-before: always starts p3",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] on page 3 (want 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-page",
+                    "criterion": "breaks",
+                    "label": "break-after: page: next block starts p4",
+                    "pass": true,
+                    "detail": "[[AFTER-NEXT]] on page 4 (want 4)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-same",
+                    "criterion": "breaks",
+                    "label": "the block with break-after stays with its page",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] p3, [[AFTER-PAGE]] p3",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "dompdf-idiom",
+                    "criterion": "breaks",
+                    "label": "<div style=\"page-break-after: always\"> then next block on p5",
+                    "pass": true,
+                    "detail": "[[IDIOM-NEXT]] on page 5 (want 5)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-not-split",
+                    "criterion": "breaks",
+                    "label": "break-inside: avoid card kept whole",
+                    "pass": true,
+                    "detail": "2 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-moved",
+                    "criterion": "breaks",
+                    "label": "...and moved to the next page, not left straddling",
+                    "pass": true,
+                    "detail": "[[CARD-SPACER]] p5, [[CARD-A-TOP]] p6",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "heading-keeps-with-next",
+                    "criterion": "breaks",
+                    "label": "break-after: avoid: heading is not orphaned at the page bottom",
+                    "pass": false,
+                    "detail": "[[HEAD-AVOID]] p6, [[HEAD-AVOID-BODY]] p7",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-repeats",
+                    "criterion": "breaks",
+                    "label": "thead repeats on every page of the 70-row table (p8-10)",
+                    "pass": true,
+                    "detail": "on pages 8-10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-table-end",
+                    "criterion": "breaks",
+                    "label": "last table row is on the third table page",
+                    "pass": true,
+                    "detail": "[[LROW-070]] on page 10 (want 10)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-not-split",
+                    "criterion": "breaks",
+                    "label": "tr { break-inside: avoid }: no row split across pages",
+                    "pass": true,
+                    "detail": "14 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-page-split",
+                    "criterion": "breaks",
+                    "label": "...and rows are spread over p11-13 (5 per page)",
+                    "pass": true,
+                    "detail": "[[TROW-14-L1]] on page 13 (want 13)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans",
+                    "criterion": "breaks",
+                    "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+                    "pass": true,
+                    "detail": "1 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans-moved",
+                    "criterion": "breaks",
+                    "label": "...to the next page",
+                    "pass": true,
+                    "detail": "[[ORPH-SPACER]] p14, [[ORPH-L01]] p15",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows",
+                    "criterion": "breaks",
+                    "label": "widows: 3: at least 3 lines carried to the next page",
+                    "pass": true,
+                    "detail": "12 match(es) on page 17 (want >= 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows-split",
+                    "criterion": "breaks",
+                    "label": "...and the paragraph did break (9 lines then 3)",
+                    "pass": false,
+                    "detail": "[[WID-L01]] p17, [[WID-L12]] p17",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "end-last-page",
+                    "criterion": "breaks",
+                    "label": "document ends on the last page",
+                    "pass": true,
+                    "detail": "[[END]] on page 17 (want 17)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 17,
+            "total": 19,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "page-count",
+                    "criterion": "breaks",
+                    "label": "17 pages, like Chrome",
+                    "pass": true,
+                    "detail": "17 pages (want 17-17)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page",
+                    "criterion": "breaks",
+                    "label": "break-before: page starts a new page (first thing on p2)",
+                    "pass": true,
+                    "detail": "first line of page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-before-page-no",
+                    "criterion": "breaks",
+                    "label": "...and it is not on page 1",
+                    "pass": true,
+                    "detail": "[[BEFORE-PAGE]] on page 2 (want 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-break-before-always",
+                    "criterion": "breaks",
+                    "label": "page-break-before: always starts p3",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] on page 3 (want 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-page",
+                    "criterion": "breaks",
+                    "label": "break-after: page: next block starts p4",
+                    "pass": true,
+                    "detail": "[[AFTER-NEXT]] on page 4 (want 4)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "break-after-same",
+                    "criterion": "breaks",
+                    "label": "the block with break-after stays with its page",
+                    "pass": true,
+                    "detail": "[[BEFORE-ALWAYS]] p3, [[AFTER-PAGE]] p3",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "dompdf-idiom",
+                    "criterion": "breaks",
+                    "label": "<div style=\"page-break-after: always\"> then next block on p5",
+                    "pass": true,
+                    "detail": "[[IDIOM-NEXT]] on page 5 (want 5)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-not-split",
+                    "criterion": "breaks",
+                    "label": "break-inside: avoid card kept whole",
+                    "pass": true,
+                    "detail": "2 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "card-moved",
+                    "criterion": "breaks",
+                    "label": "...and moved to the next page, not left straddling",
+                    "pass": true,
+                    "detail": "[[CARD-SPACER]] p5, [[CARD-A-TOP]] p6",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "heading-keeps-with-next",
+                    "criterion": "breaks",
+                    "label": "break-after: avoid: heading is not orphaned at the page bottom",
+                    "pass": false,
+                    "detail": "[[HEAD-AVOID]] p6, [[HEAD-AVOID-BODY]] p7",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-repeats",
+                    "criterion": "breaks",
+                    "label": "thead repeats on every page of the 70-row table (p8-10)",
+                    "pass": true,
+                    "detail": "on pages 8-10",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "thead-table-end",
+                    "criterion": "breaks",
+                    "label": "last table row is on the third table page",
+                    "pass": true,
+                    "detail": "[[LROW-070]] on page 10 (want 10)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-not-split",
+                    "criterion": "breaks",
+                    "label": "tr { break-inside: avoid }: no row split across pages",
+                    "pass": true,
+                    "detail": "14 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "tr-page-split",
+                    "criterion": "breaks",
+                    "label": "...and rows are spread over p11-13 (5 per page)",
+                    "pass": true,
+                    "detail": "[[TROW-14-L1]] on page 13 (want 13)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans",
+                    "criterion": "breaks",
+                    "label": "orphans: 3: paragraph with 2 lines of room moves whole",
+                    "pass": true,
+                    "detail": "1 pairs together",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "orphans-moved",
+                    "criterion": "breaks",
+                    "label": "...to the next page",
+                    "pass": true,
+                    "detail": "[[ORPH-SPACER]] p14, [[ORPH-L01]] p15",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows",
+                    "criterion": "breaks",
+                    "label": "widows: 3: at least 3 lines carried to the next page",
+                    "pass": true,
+                    "detail": "12 match(es) on page 17 (want >= 3)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "widows-split",
+                    "criterion": "breaks",
+                    "label": "...and the paragraph did break (9 lines then 3)",
+                    "pass": false,
+                    "detail": "[[WID-L01]] p17, [[WID-L12]] p17",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "end-last-page",
+                    "criterion": "breaks",
+                    "label": "document ends on the last page",
+                    "pass": true,
+                    "detail": "[[END]] on page 17 (want 17)",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    },
+    "dashboard": {
+        "chrome": {
+            "passed": 7,
+            "total": 7,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-kpis",
+                    "criterion": "styles",
+                    "label": "KPI tiles in one row (flex)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-cards",
+                    "criterion": "styles",
+                    "label": "three cards in one row (grid)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "css-bars",
+                    "criterion": "styles",
+                    "label": "bar label and value on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "team-list",
+                    "criterion": "styles",
+                    "label": "team and count on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "svg-axis",
+                    "criterion": "styles",
+                    "label": "SVG chart axis labels (Jun ... Dez) on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 3,
+            "total": 7,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "one page",
+                    "pass": false,
+                    "detail": "2 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-kpis",
+                    "criterion": "styles",
+                    "label": "KPI tiles in one row (flex)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-cards",
+                    "criterion": "styles",
+                    "label": "three cards in one row (grid)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "css-bars",
+                    "criterion": "styles",
+                    "label": "bar label and value on one line",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "team-list",
+                    "criterion": "styles",
+                    "label": "team and count on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "svg-axis",
+                    "criterion": "styles",
+                    "label": "SVG chart axis labels (Jun ... Dez) on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 4,
+            "total": 7,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-kpis",
+                    "criterion": "styles",
+                    "label": "KPI tiles in one row (flex)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-cards",
+                    "criterion": "styles",
+                    "label": "three cards in one row (grid)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "css-bars",
+                    "criterion": "styles",
+                    "label": "bar label and value on one line",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "team-list",
+                    "criterion": "styles",
+                    "label": "team and count on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "svg-axis",
+                    "criterion": "styles",
+                    "label": "SVG chart axis labels (Jun ... Dez) on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 7,
+            "total": 7,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-kpis",
+                    "criterion": "styles",
+                    "label": "KPI tiles in one row (flex)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-cards",
+                    "criterion": "styles",
+                    "label": "three cards in one row (grid)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "css-bars",
+                    "criterion": "styles",
+                    "label": "bar label and value on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "team-list",
+                    "criterion": "styles",
+                    "label": "team and count on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "svg-axis",
+                    "criterion": "styles",
+                    "label": "SVG chart axis labels (Jun ... Dez) on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 7,
+            "total": 7,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-kpis",
+                    "criterion": "styles",
+                    "label": "KPI tiles in one row (flex)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-cards",
+                    "criterion": "styles",
+                    "label": "three cards in one row (grid)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "css-bars",
+                    "criterion": "styles",
+                    "label": "bar label and value on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "team-list",
+                    "criterion": "styles",
+                    "label": "team and count on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "svg-axis",
+                    "criterion": "styles",
+                    "label": "SVG chart axis labels (Jun ... Dez) on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    },
+    "fonts-images": {
+        "chrome": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "custom-font",
+                    "criterion": "styles",
+                    "label": "@font-face font (Pacifico) embedded",
+                    "pass": true,
+                    "detail": "AAAAAA+Pacifico-Regular",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "PNG and JPEG both embedded",
+                    "pass": true,
+                    "detail": "2 image(s) (want >= 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents",
+                    "criterion": "content",
+                    "label": "accented headline",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents-2",
+                    "criterion": "content",
+                    "label": "accent lines",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "custom-font",
+                    "criterion": "styles",
+                    "label": "@font-face font (Pacifico) embedded",
+                    "pass": true,
+                    "detail": "SUBAAB+Pacifico-Regular",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "PNG and JPEG both embedded",
+                    "pass": true,
+                    "detail": "2 image(s) (want >= 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents",
+                    "criterion": "content",
+                    "label": "accented headline",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents-2",
+                    "criterion": "content",
+                    "label": "accent lines",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "custom-font",
+                    "criterion": "styles",
+                    "label": "@font-face font (Pacifico) embedded",
+                    "pass": true,
+                    "detail": "Pacifico-Regular",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "PNG and JPEG both embedded",
+                    "pass": true,
+                    "detail": "2 image(s) (want >= 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents",
+                    "criterion": "content",
+                    "label": "accented headline",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents-2",
+                    "criterion": "content",
+                    "label": "accent lines",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 4,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "custom-font",
+                    "criterion": "styles",
+                    "label": "@font-face font (Pacifico) embedded",
+                    "pass": true,
+                    "detail": "GDFPKK+Pacifico-Regular",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "PNG and JPEG both embedded",
+                    "pass": false,
+                    "detail": "1 image(s) (want >= 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents",
+                    "criterion": "content",
+                    "label": "accented headline",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents-2",
+                    "criterion": "content",
+                    "label": "accent lines",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "custom-font",
+                    "criterion": "styles",
+                    "label": "@font-face font (Pacifico) embedded",
+                    "pass": true,
+                    "detail": "GDFPKK+Pacifico-Regular",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "PNG and JPEG both embedded",
+                    "pass": true,
+                    "detail": "2 image(s) (want >= 2)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents",
+                    "criterion": "content",
+                    "label": "accented headline",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "accents-2",
+                    "criterion": "content",
+                    "label": "accent lines",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    },
+    "invoice": {
+        "chrome": {
+            "passed": 9,
+            "total": 9,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "parties-side-by-side",
+                    "criterion": "styles",
+                    "label": "parties table: Emitente and Cliente on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "items-row",
+                    "criterion": "styles",
+                    "label": "items table: description and total on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "float-notes-totals",
+                    "criterion": "styles",
+                    "label": "float left notes and float right totals side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grand-total",
+                    "criterion": "styles",
+                    "label": "TOTAL row",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "badge",
+                    "criterion": "styles",
+                    "label": "status badge present",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "logo",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "font",
+                    "criterion": "styles",
+                    "label": "DejaVu Sans embedded",
+                    "pass": true,
+                    "detail": "AAAAAA+DejaVuSans-Bold",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 9,
+            "total": 9,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "parties-side-by-side",
+                    "criterion": "styles",
+                    "label": "parties table: Emitente and Cliente on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "items-row",
+                    "criterion": "styles",
+                    "label": "items table: description and total on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "float-notes-totals",
+                    "criterion": "styles",
+                    "label": "float left notes and float right totals side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grand-total",
+                    "criterion": "styles",
+                    "label": "TOTAL row",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "badge",
+                    "criterion": "styles",
+                    "label": "status badge present",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "logo",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "font",
+                    "criterion": "styles",
+                    "label": "DejaVu Sans embedded",
+                    "pass": true,
+                    "detail": "SUBAAB+DejaVuSans-Bold",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 9,
+            "total": 9,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "parties-side-by-side",
+                    "criterion": "styles",
+                    "label": "parties table: Emitente and Cliente on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "items-row",
+                    "criterion": "styles",
+                    "label": "items table: description and total on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "float-notes-totals",
+                    "criterion": "styles",
+                    "label": "float left notes and float right totals side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grand-total",
+                    "criterion": "styles",
+                    "label": "TOTAL row",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "badge",
+                    "criterion": "styles",
+                    "label": "status badge present",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "logo",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "font",
+                    "criterion": "styles",
+                    "label": "DejaVu Sans embedded",
+                    "pass": true,
+                    "detail": "DejaVuSans-Bold",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 7,
+            "total": 9,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": false,
+                    "detail": "missing: Oficina Aurora Serviços Técnicos Ltda.",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "parties-side-by-side",
+                    "criterion": "styles",
+                    "label": "parties table: Emitente and Cliente on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "items-row",
+                    "criterion": "styles",
+                    "label": "items table: description and total on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "float-notes-totals",
+                    "criterion": "styles",
+                    "label": "float left notes and float right totals side by side",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grand-total",
+                    "criterion": "styles",
+                    "label": "TOTAL row",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "badge",
+                    "criterion": "styles",
+                    "label": "status badge present",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "logo",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "font",
+                    "criterion": "styles",
+                    "label": "DejaVu Sans embedded",
+                    "pass": true,
+                    "detail": "OQBUED+DejaVuSans-Bold",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 7,
+            "total": 9,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "content",
+                    "label": "one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "texts",
+                    "criterion": "content",
+                    "label": "key texts present",
+                    "pass": false,
+                    "detail": "missing: Oficina Aurora Serviços Técnicos Ltda.",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "parties-side-by-side",
+                    "criterion": "styles",
+                    "label": "parties table: Emitente and Cliente on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "items-row",
+                    "criterion": "styles",
+                    "label": "items table: description and total on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "float-notes-totals",
+                    "criterion": "styles",
+                    "label": "float left notes and float right totals side by side",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grand-total",
+                    "criterion": "styles",
+                    "label": "TOTAL row",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "badge",
+                    "criterion": "styles",
+                    "label": "status badge present",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "logo",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "font",
+                    "criterion": "styles",
+                    "label": "DejaVu Sans embedded",
+                    "pass": true,
+                    "detail": "OQBUED+DejaVuSans-Bold",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    },
+    "report-50-fixed": {
+        "chrome": {
+            "passed": 1,
+            "total": 2,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 1,
+            "total": 2,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 0,
+            "total": 2,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": false,
+                    "detail": "25 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 1,
+            "total": 2,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 1,
+            "total": 2,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": true
+                }
+            ]
+        }
+    },
+    "report-50-gcpm": {
+        "chrome": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "header-all-pages",
+                    "criterion": "breaks",
+                    "label": "margin-box header on every page",
+                    "pass": true,
+                    "detail": "on pages 1-50",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-1",
+                    "criterion": "breaks",
+                    "label": "Página 1 de 50 on page 1",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "Página 2 de 50 on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-last",
+                    "criterion": "breaks",
+                    "label": "Página 50 de 50 on the last page",
+                    "pass": true,
+                    "detail": "on page 50",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 1,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "header-all-pages",
+                    "criterion": "breaks",
+                    "label": "margin-box header on every page",
+                    "pass": false,
+                    "detail": "missing on pages 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-1",
+                    "criterion": "breaks",
+                    "label": "Página 1 de 50 on page 1",
+                    "pass": false,
+                    "detail": "not on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "Página 2 de 50 on page 2",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-last",
+                    "criterion": "breaks",
+                    "label": "Página 50 de 50 on the last page",
+                    "pass": false,
+                    "detail": "not on page 50",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 0,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": false,
+                    "detail": "25 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "header-all-pages",
+                    "criterion": "breaks",
+                    "label": "margin-box header on every page",
+                    "pass": false,
+                    "detail": "missing on pages 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-1",
+                    "criterion": "breaks",
+                    "label": "Página 1 de 50 on page 1",
+                    "pass": false,
+                    "detail": "not on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "Página 2 de 50 on page 2",
+                    "pass": false,
+                    "detail": "not on page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-last",
+                    "criterion": "breaks",
+                    "label": "Página 50 de 50 on the last page",
+                    "pass": false,
+                    "detail": "not on page 25",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "header-all-pages",
+                    "criterion": "breaks",
+                    "label": "margin-box header on every page",
+                    "pass": true,
+                    "detail": "on pages 1-50",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-1",
+                    "criterion": "breaks",
+                    "label": "Página 1 de 50 on page 1",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "Página 2 de 50 on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-last",
+                    "criterion": "breaks",
+                    "label": "Página 50 de 50 on the last page",
+                    "pass": true,
+                    "detail": "on page 50",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 5,
+            "total": 5,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "50 pages",
+                    "pass": true,
+                    "detail": "50 pages (want 50-50)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "header-all-pages",
+                    "criterion": "breaks",
+                    "label": "margin-box header on every page",
+                    "pass": true,
+                    "detail": "on pages 1-50",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-1",
+                    "criterion": "breaks",
+                    "label": "Página 1 de 50 on page 1",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-2",
+                    "criterion": "breaks",
+                    "label": "Página 2 de 50 on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "page-last",
+                    "criterion": "breaks",
+                    "label": "Página 50 de 50 on the last page",
+                    "pass": true,
+                    "detail": "on page 50",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    },
+    "table-20k": {
+        "chrome": {
+            "passed": 0,
+            "total": 4,
+            "has_pdf": false,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-p2",
+                    "criterion": "breaks",
+                    "label": "thead repeated on page 2",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-last",
+                    "criterion": "breaks",
+                    "label": "thead repeated on the last page",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "last-row",
+                    "criterion": "content",
+                    "label": "last row present",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 0,
+            "total": 4,
+            "has_pdf": false,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-p2",
+                    "criterion": "breaks",
+                    "label": "thead repeated on page 2",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-last",
+                    "criterion": "breaks",
+                    "label": "thead repeated on the last page",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "last-row",
+                    "criterion": "content",
+                    "label": "last row present",
+                    "pass": false,
+                    "detail": "no PDF produced",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 4,
+            "total": 4,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+                    "pass": true,
+                    "detail": "313 pages (want 300-500)",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-p2",
+                    "criterion": "breaks",
+                    "label": "thead repeated on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-last",
+                    "criterion": "breaks",
+                    "label": "thead repeated on the last page",
+                    "pass": true,
+                    "detail": "on page 313",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "last-row",
+                    "criterion": "content",
+                    "label": "last row present",
+                    "pass": true,
+                    "detail": "on page 313",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 4,
+            "total": 4,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+                    "pass": true,
+                    "detail": "385 pages (want 300-500)",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-p2",
+                    "criterion": "breaks",
+                    "label": "thead repeated on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-last",
+                    "criterion": "breaks",
+                    "label": "thead repeated on the last page",
+                    "pass": true,
+                    "detail": "on page 385",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "last-row",
+                    "criterion": "content",
+                    "label": "last row present",
+                    "pass": true,
+                    "detail": "on page 385",
+                    "chrome_exempt": true
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 4,
+            "total": 4,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "pages",
+                    "criterion": "breaks",
+                    "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
+                    "pass": true,
+                    "detail": "385 pages (want 300-500)",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-p2",
+                    "criterion": "breaks",
+                    "label": "thead repeated on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "thead-last",
+                    "criterion": "breaks",
+                    "label": "thead repeated on the last page",
+                    "pass": true,
+                    "detail": "on page 385",
+                    "chrome_exempt": true
+                },
+                {
+                    "id": "last-row",
+                    "criterion": "content",
+                    "label": "last row present",
+                    "pass": true,
+                    "detail": "on page 385",
+                    "chrome_exempt": true
+                }
+            ]
+        }
+    },
+    "tailwind": {
+        "chrome": {
+            "passed": 13,
+            "total": 13,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "fits on one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "title",
+                    "criterion": "content",
+                    "label": "title text",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "ligatures",
+                    "criterion": "content",
+                    "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "key-texts",
+                    "criterion": "content",
+                    "label": "all key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col",
+                    "criterion": "styles",
+                    "label": "grid-cols-3: three KPI values on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col-3",
+                    "criterion": "styles",
+                    "label": "...including the third (oklch colour card)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-2col",
+                    "criterion": "styles",
+                    "label": "grid-cols-2: client and technician side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-row",
+                    "criterion": "styles",
+                    "label": "flex justify-between: item and price on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-head",
+                    "criterion": "styles",
+                    "label": "flex justify-between header: title and pill",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-footer",
+                    "criterion": "styles",
+                    "label": "footer flex: date and order id on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-progress",
+                    "criterion": "styles",
+                    "label": "label and percentage on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "uppercase",
+                    "criterion": "styles",
+                    "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "15 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "dompdf": {
+            "passed": 7,
+            "total": 13,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "fits on one page",
+                    "pass": false,
+                    "detail": "2 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "title",
+                    "criterion": "content",
+                    "label": "title text",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "ligatures",
+                    "criterion": "content",
+                    "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "key-texts",
+                    "criterion": "content",
+                    "label": "all key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col",
+                    "criterion": "styles",
+                    "label": "grid-cols-3: three KPI values on one line",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col-3",
+                    "criterion": "styles",
+                    "label": "...including the third (oklch colour card)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-2col",
+                    "criterion": "styles",
+                    "label": "grid-cols-2: client and technician side by side",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-row",
+                    "criterion": "styles",
+                    "label": "flex justify-between: item and price on one line",
+                    "pass": true,
+                    "detail": "page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-head",
+                    "criterion": "styles",
+                    "label": "flex justify-between header: title and pill",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-footer",
+                    "criterion": "styles",
+                    "label": "footer flex: date and order id on one line",
+                    "pass": true,
+                    "detail": "page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-progress",
+                    "criterion": "styles",
+                    "label": "label and percentage on one line",
+                    "pass": true,
+                    "detail": "page 2",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "uppercase",
+                    "criterion": "styles",
+                    "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "wkhtmltopdf": {
+            "passed": 8,
+            "total": 13,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "fits on one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "title",
+                    "criterion": "content",
+                    "label": "title text",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "ligatures",
+                    "criterion": "content",
+                    "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "key-texts",
+                    "criterion": "content",
+                    "label": "all key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col",
+                    "criterion": "styles",
+                    "label": "grid-cols-3: three KPI values on one line",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col-3",
+                    "criterion": "styles",
+                    "label": "...including the third (oklch colour card)",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-2col",
+                    "criterion": "styles",
+                    "label": "grid-cols-2: client and technician side by side",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-row",
+                    "criterion": "styles",
+                    "label": "flex justify-between: item and price on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-head",
+                    "criterion": "styles",
+                    "label": "flex justify-between header: title and pill",
+                    "pass": false,
+                    "detail": "never on one line",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-footer",
+                    "criterion": "styles",
+                    "label": "footer flex: date and order id on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-progress",
+                    "criterion": "styles",
+                    "label": "label and percentage on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "uppercase",
+                    "criterion": "styles",
+                    "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "fulgur": {
+            "passed": 11,
+            "total": 13,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "fits on one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "title",
+                    "criterion": "content",
+                    "label": "title text",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "ligatures",
+                    "criterion": "content",
+                    "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "key-texts",
+                    "criterion": "content",
+                    "label": "all key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col",
+                    "criterion": "styles",
+                    "label": "grid-cols-3: three KPI values on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col-3",
+                    "criterion": "styles",
+                    "label": "...including the third (oklch colour card)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-2col",
+                    "criterion": "styles",
+                    "label": "grid-cols-2: client and technician side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-row",
+                    "criterion": "styles",
+                    "label": "flex justify-between: item and price on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-head",
+                    "criterion": "styles",
+                    "label": "flex justify-between header: title and pill",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-footer",
+                    "criterion": "styles",
+                    "label": "footer flex: date and order id on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-progress",
+                    "criterion": "styles",
+                    "label": "label and percentage on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "uppercase",
+                    "criterion": "styles",
+                    "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                }
+            ]
+        },
+        "htmlpdf": {
+            "passed": 11,
+            "total": 13,
+            "has_pdf": true,
+            "items": [
+                {
+                    "id": "one-page",
+                    "criterion": "styles",
+                    "label": "fits on one page",
+                    "pass": true,
+                    "detail": "1 pages (want 1-1)",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "title",
+                    "criterion": "content",
+                    "label": "title text",
+                    "pass": true,
+                    "detail": "on page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "ligatures",
+                    "criterion": "content",
+                    "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "key-texts",
+                    "criterion": "content",
+                    "label": "all key texts present",
+                    "pass": true,
+                    "detail": "all present",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col",
+                    "criterion": "styles",
+                    "label": "grid-cols-3: three KPI values on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-3col-3",
+                    "criterion": "styles",
+                    "label": "...including the third (oklch colour card)",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "grid-2col",
+                    "criterion": "styles",
+                    "label": "grid-cols-2: client and technician side by side",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-row",
+                    "criterion": "styles",
+                    "label": "flex justify-between: item and price on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-justify-head",
+                    "criterion": "styles",
+                    "label": "flex justify-between header: title and pill",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-footer",
+                    "criterion": "styles",
+                    "label": "footer flex: date and order id on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "flex-progress",
+                    "criterion": "styles",
+                    "label": "label and percentage on one line",
+                    "pass": true,
+                    "detail": "page 1",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "uppercase",
+                    "criterion": "styles",
+                    "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
+                    "pass": false,
+                    "detail": "not found",
+                    "chrome_exempt": false
+                },
+                {
+                    "id": "images",
+                    "criterion": "styles",
+                    "label": "logo image embedded",
+                    "pass": true,
+                    "detail": "1 image(s) (want >= 1)",
+                    "chrome_exempt": false
+                }
+            ]
+        }
+    }
+}

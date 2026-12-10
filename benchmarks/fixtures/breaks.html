@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Quebras de página</title>
+<style>
+  @page { size: A4; margin: 15mm; }
+  body { font-family: "DejaVu Sans", sans-serif; font-size: 14px; line-height: 20px; color: #222; margin: 0; }
+  h1, h2 { margin: 0; line-height: 40px; height: 40px; font-size: 20px; }
+  .line { height: 20px; }
+  .box { background: #eef3fa; border: 1px solid #b9c7dd; box-sizing: border-box; }
+  .card { background: #fff6e6; border: 2px solid #f0781e; box-sizing: border-box; height: 400px; padding: 10px; }
+  .card > div { height: 76px; }
+  .spacer { background: repeating-linear-gradient(45deg, #f4f4f4, #f4f4f4 10px, #e8e8e8 10px, #e8e8e8 20px); box-sizing: border-box; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  thead th { background: #143462; color: #fff; text-align: left; height: 40px; padding: 0 8px; }
+  .long td { height: 34px; padding: 0 8px; background: #fff; }
+  .long tr.alt td { background: #f3f6fa; }
+  .tall td { height: 190px; padding: 10px; vertical-align: top; background: #fff; box-sizing: border-box; }
+  .tall tr.alt td { background: #f3f6fa; }
+  .tall tr { break-inside: avoid; page-break-inside: avoid; }
+  .orph { orphans: 3; widows: 3; }
+</style>
+</head>
+<body>
+<h1>[[P1-TOP]] Quebras de página</h1>
+<div class="box" style="height:120px"><div class="line">[[P1-INTRO]] Documento de teste: cada bloco tem altura fixa.</div>
+</div>
+<div style="break-before: page"><h2>[[BEFORE-PAGE]] break-before: page</h2><div class="box" style="height:80px"><div class="line">[[BEFORE-PAGE-BODY]] </div>
+</div></div>
+<div style="page-break-before: always"><h2>[[BEFORE-ALWAYS]] page-break-before: always</h2></div>
+<div style="break-after: page"><h2>[[AFTER-PAGE]] break-after: page</h2><div class="box" style="height:80px"></div></div>
+<div><h2>[[AFTER-NEXT]] first block after break-after</h2></div>
+<div style="page-break-after: always"></div>
+<h2>[[IDIOM-NEXT]] first block after the dompdf idiom</h2>
+<div class="spacer" style="height:600px"><div class="line">[[CARD-SPACER]] enchimento</div>
+</div>
+<div class="card" style="break-inside: avoid; page-break-inside: avoid">
+<div><div class="line">[[CARD-A-TOP]] cartão que não pode ser cortado</div>
+</div>
+<div></div>
+<div><div class="line">[[CARD-A-MID]] </div>
+</div>
+<div></div>
+<div><div class="line">[[CARD-A-END]] </div>
+</div>
+</div>
+<div class="spacer" style="height:530px"><div class="line">[[HEAD-SPACER]] enchimento</div>
+</div>
+<h2 style="break-after: avoid; page-break-after: avoid">[[HEAD-AVOID]] título que não fica sozinho</h2>
+<p class="orph" style="margin:0">
+[[HEAD-AVOID-BODY]] texto que acompanha o título<br>
+linha 2 do texto<br>
+linha 3 do texto<br>
+linha 4 do texto<br>
+linha 5 do texto<br>
+linha 6 do texto<br>
+linha 7 do texto<br>
+linha 8 do texto<br>
+</p>
+<div style="break-before: page"></div>
+<table class="long">
+<thead><tr><th>[[THEAD]] Item</th><th>Descrição</th><th>Valor</th></tr></thead>
+<tbody>
+<tr><td>[[LROW-001]]</td><td>Peça número 001</td><td>R$ 11,00</td></tr>
+<tr class="alt"><td>[[LROW-002]]</td><td>Peça número 002</td><td>R$ 12,00</td></tr>
+<tr><td>[[LROW-003]]</td><td>Peça número 003</td><td>R$ 13,00</td></tr>
+<tr class="alt"><td>[[LROW-004]]</td><td>Peça número 004</td><td>R$ 14,00</td></tr>
+<tr><td>[[LROW-005]]</td><td>Peça número 005</td><td>R$ 15,00</td></tr>
+<tr class="alt"><td>[[LROW-006]]</td><td>Peça número 006</td><td>R$ 16,00</td></tr>
+<tr><td>[[LROW-007]]</td><td>Peça número 007</td><td>R$ 17,00</td></tr>
+<tr class="alt"><td>[[LROW-008]]</td><td>Peça número 008</td><td>R$ 18,00</td></tr>
+<tr><td>[[LROW-009]]</td><td>Peça número 009</td><td>R$ 19,00</td></tr>
+<tr class="alt"><td>[[LROW-010]]</td><td>Peça número 010</td><td>R$ 20,00</td></tr>
+<tr><td>[[LROW-011]]</td><td>Peça número 011</td><td>R$ 21,00</td></tr>
+<tr class="alt"><td>[[LROW-012]]</td><td>Peça número 012</td><td>R$ 22,00</td></tr>
+<tr><td>[[LROW-013]]</td><td>Peça número 013</td><td>R$ 23,00</td></tr>
+<tr class="alt"><td>[[LROW-014]]</td><td>Peça número 014</td><td>R$ 24,00</td></tr>
+<tr><td>[[LROW-015]]</td><td>Peça número 015</td><td>R$ 25,00</td></tr>
+<tr class="alt"><td>[[LROW-016]]</td><td>Peça número 016</td><td>R$ 26,00</td></tr>
+<tr><td>[[LROW-017]]</td><td>Peça número 017</td><td>R$ 27,00</td></tr>
+<tr class="alt"><td>[[LROW-018]]</td><td>Peça número 018</td><td>R$ 28,00</td></tr>
+<tr><td>[[LROW-019]]</td><td>Peça número 019</td><td>R$ 29,00</td></tr>
+<tr class="alt"><td>[[LROW-020]]</td><td>Peça número 020</td><td>R$ 30,00</td></tr>
+<tr><td>[[LROW-021]]</td><td>Peça número 021</td><td>R$ 31,00</td></tr>
+<tr class="alt"><td>[[LROW-022]]</td><td>Peça número 022</td><td>R$ 32,00</td></tr>
+<tr><td>[[LROW-023]]</td><td>Peça número 023</td><td>R$ 33,00</td></tr>
+<tr class="alt"><td>[[LROW-024]]</td><td>Peça número 024</td><td>R$ 34,00</td></tr>
+<tr><td>[[LROW-025]]</td><td>Peça número 025</td><td>R$ 35,00</td></tr>
+<tr class="alt"><td>[[LROW-026]]</td><td>Peça número 026</td><td>R$ 36,00</td></tr>
+<tr><td>[[LROW-027]]</td><td>Peça número 027</td><td>R$ 37,00</td></tr>
+<tr class="alt"><td>[[LROW-028]]</td><td>Peça número 028</td><td>R$ 38,00</td></tr>
+<tr><td>[[LROW-029]]</td><td>Peça número 029</td><td>R$ 39,00</td></tr>
+<tr class="alt"><td>[[LROW-030]]</td><td>Peça número 030</td><td>R$ 40,00</td></tr>
+<tr><td>[[LROW-031]]</td><td>Peça número 031</td><td>R$ 41,00</td></tr>
+<tr class="alt"><td>[[LROW-032]]</td><td>Peça número 032</td><td>R$ 42,00</td></tr>
+<tr><td>[[LROW-033]]</td><td>Peça número 033</td><td>R$ 43,00</td></tr>
+<tr class="alt"><td>[[LROW-034]]</td><td>Peça número 034</td><td>R$ 44,00</td></tr>
+<tr><td>[[LROW-035]]</td><td>Peça número 035</td><td>R$ 45,00</td></tr>
+<tr class="alt"><td>[[LROW-036]]</td><td>Peça número 036</td><td>R$ 46,00</td></tr>
+<tr><td>[[LROW-037]]</td><td>Peça número 037</td><td>R$ 47,00</td></tr>
+<tr class="alt"><td>[[LROW-038]]</td><td>Peça número 038</td><td>R$ 48,00</td></tr>
+<tr><td>[[LROW-039]]</td><td>Peça número 039</td><td>R$ 49,00</td></tr>
+<tr class="alt"><td>[[LROW-040]]</td><td>Peça número 040</td><td>R$ 50,00</td></tr>
+<tr><td>[[LROW-041]]</td><td>Peça número 041</td><td>R$ 51,00</td></tr>
+<tr class="alt"><td>[[LROW-042]]</td><td>Peça número 042</td><td>R$ 52,00</td></tr>
+<tr><td>[[LROW-043]]</td><td>Peça número 043</td><td>R$ 53,00</td></tr>
+<tr class="alt"><td>[[LROW-044]]</td><td>Peça número 044</td><td>R$ 54,00</td></tr>
+<tr><td>[[LROW-045]]</td><td>Peça número 045</td><td>R$ 55,00</td></tr>
+<tr class="alt"><td>[[LROW-046]]</td><td>Peça número 046</td><td>R$ 56,00</td></tr>
+<tr><td>[[LROW-047]]</td><td>Peça número 047</td><td>R$ 57,00</td></tr>
+<tr class="alt"><td>[[LROW-048]]</td><td>Peça número 048</td><td>R$ 58,00</td></tr>
+<tr><td>[[LROW-049]]</td><td>Peça número 049</td><td>R$ 59,00</td></tr>
+<tr class="alt"><td>[[LROW-050]]</td><td>Peça número 050</td><td>R$ 60,00</td></tr>
+<tr><td>[[LROW-051]]</td><td>Peça número 051</td><td>R$ 61,00</td></tr>
+<tr class="alt"><td>[[LROW-052]]</td><td>Peça número 052</td><td>R$ 62,00</td></tr>
+<tr><td>[[LROW-053]]</td><td>Peça número 053</td><td>R$ 63,00</td></tr>
+<tr class="alt"><td>[[LROW-054]]</td><td>Peça número 054</td><td>R$ 64,00</td></tr>
+<tr><td>[[LROW-055]]</td><td>Peça número 055</td><td>R$ 65,00</td></tr>
+<tr class="alt"><td>[[LROW-056]]</td><td>Peça número 056</td><td>R$ 66,00</td></tr>
+<tr><td>[[LROW-057]]</td><td>Peça número 057</td><td>R$ 67,00</td></tr>
+<tr class="alt"><td>[[LROW-058]]</td><td>Peça número 058</td><td>R$ 68,00</td></tr>
+<tr><td>[[LROW-059]]</td><td>Peça número 059</td><td>R$ 69,00</td></tr>
+<tr class="alt"><td>[[LROW-060]]</td><td>Peça número 060</td><td>R$ 70,00</td></tr>
+<tr><td>[[LROW-061]]</td><td>Peça número 061</td><td>R$ 71,00</td></tr>
+<tr class="alt"><td>[[LROW-062]]</td><td>Peça número 062</td><td>R$ 72,00</td></tr>
+<tr><td>[[LROW-063]]</td><td>Peça número 063</td><td>R$ 73,00</td></tr>
+<tr class="alt"><td>[[LROW-064]]</td><td>Peça número 064</td><td>R$ 74,00</td></tr>
+<tr><td>[[LROW-065]]</td><td>Peça número 065</td><td>R$ 75,00</td></tr>
+<tr class="alt"><td>[[LROW-066]]</td><td>Peça número 066</td><td>R$ 76,00</td></tr>
+<tr><td>[[LROW-067]]</td><td>Peça número 067</td><td>R$ 77,00</td></tr>
+<tr class="alt"><td>[[LROW-068]]</td><td>Peça número 068</td><td>R$ 78,00</td></tr>
+<tr><td>[[LROW-069]]</td><td>Peça número 069</td><td>R$ 79,00</td></tr>
+<tr class="alt"><td>[[LROW-070]]</td><td>Peça número 070</td><td>R$ 80,00</td></tr>
+</tbody>
+</table>
+<div style="break-before: page"></div>
+<table class="tall">
+<tbody>
+<tr><td>[[TROW-01-L1]] linha 1<br><br><br>[[TROW-01-L2]] linha 2<br><br><br>[[TROW-01-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-02-L1]] linha 1<br><br><br>[[TROW-02-L2]] linha 2<br><br><br>[[TROW-02-L3]] linha 3</td></tr>
+<tr><td>[[TROW-03-L1]] linha 1<br><br><br>[[TROW-03-L2]] linha 2<br><br><br>[[TROW-03-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-04-L1]] linha 1<br><br><br>[[TROW-04-L2]] linha 2<br><br><br>[[TROW-04-L3]] linha 3</td></tr>
+<tr><td>[[TROW-05-L1]] linha 1<br><br><br>[[TROW-05-L2]] linha 2<br><br><br>[[TROW-05-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-06-L1]] linha 1<br><br><br>[[TROW-06-L2]] linha 2<br><br><br>[[TROW-06-L3]] linha 3</td></tr>
+<tr><td>[[TROW-07-L1]] linha 1<br><br><br>[[TROW-07-L2]] linha 2<br><br><br>[[TROW-07-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-08-L1]] linha 1<br><br><br>[[TROW-08-L2]] linha 2<br><br><br>[[TROW-08-L3]] linha 3</td></tr>
+<tr><td>[[TROW-09-L1]] linha 1<br><br><br>[[TROW-09-L2]] linha 2<br><br><br>[[TROW-09-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-10-L1]] linha 1<br><br><br>[[TROW-10-L2]] linha 2<br><br><br>[[TROW-10-L3]] linha 3</td></tr>
+<tr><td>[[TROW-11-L1]] linha 1<br><br><br>[[TROW-11-L2]] linha 2<br><br><br>[[TROW-11-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-12-L1]] linha 1<br><br><br>[[TROW-12-L2]] linha 2<br><br><br>[[TROW-12-L3]] linha 3</td></tr>
+<tr><td>[[TROW-13-L1]] linha 1<br><br><br>[[TROW-13-L2]] linha 2<br><br><br>[[TROW-13-L3]] linha 3</td></tr>
+<tr class="alt"><td>[[TROW-14-L1]] linha 1<br><br><br>[[TROW-14-L2]] linha 2<br><br><br>[[TROW-14-L3]] linha 3</td></tr>
+</tbody>
+</table>
+<div style="break-before: page"></div>
+<div class="spacer" style="height:960px"><div class="line">[[ORPH-SPACER]] enchimento</div>
+</div>
+<p class="orph" style="margin:0">
+[[ORPH-L01]] linha do parágrafo<br>
+[[ORPH-L02]] linha do parágrafo<br>
+[[ORPH-L03]] linha do parágrafo<br>
+[[ORPH-L04]] linha do parágrafo<br>
+[[ORPH-L05]] linha do parágrafo<br>
+[[ORPH-L06]] linha do parágrafo<br>
+[[ORPH-L07]] linha do parágrafo<br>
+[[ORPH-L08]] linha do parágrafo<br>
+[[ORPH-L09]] linha do parágrafo<br>
+[[ORPH-L10]] linha do parágrafo<br>
+[[ORPH-L11]] linha do parágrafo<br>
+[[ORPH-L12]] linha do parágrafo<br>
+</p>
+<div style="break-before: page"></div>
+<div class="spacer" style="height:784px"><div class="line">[[WID-SPACER]] enchimento</div>
+</div>
+<p class="orph" style="margin:0">
+[[WID-L01]] linha do parágrafo<br>
+[[WID-L02]] linha do parágrafo<br>
+[[WID-L03]] linha do parágrafo<br>
+[[WID-L04]] linha do parágrafo<br>
+[[WID-L05]] linha do parágrafo<br>
+[[WID-L06]] linha do parágrafo<br>
+[[WID-L07]] linha do parágrafo<br>
+[[WID-L08]] linha do parágrafo<br>
+[[WID-L09]] linha do parágrafo<br>
+[[WID-L10]] linha do parágrafo<br>
+[[WID-L11]] linha do parágrafo<br>
+[[WID-L12]] linha do parágrafo<br>
+</p>
+<div class="box" style="height:60px"><div class="line">[[END]] fim do documento</div>
+</div>
+</body>
+</html>

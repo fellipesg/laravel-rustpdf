@@ -1,0 +1,21 @@
+{
+    "fixture": "tailwind",
+    "engine": "wkhtmltopdf",
+    "engine_label": "wkhtmltopdf",
+    "engine_version": "wkhtmltopdf 0.12.6.1 (with patched qt)",
+    "measured_at": "2026-12-10 13:21 UTC",
+    "run": 1,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.49,
+    "inprocess_seconds": null,
+    "rss_kb": 41676,
+    "php_peak_bytes": null,
+    "pdf_bytes": 25872,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 600,
+    "time_output": "wall=0.49 rss=41676"
+}

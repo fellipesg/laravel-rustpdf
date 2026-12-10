@@ -1,0 +1,81 @@
+{
+ "fixture": "invoice",
+ "checks": [
+  {
+   "id": "one-page",
+   "label": "one page",
+   "criterion": "content",
+   "type": "pages",
+   "min": 1,
+   "max": 1
+  },
+  {
+   "id": "texts",
+   "label": "key texts present",
+   "criterion": "content",
+   "type": "texts",
+   "texts": [
+    "FATURA",
+    "Nº 2026-000482",
+    "Oficina Aurora Serviços Técnicos Ltda.",
+    "Transportes Conceição & Filhos S.A.",
+    "Av. Paulista, 1578, conj. 42 – Bela Vista",
+    "Diagnóstico eletrônico e relatório de inspeção",
+    "R$ 17.325,91"
+   ]
+  },
+  {
+   "id": "parties-side-by-side",
+   "label": "parties table: Emitente and Cliente on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Emitente",
+   "b": "Cliente"
+  },
+  {
+   "id": "items-row",
+   "label": "items table: description and total on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Alinhamento e balanceamento",
+   "b": "R$ 2.220,00"
+  },
+  {
+   "id": "float-notes-totals",
+   "label": "float left notes and float right totals side by side",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Observações",
+   "b": "Subtotal"
+  },
+  {
+   "id": "grand-total",
+   "label": "TOTAL row",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "TOTAL",
+   "b": "R$ 17.325,91"
+  },
+  {
+   "id": "badge",
+   "label": "status badge present",
+   "criterion": "styles",
+   "type": "text",
+   "text": "PENDENTE"
+  },
+  {
+   "id": "logo",
+   "label": "logo image embedded",
+   "criterion": "styles",
+   "type": "images",
+   "min": 1
+  },
+  {
+   "id": "font",
+   "label": "DejaVu Sans embedded",
+   "criterion": "styles",
+   "type": "font",
+   "pattern": "/DejaVuSans/"
+  }
+ ]
+}

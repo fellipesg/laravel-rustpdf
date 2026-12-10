@@ -1,0 +1,44 @@
+{
+ "fixture": "fonts-images",
+ "checks": [
+  {
+   "id": "custom-font",
+   "label": "@font-face font (Pacifico) embedded",
+   "criterion": "styles",
+   "type": "font",
+   "pattern": "/Pacifico/i"
+  },
+  {
+   "id": "images",
+   "label": "PNG and JPEG both embedded",
+   "criterion": "styles",
+   "type": "images",
+   "min": 2
+  },
+  {
+   "id": "accents",
+   "label": "accented headline",
+   "criterion": "content",
+   "type": "text",
+   "text": "Relatório de Manutenção – São Paulo"
+  },
+  {
+   "id": "accents-2",
+   "label": "accent lines",
+   "criterion": "content",
+   "type": "texts",
+   "texts": [
+    "Ação, coração, informação, avaliação, conceição, pão de queijo.",
+    "á é í ó ú â ê ô ã õ à ç ü"
+   ]
+  },
+  {
+   "id": "one-page",
+   "label": "one page",
+   "criterion": "content",
+   "type": "pages",
+   "min": 1,
+   "max": 1
+  }
+ ]
+}

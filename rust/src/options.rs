@@ -24,6 +24,8 @@ pub struct Options {
     pub fonts: Vec<PathBuf>,
     pub default_font: Option<String>,
     pub system_fonts: bool,
+    /// Embedded DejaVu fonts as the fallback (default true).
+    pub default_fonts: bool,
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub lang: Option<String>,
@@ -105,6 +107,7 @@ const KNOWN_KEYS: &[&str] = &[
     "fonts",
     "default_font",
     "system_fonts",
+    "default_fonts",
     "dpi",
     "remote_enabled",
     "title",
@@ -170,6 +173,10 @@ impl Options {
         o.system_fonts = match non_null(&map, "system_fonts") {
             Some(v) => bool_opt("system_fonts", v)?,
             None => false,
+        };
+        o.default_fonts = match non_null(&map, "default_fonts") {
+            Some(v) => bool_opt("default_fonts", v)?,
+            None => true,
         };
         if let Some(v) = non_null(&map, "dpi") {
             let dpi = v.as_f64().filter(|d| d.is_finite() && *d > 0.0 && *d <= 4800.0);

@@ -1,0 +1,65 @@
+{
+ "fixture": "dashboard",
+ "checks": [
+  {
+   "id": "one-page",
+   "label": "one page",
+   "criterion": "styles",
+   "type": "pages",
+   "min": 1,
+   "max": 1
+  },
+  {
+   "id": "texts",
+   "label": "key texts present",
+   "criterion": "content",
+   "type": "texts",
+   "texts": [
+    "Painel de operações – Dezembro/2026",
+    "1.284",
+    "Estoque crítico",
+    "Emergência"
+   ]
+  },
+  {
+   "id": "flex-kpis",
+   "label": "KPI tiles in one row (flex)",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "1.284",
+   "b": "968"
+  },
+  {
+   "id": "grid-cards",
+   "label": "three cards in one row (grid)",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Satisfação",
+   "b": "Estoque crítico"
+  },
+  {
+   "id": "css-bars",
+   "label": "bar label and value on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Preventiva",
+   "b": "82%"
+  },
+  {
+   "id": "team-list",
+   "label": "team and count on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Norte",
+   "b": "18"
+  },
+  {
+   "id": "svg-axis",
+   "label": "SVG chart axis labels (Jun ... Dez) on one line",
+   "criterion": "styles",
+   "type": "same_line",
+   "a": "Jun",
+   "b": "Dez"
+  }
+ ]
+}

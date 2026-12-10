@@ -4,6 +4,7 @@ mod assets;
 mod cli;
 mod css;
 mod errors;
+mod fonts;
 mod options;
 mod render;
 
@@ -117,9 +118,19 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
     if opts.system_fonts && cfg!(target_os = "linux") {
         fonts += assets::register_system_fonts(&mut bundle);
     }
-    let html = assets::prepare(html, &policy, &mut bundle);
-    if let Some(family) = &opts.default_font {
-        bundle.add_css(render::default_font_css(family));
+    let html = assets::prepare(html, &policy, &mut bundle, opts.default_fonts);
+    if opts.default_fonts {
+        let extra: Vec<&str> = opts.default_font.iter().map(String::as_str).collect();
+        fonts::register(&mut bundle, &html, &extra);
+        if fonts::has_mono_elements(&html) {
+            bundle.add_css(fonts::MONO_ELEMENTS_CSS.to_string());
+        }
+    }
+    match (&opts.default_font, opts.default_fonts) {
+        (Some(family), true) => bundle.add_css(render::default_font_css_with_fallback(family, Some(fonts::default_family()))),
+        (Some(family), false) => bundle.add_css(render::default_font_css(family)),
+        (None, true) => bundle.add_css(render::default_font_css(fonts::default_family())),
+        (None, false) => {}
     }
     if fonts == 0 && bundle.fonts.is_empty() && !(opts.system_fonts && cfg!(not(target_os = "linux"))) {
         errors::warn(
@@ -127,7 +138,7 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
             if opts.system_fonts {
                 "system_fonts is on but no fonts were found in the system font directories, and none are registered: the engine has no font to draw text with"
             } else {
-                "system_fonts is off and no fonts are registered: the engine has no font to draw text with"
+                "default_fonts and system_fonts are off and no fonts are registered: the engine has no font to draw text with"
             },
         );
     }

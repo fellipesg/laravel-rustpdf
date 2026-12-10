@@ -4,7 +4,7 @@
  *
  * For each fixture: rasterize page 1 of each engine's PDF at 72 dpi (pdftoppm), score it against Chrome
  * (ImageMagick RMSE, normalized 0..1, and the share of pixels that differ by more than a 10% fuzz),
- * and build a labelled side-by-side montage  Chrome | dompdf | fulgur.
+ * and build a labelled side-by-side montage  Chrome | dompdf | wkhtmltopdf | htmlpdf.
  *
  * Inputs : results/pdf/<fixture>.<engine>.pdf   (written by runners/suite.php)
  * Outputs: results/png/<fixture>.<engine>.png, results/montage/<fixture>.png, results/compare.json
@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__);
 $font = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-$fixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images'];
-$engines = ['chrome' => 'Chrome', 'dompdf' => 'dompdf', 'fulgur' => 'fulgur-cli 0.41', 'htmlpdf' => 'htmlpdf'];
+$fixtures = ['invoice', 'report-50-fixed', 'report-50-gcpm', 'table-20k', 'dashboard', 'fonts-images', 'tailwind', 'breaks'];
+$engines = ['chrome' => 'Chrome', 'dompdf' => 'dompdf', 'wkhtmltopdf' => 'wkhtmltopdf', 'fulgur' => 'fulgur-cli 0.41', 'htmlpdf' => 'htmlpdf'];
+// fulgur-cli is scored (and in the results table) but not drawn: a fifth tile makes the montage too wide, and htmlpdf is the same engine.
+$montageEngines = ['chrome', 'dompdf', 'wkhtmltopdf', 'htmlpdf'];
 @mkdir("$root/results/png", 0777, true);
 @mkdir("$root/results/montage", 0777, true);
 
@@ -45,22 +47,23 @@ foreach ($fixtures as $fx) {
     $tiles = [];
     foreach ($engines as $eng => $label) {
         $caption = $label;
+        $draw = in_array($eng, $montageEngines, true);
         if ($png[$eng] === null) {
             $ph = "$root/results/png/$fx.$eng.missing.png";   // placeholder tile for a failed engine
             $st = statusOf($root, $fx, $eng);
             exec(sprintf('convert -size %dx%d xc:"#eeeeee" -gravity center -font %s -pointsize 26 -fill "#b00020" -annotate 0 %s %s', $w, $h, $font, escapeshellarg("$label\nFAILED: $st\n(no PDF produced)"), escapeshellarg($ph)));
-            $tiles[] = ['file' => $ph, 'caption' => "$label - $st"];
+            if ($draw) { $tiles[] = ['file' => $ph, 'caption' => "$label - $st"]; }
             $scores[$eng] = null;
             continue;
         }
         if (!$haveRef) {
             $scores[$eng] = ['rmse' => null, 'diff_pixels_pct' => null, 'page1_size' => trim((string) shell_exec('identify -format "%wx%h" ' . escapeshellarg($png[$eng])))];
-            $tiles[] = ['file' => $png[$eng], 'caption' => "$label (no Chrome reference)"];
+            if ($draw) { $tiles[] = ['file' => $png[$eng], 'caption' => "$label (no Chrome reference)"]; }
             continue;
         }
         if ($eng === 'chrome') {
             $scores[$eng] = ['rmse' => 0.0, 'diff_pixels_pct' => 0.0, 'page1_size' => "{$w}x{$h}"];
-            $tiles[] = ['file' => $png[$eng], 'caption' => 'Chrome (reference)'];
+            if ($draw) { $tiles[] = ['file' => $png[$eng], 'caption' => 'Chrome (reference)']; }
             continue;
         }
         $norm = "$root/results/png/$fx.$eng.norm.tmp.png";   // same canvas as Chrome so compare accepts it
@@ -74,14 +77,14 @@ foreach ($fixtures as $fx) {
             'diff_pixels_pct' => round(100 * $ae / ($w * $h), 2),
             'page1_size' => trim((string) shell_exec('identify -format "%wx%h" ' . escapeshellarg($png[$eng]))),
         ];
-        $tiles[] = ['file' => $png[$eng], 'caption' => sprintf('%s - diff vs Chrome: RMSE %.3f, %.1f%% px', $label, $rmse ?? NAN, $scores[$eng]['diff_pixels_pct'])];
+        if ($draw) { $tiles[] = ['file' => $png[$eng], 'caption' => sprintf('%s - diff vs Chrome: RMSE %.3f, %.1f%% px', $label, $rmse ?? NAN, $scores[$eng]['diff_pixels_pct'])]; }
     }
     $args = '';
     foreach ($tiles as $t) {
         $args .= sprintf(' -label %s %s', escapeshellarg($t['caption']), escapeshellarg($t['file']));
     }
     $montage = "$root/results/montage/$fx.png";
-    exec(sprintf('montage -font %s -pointsize 16 %s -tile 4x1 -geometry +8+8 -background "#cfcfcf" %s', $font, $args, escapeshellarg($montage)));
+    exec(sprintf('montage -font %s -pointsize 16 %s -tile %dx1 -geometry +8+8 -background "#cfcfcf" %s', $font, $args, count($tiles), escapeshellarg($montage)));
     foreach (glob("$root/results/png/$fx.*.missing.png") ?: [] as $f) { @unlink($f); }
     $out[$fx] = $scores;
     echo "$fx: " . json_encode($scores) . "\n";
