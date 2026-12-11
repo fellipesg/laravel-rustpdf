@@ -107,6 +107,28 @@ fn problem(code: &'static str, message: impl Into<String>) -> Problem {
     Problem { code, message: message.into() }
 }
 
+/// fulgur 0.41 draws PNG, JPEG and GIF (sniffed by their first bytes) and SVG. Anything else, or a
+/// raster whose header does not parse, is dropped from the page without a word, so say it here.
+fn image_problem(bytes: &[u8]) -> Option<Problem> {
+    use fulgur::image::AssetKind;
+    match AssetKind::detect(bytes) {
+        AssetKind::Raster(_) if imagesize::blob_size(bytes).is_err() => {
+            Some(problem("asset_unsupported_format", "image data is corrupt; the image is not drawn"))
+        }
+        AssetKind::Unknown => {
+            let found = match imagesize::image_type(bytes) {
+                Ok(t) => format!(" (found {})", format!("{t:?}").to_lowercase()),
+                Err(_) => String::new(),
+            };
+            Some(problem(
+                "asset_unsupported_format",
+                format!("not a PNG, JPEG, GIF or SVG image{found}; the image is not drawn"),
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// Remove `.` and `..` components without touching the file system.
 pub fn lexical_normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -463,6 +485,10 @@ impl Preparer<'_> {
         };
         match self.read(&loc, MAX_ASSET_BYTES) {
             Ok(bytes) => {
+                if let Some(p) = image_problem(&bytes) {
+                    self.report_problem(raw, p);
+                    return None;
+                }
                 let mut names = vec![raw.to_string()];
                 let alias = self.policy.engine_name(&loc.lexical);
                 if alias != raw {
@@ -493,6 +519,10 @@ impl Preparer<'_> {
                     self.report("asset_not_found", &truncate(&src), "data: URI could not be decoded", None);
                     return;
                 };
+                if let Some(p) = image_problem(&bytes) {
+                    self.report_problem(&truncate(&src), p);
+                    return;
+                }
                 let bytes = Arc::new(bytes);
                 let key = self.data_key(&bytes);
                 set_attr(node, "src", key);
@@ -616,11 +646,17 @@ impl Preparer<'_> {
                     None
                 }
                 Url::Data => match decode_data_uri(value) {
-                    Some((_, bytes)) => {
-                        let key = self.data_key(&Arc::new(bytes));
-                        changed = true;
-                        Some(key)
-                    }
+                    Some((_, bytes)) => match image_problem(&bytes) {
+                        Some(p) => {
+                            self.report_problem(&truncate(value), p);
+                            None
+                        }
+                        None => {
+                            let key = self.data_key(&Arc::new(bytes));
+                            changed = true;
+                            Some(key)
+                        }
+                    },
                     None => {
                         self.report("asset_not_found", &truncate(value), "data: URI could not be decoded", None);
                         None
@@ -986,6 +1022,13 @@ mod tests {
         assert_eq!(lexical_normalize(Path::new("a/../../b")), PathBuf::from("../b"));
     }
 
+    /// A valid 1x1 PNG: image files must pass `image_problem`.
+    const TINY_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWNgYGAAAAAEAAGjChXjAAAAAElFTkSuQmCC";
+
+    fn tiny_png() -> Vec<u8> {
+        decode_data_uri(&format!("data:image/png;base64,{TINY_PNG_B64}")).unwrap().1
+    }
+
     fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().canonicalize().unwrap();
@@ -993,8 +1036,8 @@ mod tests {
         let outside = root.join("outside");
         fs::create_dir_all(base.join("img")).unwrap();
         fs::create_dir_all(&outside).unwrap();
-        fs::write(base.join("img/a.png"), b"a").unwrap();
-        fs::write(outside.join("secret.png"), b"s").unwrap();
+        fs::write(base.join("img/a.png"), tiny_png()).unwrap();
+        fs::write(outside.join("secret.png"), tiny_png()).unwrap();
         (d, base, outside)
     }
 
@@ -1139,7 +1182,8 @@ mod tests {
     fn data_uri_images_are_swapped_for_registered_names() {
         let (_d, base, _) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let html = r#"<html><body><img src="data:image/png;base64,aGVsbG8="><div style="background:url('data:image/png;base64,aGVsbG8=')"></div></body></html>"#;
+        let html = format!(r#"<html><body><img src="data:image/png;base64,{TINY_PNG_B64}"><div style="background:url('data:image/png;base64,{TINY_PNG_B64}')"></div></body></html>"#);
+        let html = html.as_str();
         let (out, bundle) = run(html, &p);
         assert!(!out.contains("data:image"), "{out}");
         assert_eq!(bundle.images.len(), 1, "same bytes, one registration");

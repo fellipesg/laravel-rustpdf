@@ -227,6 +227,32 @@ fn missing_assets_warn_with_the_url_and_exit_0() {
 }
 
 #[test]
+fn images_the_engine_cannot_draw_warn_instead_of_vanishing() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("corrupt.png"), b"not a png at all").unwrap();
+    fs::write(d.path().join("photo.webp"), b"RIFF\x24\x00\x00\x00WEBPVP8 \x18\x00\x00\x00\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00").unwrap();
+    let mut header_only = fs::read(fixture("assets/logo.png")).unwrap();
+    header_only.truncate(12);
+    fs::write(d.path().join("truncated.png"), header_only).unwrap();
+    fs::copy(fixture("assets/logo.png"), d.path().join("ok.png")).unwrap();
+    let html = format!(
+        r#"<html><body><img src="corrupt.png"><img src="photo.webp"><img src="truncated.png"><img src="ok.png" width="10" height="10">
+        <div style="background:url(data:image/png;base64,{})"></div></body></html>"#,
+        "bm90IGEgcG5n" // "not a png"
+    );
+    let o = render_html(&html, &json!({"base_path": d.path(), "default_fonts": false}));
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let diags: Vec<_> = o.diagnostics().into_iter().filter(|d| d["code"] == "asset_unsupported_format").collect();
+    let urls: Vec<_> = diags.iter().map(|d| d["url"].as_str().unwrap().to_string()).collect();
+    assert_eq!(urls, vec!["corrupt.png", "photo.webp", "truncated.png", "data:image/png;base64,bm90IGEgcG5n"], "{}", o.stderr);
+    assert!(diags[1]["message"].as_str().unwrap().contains("(found webp)"), "{}", diags[1]);
+    assert_eq!(image_count(&o.stdout), 1, "the valid PNG is still drawn");
+
+    let o = run(&["render", "--strict", "--options", &json!({"base_path": d.path()}).to_string()], Some(html.as_bytes()));
+    assert_eq!(o.code, 4, "--strict catches them: {}", o.stderr);
+}
+
+#[test]
 fn repeated_missing_asset_is_reported_once() {
     let html = r#"<html><body><img src="x.png"><img src="x.png"><img src="x.png"></body></html>"#;
     let o = render_html(html, &base_options());
