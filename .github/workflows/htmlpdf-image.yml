@@ -43,8 +43,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
       - name: Smoke test
         run: |
-          docker create --name h --platform ${{ matrix.platform }} ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          docker cp h:/htmlpdf ./htmlpdf
+          docker create --name htmlpdf-smoke --platform ${{ matrix.platform }} ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          docker cp htmlpdf-smoke:/htmlpdf ./htmlpdf
           ./htmlpdf --version
           echo '<p>Olá</p>' | ./htmlpdf render | head -c 5 | grep -q '%PDF-'
       - run: |
