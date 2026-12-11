@@ -267,3 +267,26 @@ fn embedded_fonts_are_registered_by_need_and_keep_the_pdf_small() {
     let plain = render_html("<html><body><p>Texto</p></body></html>", &json!({}));
     assert!(plain.stdout.len() < 100_000, "only the used glyphs of DejaVu Sans are embedded: {} bytes", plain.stdout.len());
 }
+
+/// Guards patches/fulgur-blitz: upstream painted every border side with the top colour (fulgur-rs/fulgur#906).
+#[test]
+fn border_sides_are_stroked_in_their_own_colours() {
+    let html = r#"<html><head><style>
+        div { margin: 10px; }
+        .a { color: navy; border-bottom: 4px solid #ff8800; }
+        .f { border-left: 6px solid #ff8800; border-top: 4px solid #008000; }
+        </style></head><body><div class="a">A</div><div class="f">F</div></body></html>"#;
+    let pdf = rendered(html, &json!({"default_fonts": false}));
+    let doc = parse(&pdf);
+    let mut strokes: Vec<[f32; 3]> = Vec::new();
+    for (_, id) in doc.get_pages() {
+        let content = lopdf::content::Content::decode(&doc.get_page_content(id)).unwrap();
+        for op in content.operations.iter().filter(|op| op.operator == "RG" && op.operands.len() == 3) {
+            strokes.push([0, 1, 2].map(|i| op.operands[i].as_float().unwrap()));
+        }
+    }
+    let has = |rgb: [f32; 3]| strokes.iter().any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01));
+    assert!(has([1.0, 0.533, 0.0]), "orange border stroke missing: {strokes:?}");
+    assert!(has([0.0, 0.502, 0.0]), "green top border stroke missing: {strokes:?}");
+    assert!(!has([0.0, 0.0, 0.502]), "navy (the text colour) was used for a border: {strokes:?}");
+}

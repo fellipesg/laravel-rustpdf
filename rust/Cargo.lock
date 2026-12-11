@@ -833,8 +833,6 @@ dependencies = [
 [[package]]
 name = "fulgur-blitz"
 version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3481f5503d130817acdb2e3a802960075674435b20a43d204f162443842bf171"
 dependencies = [
  "blitz-dom",
  "blitz-html",

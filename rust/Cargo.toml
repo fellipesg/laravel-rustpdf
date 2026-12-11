@@ -33,3 +33,9 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "unwind"
+
+# fulgur-blitz 0.41.0 with per-side border colors (upstream paints every side with the top
+# color: fulgur-rs/fulgur#906). The diff against the crates.io release is
+# patches/fulgur-blitz.diff; drop this once a fulgur release fixes it.
+[patch.crates-io]
+fulgur-blitz = { path = "patches/fulgur-blitz" }

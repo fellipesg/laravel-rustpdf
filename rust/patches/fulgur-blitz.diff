@@ -1,0 +1,117 @@
+diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
+--- a/src/convert/style/border.rs
++++ b/src/convert/style/border.rs
+@@ -8,9 +8,17 @@
+ use crate::units::F32Units;
+ 
+ pub(super) fn apply_to(style: &mut BlockStyle, ctx: &StyleContext<'_>) {
+-    // Border color (use top border color for all sides for simplicity)
+-    let bc = ctx.styles.clone_border_top_color();
+-    style.border_color = absolute_to_rgba(bc.resolve_to_absolute(ctx.current_color));
++    // Border colors, per side (top, right, bottom, left). `border_color`
++    // keeps the top color for code that reads a single color.
++    let resolve = |c: style::values::computed::Color| absolute_to_rgba(c.resolve_to_absolute(ctx.current_color));
++    let colors = [
++        resolve(ctx.styles.clone_border_top_color()),
++        resolve(ctx.styles.clone_border_right_color()),
++        resolve(ctx.styles.clone_border_bottom_color()),
++        resolve(ctx.styles.clone_border_left_color()),
++    ];
++    style.border_color = colors[0];
++    style.border_colors = Some(colors);
+ 
+     // Border radii. Stylo evaluates length-percentage values in CSS px
+     // space, so we feed it the CSS-px border-box basis and convert the
+diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
+--- a/src/draw_primitives.rs
++++ b/src/draw_primitives.rs
+@@ -728,8 +728,11 @@
+     pub background_color: Option<[u8; 4]>,
+     /// Background image layers (first = top-most, rendered in reverse order).
+     pub background_layers: Vec<BackgroundLayer>,
+-    /// Border color as RGBA
++    /// Border color as RGBA. Used for every side when `border_colors` is `None`.
+     pub border_color: [u8; 4],
++    /// Per-side border colors as RGBA: top, right, bottom, left. `None` means
++    /// `border_color` on all four sides.
++    pub border_colors: Option<[[u8; 4]; 4]>,
+     /// Border widths: top, right, bottom, left
+     pub border_widths: [crate::units::Pt; 4],
+     /// Padding: top, right, bottom, left
+@@ -1556,10 +1559,15 @@
+         return;
+     }
+     let bc = &style.border_color;
++    let [ct, cr, cb, cl] = style.border_colors.unwrap_or([*bc; 4]);
++    // The shared-stroke fast paths below draw all sides with one color, so a
++    // box whose sides differ in color takes the per-side path.
++    let uniform_color = ct == cr && cr == cb && cb == cl;
++    let bc = &ct;
+ 
+     let uniform_width = bt == br && br == bb && bb == bl;
+     let uniform_style = st == sr && sr == sb && sb == sl;
+-    if style.has_radius() && uniform_width && uniform_style && st != BorderStyleValue::None {
++    if style.has_radius() && uniform_width && uniform_style && uniform_color && st != BorderStyleValue::None {
+         let inset = bt / 2.0;
+         let inset_radii = style.border_radii.map(|[rx, ry]| {
+             [
+@@ -1590,6 +1598,7 @@
+     } else if !style.has_radius()
+         && uniform_width
+         && uniform_style
++        && uniform_color
+         && matches!(st, BorderStyleValue::Solid | BorderStyleValue::Double)
+     {
+         let opacity = alpha_to_opacity(bc[3]);
+@@ -1611,7 +1620,6 @@
+         }
+         canvas.surface.set_stroke(None);
+     } else {
+-        let opacity = alpha_to_opacity(bc[3]);
+         canvas.surface.set_fill(None);
+ 
+         // top: normal=(0,+half) points down=inward, so outward_sign=-1
+@@ -1623,8 +1631,8 @@
+             y + bt / 2.0,
+             bt,
+             st,
+-            bc,
+-            opacity,
++            &ct,
++            alpha_to_opacity(ct[3]),
+             true,
+             -1.0,
+         );
+@@ -1637,8 +1645,8 @@
+             y + h - bb / 2.0,
+             bb,
+             sb,
+-            bc,
+-            opacity,
++            &cb,
++            alpha_to_opacity(cb[3]),
+             false,
+             1.0, // bottom: normal=(0,+half) points down=outward
+         );
+@@ -1651,8 +1659,8 @@
+             y + h,
+             bl,
+             sl,
+-            bc,
+-            opacity,
++            &cl,
++            alpha_to_opacity(cl[3]),
+             true,
+             1.0,
+         );
+@@ -1665,8 +1673,8 @@
+             y + h,
+             br,
+             sr,
+-            bc,
+-            opacity,
++            &cr,
++            alpha_to_opacity(cr[3]),
+             false,
+             -1.0, // right: outward_sign=-1
+         );

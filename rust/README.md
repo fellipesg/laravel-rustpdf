@@ -104,7 +104,11 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-This is the only layout workaround in the tool. Everything else that fulgur gets wrong is documented, not patched (`border-collapse: collapse` ignored, wrong border colours, margin boxes on `:right` pages misplaced, floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+There are two workarounds: the JPEG fix below (done in htmlpdf's own code) and a patched copy of fulgur-blitz for border colours. Everything else that fulgur gets wrong is documented, not patched (`border-collapse: collapse` ignored, margin boxes on `:right` pages misplaced, floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+
+### Patched fulgur-blitz: per-side border colours
+
+fulgur-blitz 0.41.0 paints every side of a box's border with the top border colour ([fulgur-rs/fulgur#906](https://github.com/fulgur-rs/fulgur/issues/906)), so a box with only a `border-bottom` or `border-left` came out in the wrong colour. htmlpdf builds against a vendored copy of the crate (`rust/patches/fulgur-blitz`, wired through `[patch.crates-io]` at the end of `Cargo.toml`) in which `BlockStyle` carries one colour per side and the border painter uses them. The change is in `rust/patches/fulgur-blitz.diff` (against the crates.io 0.41.0 `src/`); `rust/patches/README.md` says how to regenerate it. The test `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` checks the stroke colours in the PDF. To remove the patch, upgrade fulgur to a release that fixes the issue, delete the `[patch.crates-io]` section and `rust/patches/`; the test then guards the behaviour on the upstream engine.
 
 ### JPEG images with no intrinsic-size layout
 

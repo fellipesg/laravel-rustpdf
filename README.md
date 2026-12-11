@@ -39,7 +39,7 @@ Differences to know about:
 
 - **Fonts.** DejaVu Sans, Serif and Mono are embedded and `sans-serif`, `serif`, `monospace` map onto them, so text always draws. Other fonts come from `@font-face` (local files) or the `fonts` option. The family name is the one inside the font file, not the `@font-face` name; a mismatch is reported as `font_family_mismatch`.
 - **Remote URLs are never fetched**, whatever `remote_enabled` says. Put assets on disk.
-- **Engine gaps** (fulgur 0.41): `border-collapse: collapse` draws doubled borders, margin boxes such as `@top-center` are misplaced on right-hand pages, the dompdf `position: fixed` header/footer idiom is not repeated per page (use `@page` margin boxes), some border colours are wrong, and `fi`/`fl` ligatures do not survive text extraction. Details: [`benchmarks/NOTES.md`](benchmarks/NOTES.md), [`benchmarks/visual-findings.md`](benchmarks/visual-findings.md).
+- **Engine gaps** (fulgur 0.41): `border-collapse: collapse` draws doubled borders, margin boxes such as `@top-center` are misplaced on right-hand pages, the dompdf `position: fixed` header/footer idiom is not repeated per page (use `@page` margin boxes), and `fi`/`fl` ligatures do not survive text extraction. Details: [`benchmarks/NOTES.md`](benchmarks/NOTES.md), [`benchmarks/visual-findings.md`](benchmarks/visual-findings.md).
 - **Memory** grows with page count (about 1.4 MB per page) but lives in the `htmlpdf` process, not in PHP. `save($path)` without a disk lets the binary write the file, so the PDF never enters PHP memory.
 
 ## Warnings and errors
