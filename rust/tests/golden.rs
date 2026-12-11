@@ -290,3 +290,142 @@ fn border_sides_are_stroked_in_their_own_colours() {
     assert!(has([0.0, 0.502, 0.0]), "green top border stroke missing: {strokes:?}");
     assert!(!has([0.0, 0.0, 0.502]), "navy (the text colour) was used for a border: {strokes:?}");
 }
+
+/// One text-showing operation on a page, in PDF user space with y measured from the page top.
+#[derive(Debug)]
+struct TextRun {
+    x: f32,
+    baseline_from_top: f32,
+    width: f32,
+}
+
+fn num(o: &lopdf::Object) -> f32 {
+    o.as_float().unwrap_or_else(|_| panic!("number expected, got {o:?}"))
+}
+
+/// Glyph advances (1/1000 em) of a Type0/Identity-H font: `/DW` plus the `/W` array.
+fn cid_widths(doc: &lopdf::Document, font: &lopdf::Dictionary) -> (f32, std::collections::HashMap<u32, f32>) {
+    let desc = font.get(b"DescendantFonts").unwrap().as_array().unwrap()[0].clone();
+    let desc = doc.dereference(&desc).unwrap().1.as_dict().unwrap().clone();
+    let dw = desc.get(b"DW").map(num).unwrap_or(1000.0);
+    let mut map = std::collections::HashMap::new();
+    if let Ok(w) = desc.get(b"W") {
+        let w = doc.dereference(w).unwrap().1.as_array().unwrap().clone();
+        let mut i = 0;
+        while i < w.len() {
+            let first = num(&w[i]) as u32;
+            match doc.dereference(&w[i + 1]).unwrap().1 {
+                lopdf::Object::Array(list) => {
+                    for (k, v) in list.iter().enumerate() {
+                        map.insert(first + k as u32, num(v));
+                    }
+                    i += 2;
+                }
+                _ => {
+                    let last = num(&w[i + 1]) as u32;
+                    for c in first..=last {
+                        map.insert(c, num(&w[i + 2]));
+                    }
+                    i += 3;
+                }
+            }
+        }
+    }
+    (dw, map)
+}
+
+/// Every `TJ` on the first page, in drawing order: where its baseline starts, and how wide it is.
+/// Handles the `cm` flip fulgur puts in front of each text object.
+fn text_runs(pdf: &[u8]) -> Vec<TextRun> {
+    let doc = parse(pdf);
+    let (_, pid) = doc.get_pages().into_iter().next().unwrap();
+    let page_h = {
+        let mb = doc.get_object(pid).unwrap().as_dict().unwrap().get(b"MediaBox").unwrap().as_array().unwrap().clone();
+        num(&mb[3]) - num(&mb[1])
+    };
+    let fonts = doc.get_page_fonts(pid).unwrap();
+    let content = doc.get_and_decode_page_content(pid).unwrap();
+    let (mut font, mut size, mut tm) = (Vec::new(), 0.0f32, [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let mut cm = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut runs = Vec::new();
+    for op in &content.operations {
+        match op.operator.as_str() {
+            "cm" => {
+                for (i, o) in op.operands.iter().enumerate() {
+                    cm[i] = num(o);
+                }
+            }
+            "Tf" => {
+                font = op.operands[0].as_name().unwrap().to_vec();
+                size = num(&op.operands[1]);
+            }
+            "Tm" => {
+                for (i, o) in op.operands.iter().enumerate() {
+                    tm[i] = num(o);
+                }
+            }
+            "TJ" => {
+                let (dw, widths) = cid_widths(&doc, fonts.get(&font).expect("font in page resources"));
+                let mut w = 0.0f32;
+                for item in op.operands[0].as_array().unwrap() {
+                    match item {
+                        lopdf::Object::String(bytes, _) => {
+                            for ch in bytes.chunks(2) {
+                                let cid = ch.iter().fold(0u32, |a, b| (a << 8) | *b as u32);
+                                w += widths.get(&cid).copied().unwrap_or(dw) * size / 1000.0;
+                            }
+                        }
+                        other => w -= num(other) * size / 1000.0,
+                    }
+                }
+                // Text space -> user space: x' = tm.e * cm.a + cm.e ; y' = tm.f * cm.d + cm.f (a = 1, d = -1).
+                let x = tm[4] * cm[0] + cm[4];
+                let y_up = tm[5] * cm[3] + cm[5];
+                runs.push(TextRun { x, baseline_from_top: page_h - y_up, width: w });
+            }
+            _ => {}
+        }
+    }
+    runs
+}
+
+fn margin_box_html(size: &str, extra_rule: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page {{ size: {size}; margin: 30mm 20mm;
+          @top-left {{ content: "[[TL]]" }}
+          @top-center {{ content: "[[TC]]" }}
+          @top-right {{ content: "[[TR]]"; {extra_rule} }}
+          @bottom-right {{ content: "[[BR]]" }} }}
+        </style></head><body><p>corpo</p></body></html>"#
+    )
+}
+
+/// Each margin box has a default alignment (CSS Paged Media 3): `top-center` centres its text,
+/// `bottom-right` right-aligns it, `top-left` left-aligns it, and all top and bottom boxes centre
+/// vertically in their margin. An author `vertical-align` replaces the vertical default.
+#[test]
+fn margin_boxes_use_their_default_alignment() {
+    for (size, w, h) in [("A5", 419.53f32, 595.28f32), ("100mm 150mm", 283.465, 425.197)] {
+        let mm30 = 85.039f32;
+        let side = 56.693f32;
+        let runs = text_runs(&rendered(&margin_box_html(size, "vertical-align: top"), &base_options()));
+        // Drawing order: the body text, then the boxes in position order TL, TC, TR, BR.
+        assert_eq!(runs.len(), 5, "{size}: {runs:?}");
+        let (tl, tc, tr, br) = (&runs[1], &runs[2], &runs[3], &runs[4]);
+        let centre = w / 2.0;
+        assert!((tl.x - side).abs() < 1.0, "{size}: top-left starts at the left content edge: {tl:?}");
+        assert!((tc.x + tc.width / 2.0 - centre).abs() < 3.0, "{size}: top-center is centred on the page: {tc:?}");
+        assert!((br.x + br.width - (w - side)).abs() < 3.0, "{size}: bottom-right ends at the right content edge: {br:?}");
+        assert!((tr.x + tr.width - (w - side)).abs() < 3.0, "{size}: top-right ends at the right content edge: {tr:?}");
+        // Vertical: middle of the top margin (baseline a bit below the middle, within the 12pt line).
+        for b in [tl, tc] {
+            assert!(b.baseline_from_top > mm30 * 0.4 && b.baseline_from_top < mm30 * 0.7, "{size}: baseline in the middle of the top margin: {b:?}");
+        }
+        assert!(br.baseline_from_top > h - mm30 + mm30 * 0.4 && br.baseline_from_top < h - mm30 + mm30 * 0.7, "{size}: baseline in the middle of the bottom margin: {br:?}");
+        assert!(tr.baseline_from_top < 20.0, "{size}: an author `vertical-align: top` sits at the top edge: {tr:?}");
+        // Without the author declaration the same box is centred like its siblings.
+        let plain = text_runs(&rendered(&margin_box_html(size, ""), &base_options()));
+        assert!((plain[3].baseline_from_top - tl.baseline_from_top).abs() < 0.5, "{size}: {plain:?}");
+    }
+}

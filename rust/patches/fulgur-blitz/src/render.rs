@@ -3909,11 +3909,26 @@ impl<'a> MarginBoxRenderer<'a> {
         }
 
         // Stage 3: render at the confirmed rect.
-        for (&pos, html) in &resolved_htmls {
+        for (&pos, inner_html) in &resolved_htmls {
             let rect = all_rects
                 .get(&pos)
                 .copied()
                 .unwrap_or_else(|| pos.bounding_rect(page_size, resolved_margin));
+
+            // CSS Paged Media 3 gives every margin box a default `text-align`
+            // and `vertical-align`. Wrap the content in a box of the rect's
+            // height so both apply; an author `text-align` sits on the inner
+            // div and wins, an author `vertical-align` replaces the default
+            // one. Measurement (stages 1-2) uses the unwrapped HTML.
+            let author_valign = effective_boxes
+                .get(&pos)
+                .and_then(|r| author_vertical_align(&r.declarations));
+            let html = &margin_box_wrapper_html(
+                pos,
+                author_valign,
+                rect.height.to_f32() * 96.0 / 72.0,
+                inner_html,
+            );
 
             let cache_key = (
                 html.clone(),
@@ -4005,6 +4020,70 @@ impl<'a> MarginBoxRenderer<'a> {
         // unclickable.
         !resolved_htmls.is_empty()
     }
+}
+
+/// Default `text-align` of a margin box (CSS Paged Media 3, margin box
+/// default properties).
+fn default_margin_box_text_align(pos: MarginBoxPosition) -> &'static str {
+    use MarginBoxPosition::*;
+    match pos {
+        TopLeft | BottomLeft => "left",
+        TopCenter | BottomCenter => "center",
+        TopRight | BottomRight => "right",
+        TopLeftCorner | BottomLeftCorner => "right",
+        TopRightCorner | BottomRightCorner => "left",
+        LeftTop | LeftMiddle | LeftBottom | RightTop | RightMiddle | RightBottom => "center",
+    }
+}
+
+/// Default vertical alignment of a margin box, as a flex `justify-content`.
+fn default_margin_box_justify(pos: MarginBoxPosition) -> &'static str {
+    use MarginBoxPosition::*;
+    match pos {
+        LeftTop | RightTop => "flex-start",
+        LeftBottom | RightBottom => "flex-end",
+        _ => "center",
+    }
+}
+
+/// The last `vertical-align: top|middle|bottom` in a rule's declarations,
+/// mapped to a flex `justify-content`. Other values are ignored.
+fn author_vertical_align(declarations: &str) -> Option<&'static str> {
+    let mut found = None;
+    for decl in declarations.split(';') {
+        let Some((name, value)) = decl.split_once(':') else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case("vertical-align") {
+            continue;
+        }
+        let value = value.trim().to_ascii_lowercase();
+        let value = value.trim_end_matches("!important").trim();
+        match value {
+            "top" => found = Some("flex-start"),
+            "middle" => found = Some("center"),
+            "bottom" => found = Some("flex-end"),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Wrap a margin box's content in a column flex box of the rect's height
+/// (CSS px) carrying the default `text-align` and vertical alignment.
+fn margin_box_wrapper_html(
+    pos: MarginBoxPosition,
+    author_justify: Option<&'static str>,
+    height_px: f32,
+    inner: &str,
+) -> String {
+    format!(
+        "<div style=\"height:{:.3}px;display:flex;flex-direction:column;justify-content:{};text-align:{}\">{}</div>",
+        height_px,
+        author_justify.unwrap_or_else(|| default_margin_box_justify(pos)),
+        default_margin_box_text_align(pos),
+        inner
+    )
 }
 
 /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
@@ -4220,6 +4299,46 @@ fn build_tag_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- margin box default alignment ---
+
+    #[test]
+    fn margin_box_default_alignment_follows_the_spec_table() {
+        use MarginBoxPosition::*;
+        let text = |p| default_margin_box_text_align(p);
+        assert_eq!((text(TopLeft), text(BottomLeft)), ("left", "left"));
+        assert_eq!((text(TopCenter), text(BottomCenter)), ("center", "center"));
+        assert_eq!((text(TopRight), text(BottomRight)), ("right", "right"));
+        for p in [LeftTop, LeftMiddle, LeftBottom, RightTop, RightMiddle, RightBottom] {
+            assert_eq!(text(p), "center");
+        }
+        assert_eq!((text(TopLeftCorner), text(BottomLeftCorner)), ("right", "right"));
+        assert_eq!((text(TopRightCorner), text(BottomRightCorner)), ("left", "left"));
+        let v = |p| default_margin_box_justify(p);
+        assert_eq!((v(LeftTop), v(RightTop)), ("flex-start", "flex-start"));
+        assert_eq!((v(LeftBottom), v(RightBottom)), ("flex-end", "flex-end"));
+        for p in [TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight, LeftMiddle, RightMiddle, TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner] {
+            assert_eq!(v(p), "center");
+        }
+    }
+
+    #[test]
+    fn author_vertical_align_is_read_from_declarations() {
+        assert_eq!(author_vertical_align("color: red; vertical-align: top"), Some("flex-start"));
+        assert_eq!(author_vertical_align("Vertical-Align:BOTTOM;"), Some("flex-end"));
+        assert_eq!(author_vertical_align("vertical-align: middle !important"), Some("center"));
+        assert_eq!(author_vertical_align("vertical-align: 3px"), None);
+        assert_eq!(author_vertical_align("text-align: right"), None);
+        assert_eq!(author_vertical_align("vertical-align: top; vertical-align: bottom"), Some("flex-end"));
+    }
+
+    #[test]
+    fn margin_box_wrapper_carries_height_and_alignment() {
+        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, None, 30.0, "X");
+        assert!(h.contains("height:30.000px") && h.contains("justify-content:center") && h.contains("text-align:right") && h.ends_with(">X</div>"), "{h}");
+        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
+        assert!(h.contains("justify-content:flex-start"), "{h}");
+    }
 
     // --- escape_attr ---
 

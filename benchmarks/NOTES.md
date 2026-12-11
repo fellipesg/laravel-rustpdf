@@ -82,7 +82,7 @@ does by itself, what the binary adds, and the JPEG workaround); items 4 to 7 are
    fd 1 during the render and reports each line as an `engine` warning, so a PDF on stdout is never corrupted. It appears for the `@page { @top-center ... }`
    block in `report-50-gcpm` (7 lines) and for any document with misnested or unusual markup. The CLI also prints `PDF written to <path>` on stderr;
    `htmlpdf` has no such line. Our CLI must not treat engine output as failure; use the exit code and the output file.
-4. **Margin boxes are misplaced** (known upstream, `:right` pages): `@top-center` renders at the top-left edge and `@bottom-right` at the bottom-left.
+4. **Margin boxes ignored their default alignment** (corrected 2026-12-11; this was first reported as a `:right`-page bug, which is wrong): on every page, `@top-center` was drawn at the left of its box and `@bottom-right` at the bottom-left, and top boxes sat at the very top of the paper instead of the middle of the margin. fulgur never applied the CSS Paged Media default `text-align` / `vertical-align` of each margin box. Fixed in the vendored fulgur-blitz (`rust/patches/README.md`); no upstream issue is known.
 5. **`position: fixed` is not repeated per page like dompdf does**, and `counter(pages)` in generated content is not supported (see `visual-findings.md`).
 6. **`border-collapse: collapse` is ignored** (borders double), floats and `display: table` blocks in the invoice differ from Chrome (see findings).
 7. **glibc >= 2.39** for the prebuilt gnu binaries (hence `debian:trixie`). `htmlpdf` is a static musl build and runs on `debian:bookworm-slim` and `alpine`.

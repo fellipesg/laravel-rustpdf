@@ -104,11 +104,15 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-There are two workarounds: the JPEG fix below (done in htmlpdf's own code) and a patched copy of fulgur-blitz for border colours. Everything else that fulgur gets wrong is documented, not patched (`border-collapse: collapse` ignored, margin boxes on `:right` pages misplaced, floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+There are three workarounds: the JPEG fix below (done in htmlpdf's own code) and two fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment). Everything else that fulgur gets wrong is documented, not patched (`border-collapse: collapse` ignored, floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
 
 ### Patched fulgur-blitz: per-side border colours
 
 fulgur-blitz 0.41.0 paints every side of a box's border with the top border colour ([fulgur-rs/fulgur#906](https://github.com/fulgur-rs/fulgur/issues/906)), so a box with only a `border-bottom` or `border-left` came out in the wrong colour. htmlpdf builds against a vendored copy of the crate (`rust/patches/fulgur-blitz`, wired through `[patch.crates-io]` at the end of `Cargo.toml`) in which `BlockStyle` carries one colour per side and the border painter uses them. The change is in `rust/patches/fulgur-blitz.diff` (against the crates.io 0.41.0 `src/`); `rust/patches/README.md` says how to regenerate it. The test `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` checks the stroke colours in the PDF. To remove the patch, upgrade fulgur to a release that fixes the issue, delete the `[patch.crates-io]` section and `rust/patches/`; the test then guards the behaviour on the upstream engine.
+
+### Patched fulgur-blitz: margin-box default alignment
+
+fulgur-blitz 0.41.0 draws every `@page` margin box's text at the top-left of the box rectangle (the rectangles are right). CSS Paged Media 3 gives each box a default `text-align` (left, center or right for top/bottom boxes; center for the side boxes; right/left for the corners) and `vertical-align` (middle, except `left-top`/`right-top` top and `left-bottom`/`right-bottom` bottom). Without them `@top-center` showed at the left edge, `@bottom-right` at the left, and top boxes at the very top of the paper. This was first mis-reported as a `:right`-page bug; it affects every page. No upstream issue is known. In `MarginBoxRenderer::render_page` the final render wraps the box content in a column flex container of the box's height with those defaults; measurement is unchanged. An author `text-align` in the rule still wins (it sits on an inner div) and an author `vertical-align: top|middle|bottom` replaces the default. Guarded by `margin_boxes_use_their_default_alignment` in `tests/golden.rs`. Chrome draws margin boxes at the root font size while fulgur inherits the body's; that difference is not fixed.
 
 ### JPEG images with no intrinsic-size layout
 

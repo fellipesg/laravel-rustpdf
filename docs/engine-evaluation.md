@@ -8,7 +8,7 @@ Date: 2026-12-09. Candidates checked against crates.io, their GitHub repositorie
 
 fulgur is the only candidate that rendered our probe correctly: a 20,000-row table split into 514 pages with the header row repeated and `Página X de 514` in the footer, in 12 s. ironpress (the other serious option) **silently dropped rows** whenever the document has a `page-break-before: always` after a table, which is the most common dompdf pattern there is.
 
-fulgur's real gaps for Laravel documents are `border-collapse: collapse` (not supported, borders draw doubled), a margin-box placement bug on `:right` pages, and memory that grows with page count. All three are documented upstream; we document them in `docs/css-support.md`.
+fulgur's real gaps for Laravel documents are `border-collapse: collapse` (not supported, borders draw doubled), a margin-box alignment bug (no default `text-align` / `vertical-align`; see the correction at the end), and memory that grows with page count. All three are documented upstream; we document them in `docs/css-support.md`.
 
 ## Candidates
 
@@ -33,7 +33,7 @@ Note: the brief described all four as Blitz-based. Only fulgur and hyper-render 
 | Feature | fulgur (Blitz engine) | ironpress |
 |---|---|---|
 | `@page` size / margins | Supported (A3–A5, B4/B5, letter, legal, ledger, explicit sizes, landscape) | Supported |
-| `@page :first/:left/:right`, named pages | Partial: `:right` margin boxes misplaced | Supported (+ `:blank`, compound selectors) |
+| `@page :first/:left/:right`, named pages | Partial: margin boxes ignore their default alignment (not page-specific) | Supported (+ `:blank`, compound selectors) |
 | Margin boxes + `counter(page)` / `counter(pages)` | Supported | Supported |
 | Running elements `position: running()` | Partial: also painted in the body | Supported per docs |
 | `string-set` / `string()` | Partial (no `counter()` inside) | Supported per docs |
@@ -79,7 +79,7 @@ It is also far slower on large documents: 443–498 s for 20,000 rows across two
 ### fulgur: what we saw
 
 - Table split correctly over 514 pages, `thead` repeated on every page, `Página 514 de 514` correct, UTF-8 accents correct in body and margin boxes.
-- `@top-center` rendered at the top **left** and `@bottom-right` at the bottom **left**. This is the documented `:right`-page margin-box bug (page 1 is a right page).
+- `@top-center` rendered at the top **left** and `@bottom-right` at the bottom **left**. At the time this was attributed to a `:right`-page bug; see the 2026-12-11 correction at the end.
 - `border-collapse: collapse` ignored: inner borders draw twice (visibly thicker).
 - It printed `ERROR: Unexpected token` on stderr for the probe, yet produced a correct PDF. Probably a CSS parse warning from something in the stylesheet; needs to be tracked down, because our CLI has to tell warnings from real errors.
 - The prebuilt Linux gnu binaries need **glibc ≥ 2.39** (they fail on Debian 12 / Ubuntu 22.04). We should build our own `htmlpdf` and link it statically against musl in any case.
@@ -112,3 +112,7 @@ Fidelity on page 1 of the probe:
 - **fulgur**: flex and grid correct, `@page` margins and margin boxes rendered (wrong corner, see above).
 - **dompdf**: no flex, no grid (both stack vertically), no `@page` margin boxes (no header/footer, no page count).
 - **wkhtmltopdf**: grid ignored, `@page` margins and margin boxes ignored (content runs edge to edge), and its default smart shrinking scales the page down, which is why it produces fewer pages. The project has been archived since 2023 (Qt WebKit from ~2012).
+
+## Correction, 2026-12-11: margin-box placement
+
+Earlier sections call the margin-box problem a bug on `:right` pages. That is wrong. It happens on every page, and the cause is that fulgur 0.41 does not apply the default alignment of margin boxes (CSS Paged Media 3): text is always drawn at the top-left of its box, so `@top-center` shows at the left edge of its third, `@bottom-right` at the left, top boxes at the very top of the paper and bottom boxes too low. The box rectangles themselves are computed correctly. Adding `text-align` in the rule worked around the horizontal part; `vertical-align` in the rule had no effect. The vendored fulgur-blitz now applies the defaults and honours an author `vertical-align` (`rust/patches/README.md`); positions match Chromium to about 1.5 pt. The earlier text is left as written.
