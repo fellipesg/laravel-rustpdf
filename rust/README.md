@@ -61,7 +61,7 @@ One JSON object per line, nothing else is ever written to stderr:
 |---|---|---|
 | `asset_not_found` | warn | A local `<img>`, CSS `url()`, `@font-face` source, `<link>` stylesheet or `fonts` entry was not found, is not a file, could not be decoded (`data:`), or there is no `base_path` for a relative URL. Fields: `url`, sometimes `path`. |
 | `asset_outside_chroot` | warn | The file resolves outside `base_path` and `chroot`. |
-| `asset_too_large`, `asset_unsupported_format` | warn | File over 64 MiB (16 MiB for CSS); font the engine cannot use (e.g. WOFF 1). |
+| `asset_too_large`, `asset_unsupported_format` | warn | File over 64 MiB (16 MiB for CSS); font the engine cannot use (e.g. WOFF 1); image that is not PNG, JPEG, GIF or SVG (WebP, BMP...) or whose header does not parse. fulgur drops such an image from the page without a message, so it is checked before rendering and not registered. |
 | `remote_asset_skipped` | warn | An `http(s):`, `//` or other non-local URL. Never fetched. |
 | `unsupported_option` | warn | `dpi` or `remote_enabled: true`. Field: `option`. |
 | `unknown_option` | warn | A key that is not an option. Field: `option`. |
@@ -127,7 +127,7 @@ scripts/rust.sh build     # static musl release build -> bin/htmlpdf-linux-<arch
 scripts/rust.sh shell     # shell in the dev image
 ```
 
-`build` uses `rust:1-alpine` (`Dockerfile.build`), so it produces the host's architecture (aarch64 on Apple Silicon, x86_64 on Intel/CI). Cross-building x86_64 from arm64 is not set up; CI should build each architecture natively. macOS binaries come from CI. The binary has no runtime dependencies and was run in `debian:bookworm-slim` (glibc 2.36, where fulgur's own prebuilt binary does not start) and in `alpine`.
+For distribution, `rust/Dockerfile` builds the same static binary into a `FROM scratch` image holding only `/htmlpdf` (published as `ghcr.io/fellipesg/htmlpdf` by `.github/workflows/htmlpdf-image.yml`); apps `COPY --from` it. `build` uses `rust:1-alpine` (`Dockerfile.build`), so it produces the host's architecture (aarch64 on Apple Silicon, x86_64 on Intel/CI). Cross-building x86_64 from arm64 is not set up; CI should build each architecture natively. macOS binaries come from CI. The binary has no runtime dependencies and was run in `debian:bookworm-slim` (glibc 2.36, where fulgur's own prebuilt binary does not start) and in `alpine`.
 
 Tests: `src/*.rs` unit tests (options, generic-family rewriting, embedded font registration, CLI parsing, CSS `url()` scanner, chroot, `<link>` inlining, data URIs, JPEG fix), `tests/cli.rs` (the built binary: exit codes, stdin/stdout, atomic output, `--strict`, JSON Lines on stderr), `tests/golden.rs` (fixture HTML to PDF to extracted text, fonts, images, page counts: accents, embedded font, images, a table across pages, `Página N de M` margin boxes, and the embedded fonts: DejaVu Sans with no configuration, every generic family and the `font` shorthand mapped, linked stylesheets and CSS variables, author fonts winning, `default_fonts: false`). The other tests pass `default_fonts: false` (via `base_options()`) so they stay deterministic on Pacifico. Fixtures are in `tests/fixtures/` (Pacifico is SIL OFL 1.1, licence next to it).
 

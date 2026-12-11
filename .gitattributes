@@ -1,0 +1,9 @@
+# Kept out of the Composer dist archive.
+/benchmarks export-ignore
+/docs export-ignore
+/rust export-ignore
+/scripts export-ignore
+/tests export-ignore
+/phpunit.xml.dist export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore

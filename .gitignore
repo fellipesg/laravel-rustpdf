@@ -15,3 +15,9 @@ benchmarks/fixtures/*.pdf
 bin/
 rust/target/
 benchmarks/fixtures/real/
+
+# php package
+/vendor/
+/composer.lock
+.phpunit.cache/
+.phpunit.result.cache

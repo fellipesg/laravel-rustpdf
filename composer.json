@@ -1,0 +1,48 @@
+{
+    "name": "rustpdf/laravel-rustpdf",
+    "description": "HTML to PDF for Laravel, rendered by a static Rust binary (htmlpdf, on the fulgur engine). A laravel-dompdf style API.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["laravel", "pdf", "html", "dompdf", "rust"],
+    "require": {
+        "php": "^8.2",
+        "illuminate/contracts": "^11.0|^12.0|^13.0",
+        "illuminate/filesystem": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/view": "^11.0|^12.0|^13.0",
+        "symfony/process": "^7.0|^8.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "phpunit/phpunit": "^11.0|^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "RustPdf\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "RustPdf\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "RustPdf\\RustPdfServiceProvider"
+            ],
+            "aliases": {
+                "Pdf": "RustPdf\\Facades\\Pdf"
+            }
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

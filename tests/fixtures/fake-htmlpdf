@@ -1,0 +1,51 @@
+#!/usr/bin/env php
+<?php
+// Stand-in for the htmlpdf binary in unit tests. It records its arguments and
+// input to $RUSTPDF_FAKE_LOG and reacts to markers in the HTML:
+//   FAKE_FAIL  -> exit 4 with a render_failed error
+//   FAKE_WARN  -> an asset_not_found warning and an engine warning
+//   FAKE_SLEEP -> sleep 5 seconds
+
+$args = array_slice($argv, 1);
+
+if ($args === ['--version']) {
+    echo "htmlpdf 0.0.0-fake\nfulgur 0.0.0\n";
+    exit(0);
+}
+
+$get = function (string $flag) use ($args): ?string {
+    $i = array_search($flag, $args, true);
+
+    return $i === false ? null : ($args[$i + 1] ?? null);
+};
+
+$input = $get('--input');
+$html = $input === null ? stream_get_contents(STDIN) : file_get_contents($input);
+
+if ($log = getenv('RUSTPDF_FAKE_LOG')) {
+    file_put_contents($log, json_encode(['args' => $args, 'html' => $html, 'options' => json_decode($get('--options') ?? '{}', true)]));
+}
+
+if (str_contains($html, 'FAKE_SLEEP')) {
+    sleep(5);
+}
+
+if (str_contains($html, 'FAKE_WARN')) {
+    fwrite(STDERR, json_encode(['level' => 'warn', 'code' => 'asset_not_found', 'message' => 'img/x.png: not found', 'url' => 'img/x.png'])."\n");
+    fwrite(STDERR, json_encode(['level' => 'warn', 'code' => 'engine', 'message' => 'ERROR: Unexpected token', 'stream' => 'stdout'])."\n");
+}
+
+if (str_contains($html, 'FAKE_FAIL')) {
+    fwrite(STDERR, json_encode(['level' => 'warn', 'code' => 'asset_not_found', 'message' => 'a.png: not found', 'url' => 'a.png'])."\n");
+    fwrite(STDERR, json_encode(['level' => 'error', 'code' => 'render_failed', 'message' => 'engine exploded'])."\n");
+    exit(4);
+}
+
+$pdf = "%PDF-1.7\n%fake\n".md5($html)."\n%%EOF\n";
+$output = $get('--output');
+
+if ($output === null || $output === '-') {
+    echo $pdf;
+} else {
+    file_put_contents($output, $pdf);
+}
