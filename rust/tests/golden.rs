@@ -584,6 +584,119 @@ fn rowspan_cell_cut_by_a_page_break_keeps_all_content_once() {
     assert!(texts.iter().all(|t| t.contains("H1")), "{texts:?}");
 }
 
+fn tfoot_html(table_style: &str, thead: &str, tfoot: &str, rows: usize) -> String {
+    let body: String = (1..=rows).map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>")).collect();
+    format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page {{ size: 300px 130px; margin: 10px }} body {{ margin: 0; font: 10px sans-serif }}
+        table {{ width: 100%; {table_style} }}
+        td, th {{ border: 1px solid #000; padding: 0 2px; height: 20px; box-sizing: border-box }}
+        </style></head><body><table>{thead}<tbody>{body}</tbody>{tfoot}</table></body></html>"#
+    )
+}
+
+const THEAD: &str = "<thead><tr><th>H1</th><th>H2</th></tr></thead>";
+const TFOOT: &str = "<tfoot><tr><td>TOTAL</td><td>t</td></tr></tfoot>";
+
+/// A table that continues onto more pages repeats its `tfoot` at the bottom of every page, directly
+/// under the last row there (Chrome). Page 130px (110px of content), 20px rows, `thead` + `tfoot`:
+/// Chrome gives 3 pages with rows 1-3 / 4-6 / 7-8, the footer under each page's last row
+/// (5 rows on pages 1 and 2, 4 on page 3). Unpatched, the footer was printed once, after row 8.
+#[test]
+fn tfoot_repeats_at_the_bottom_of_every_page_of_a_table() {
+    for style in ["border-collapse: collapse", "border-collapse: separate; border-spacing: 0"] {
+        let pdf = rendered(&tfoot_html(style, THEAD, TFOOT, 8), &json!({}));
+        assert_eq!(page_count(&pdf), 3, "{style}");
+        let texts = page_texts(&pdf);
+        for (i, rows) in [["r1", "r2", "r3"].as_slice(), ["r4", "r5", "r6"].as_slice(), ["r7", "r8"].as_slice()].iter().enumerate() {
+            for r in *rows {
+                assert!(texts[i].contains(r), "{style}: page {} has {r}: {texts:?}", i + 1);
+            }
+            assert!(texts[i].contains("TOTAL") && texts[i].contains("H1"), "{style}: page {}: {texts:?}", i + 1);
+            assert_eq!(texts[i].matches("TOTAL").count(), 1, "{style}: footer once per page");
+        }
+        // The footer's row is the last on each page and sits one row (20px) under the previous line.
+        // (Separate borders draw two lines per edge, so only the collapsed table is measured.)
+        for (page, lines) in [(1, 6), (2, 6), (3, 5)].into_iter().filter(|_| style == "border-collapse: collapse") {
+            let (_, ys, _) = stroked_lines(&pdf, page);
+            assert_eq!(ys.len(), lines, "{style}: page {page} horizontal lines {ys:?}");
+            assert!(ys.windows(2).all(|w| (w[1] - w[0] - 20.0).abs() < 1.1), "{style}: 20px rows on page {page}: {ys:?}");
+            assert!(*ys.last().unwrap() < 120.0, "{style}: footer inside the page: {ys:?}");
+        }
+    }
+}
+
+/// With a `tfoot` and no `thead` the footer still repeats and the rows keep their place at the top of
+/// each page (Chrome: rows 1-4 / 5-8, each page ending with the footer).
+#[test]
+fn tfoot_repeats_without_a_thead() {
+    let pdf = rendered(&tfoot_html("border-collapse: collapse", "", TFOOT, 8), &json!({}));
+    assert_eq!(page_count(&pdf), 2);
+    let texts = page_texts(&pdf);
+    assert!(texts[0].contains("r4") && !texts[0].contains("r5") && texts[1].contains("r5"), "{texts:?}");
+    assert!(texts.iter().all(|t| t.matches("TOTAL").count() == 1), "{texts:?}");
+}
+
+/// A table that fits on one page prints its `tfoot` once, after the last row.
+#[test]
+fn tfoot_is_printed_once_on_a_one_page_table() {
+    let pdf = rendered(&tfoot_html("border-collapse: collapse", THEAD, TFOOT, 2), &json!({}));
+    assert_eq!(page_count(&pdf), 1);
+    let t = &page_texts(&pdf)[0];
+    assert!(t.matches("TOTAL").count() == 1 && t.matches("H1").count() == 1 && t.contains("r2"), "{t}");
+}
+
+/// Chrome repeats a `tfoot` only while it takes at most a quarter of the page (measured: yes at 24%, no
+/// at 26%). A two-row footer (40 of 110px), also with a `rowspan` cell, or one taller than the page,
+/// is printed once, at the end, and the `thead` keeps repeating; nothing is lost and nothing loops.
+#[test]
+fn a_tall_tfoot_is_not_repeated_and_the_table_still_paginates() {
+    let two_rows = "<tfoot><tr><td rowspan=\"2\">TOTAL</td><td>t1</td></tr><tr><td>t2</td></tr></tfoot>";
+    let taller_than_page: String = format!("<tfoot>{}</tfoot>", (1..=8).map(|i| format!("<tr><td>F{i}</td><td>t</td></tr>")).collect::<String>());
+    for (foot, marker) in [(two_rows, "TOTAL"), (taller_than_page.as_str(), "F8")] {
+        let pdf = rendered(&tfoot_html("border-collapse: collapse", THEAD, foot, 8), &json!({}));
+        let texts = page_texts(&pdf);
+        assert!(page_count(&pdf) >= 3 && page_count(&pdf) <= 4, "{marker}: {} pages", page_count(&pdf));
+        assert_eq!(texts.join(" ").matches(marker).count(), 1, "{marker} once: {texts:?}");
+        assert!(texts.last().unwrap().contains(marker), "{marker} at the end: {texts:?}");
+        assert!(texts.iter().all(|t| t.contains("H1")), "the header repeats: {texts:?}");
+        assert!(texts[0].contains("r4") && texts[1].contains("r8"), "four rows per page: {texts:?}");
+    }
+}
+
+/// A `tfoot` written before the `tbody` is laid out in place by the engine (no reordering); it stays an
+/// ordinary body group rather than being repeated, and keeps its content.
+#[test]
+fn a_tfoot_before_the_tbody_stays_in_place() {
+    let body: String = (1..=8).map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>")).collect();
+    let html = format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page {{ size: 300px 130px; margin: 10px }} body {{ margin: 0; font: 10px sans-serif }}
+        table {{ width: 100%; border-collapse: collapse }} td, th {{ border: 1px solid #000; padding: 0 2px; height: 20px; box-sizing: border-box }}
+        </style></head><body><table>{THEAD}{TFOOT}<tbody>{body}</tbody></table></body></html>"#
+    );
+    let pdf = rendered(&html, &json!({}));
+    let texts = page_texts(&pdf);
+    assert_eq!(texts.join(" ").matches("TOTAL").count(), 1, "{texts:?}");
+    for i in 1..=8 {
+        assert_eq!(texts.join(" ").matches(&format!("r{i}")).count(), 1, "r{i} once: {texts:?}");
+    }
+}
+
+/// The real invoice fixture (collapsed borders, `thead` + `tfoot`, 55 rows): the "Total" row ends both
+/// pages, as in Chrome, with the same rows on each page (R001-R033 / R034-R055) and, on the last
+/// page, the same distance (19.5pt) under the last row.
+#[test]
+fn invoice_tfoot_repeats_on_both_pages_with_the_collapsed_borders() {
+    let pdf = rendered(&fixture_html("table-collapse-pages.html"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    assert_eq!(page_count(&pdf), 2);
+    let texts = page_texts(&pdf);
+    assert!(texts[0].contains("R033") && !texts[0].contains("R034") && texts[1].contains("R034"), "{texts:?}");
+    for t in &texts {
+        assert!(t.contains("750.00"), "footer on every page: {texts:?}");
+    }
+}
+
 /// One text-showing operation on a page, in PDF user space with y measured from the page top.
 #[derive(Debug)]
 struct TextRun {

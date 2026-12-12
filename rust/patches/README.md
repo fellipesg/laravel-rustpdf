@@ -188,3 +188,40 @@ starts and its text is printed once, so no content is lost or duplicated, the he
 columns. Known difference from Chrome, which splits the cell: the continuation of the spanning cell is not drawn on the
 following pages (no left border and no closing bottom border for its remaining part). Remove the change with the same steps as
 above when upstream Blitz implements `rowspan`; `blitz-dom.diff` and `fulgur-blitz.diff` are regenerated as described above.
+
+## fulgur-blitz: repeated `tfoot`
+
+Added 2026-12-12. `pagination_layout.rs` already repeated the first `table-header-group` on every page a table spans
+(`repeating_table_header` finds the header cells, `fragment_repeating_table` fragments the body in a page that is shorter by the
+header band, shifts the body down by the band and clones the header cells onto each continuation page). A `tfoot` was an
+ordinary body group, so it was printed once, after the last row. Chrome repeats it under the last row of every page
+(2026-12-12, no upstream issue known).
+
+The fix mirrors the header. `collect_repeating_table_cells` also claims the first `table-footer-group` (`footer_cell_ids`,
+kept out of `body_cell_ids`). `RepeatingTableHeader` gets `footer_top_px`, `footer_gap_px` (the row gap above it, `border-spacing`) and
+`footer_band_px` (footer height plus gap). The table is then taken through `fragment_repeating_table` when it has a header **or** a
+footer (a table with only a footer has a "band" of just its top padding / spacing). The body is fragmented in
+`page - header band - footer band`; each table fragment grows by both bands; and `append_footer_fragments` records the footer cells
+(and their descendants) on every page the table occupies at `lowest body cell of that page + footer_gap_px`, so on every page
+including the last the footer sits directly under the last row, as in Chrome, and a table that fits on one page is unchanged. The
+lowest body *cell* is used, not the table fragment's bottom, because on a page that ends mid-table the fragment also includes the
+row gap. Pages after the first count against the existing repeat budget; the end cursor grows by the footer band too.
+Collapsed borders need nothing extra: `table_collapse.rs` rewrote the cell borders before pagination and the footer cells are
+copies of those boxes.
+
+When the footer is not repeated (all as in Chrome, found by sweeping page heights 110-400px with 1-4 footer rows in headless
+Chromium): `demote_oversized_footer` moves the footer cells back into the body, in layout order, when the footer is more than a
+quarter of the page's content height (`MAX_REPEATED_FOOTER_FRACTION`; Chrome repeats at 24% and not at 26%) or when header,
+footer and the first body row do not fit together; a `tfoot` written before the `tbody` (the engine lays it out in place, it does
+not reorder) stays a body group; a footer with a forced break or page-name change inside is not repeated either (the check shared
+with the header). So a footer taller than the page, or a two-row footer on a small page, is printed once, the `thead` keeps
+repeating, and nothing loops. A `tfoot` with a `rowspan` cell goes through the same rules (Chrome's quarter rule decides).
+All 28 combinations of page height x footer rows agree with Chrome on page count and whether the footer repeats.
+
+The existing unit test `repeating_table_metadata_uses_only_the_first_header_group` now expects the `tfoot` in
+`footer_cell_ids`, not in `body_cell_ids`. Golden tests (`tests/golden.rs`): `tfoot_repeats_at_the_bottom_of_every_page_of_a_table`,
+`tfoot_repeats_without_a_thead`, `invoice_tfoot_repeats_on_both_pages_with_the_collapsed_borders` fail on the previous code;
+`tfoot_is_printed_once_on_a_one_page_table`, `a_tall_tfoot_is_not_repeated_and_the_table_still_paginates` and
+`a_tfoot_before_the_tbody_stays_in_place` pin what must not change. Not covered: the table's own bottom padding / border and the
+`border-spacing` below the footer are not part of a table fragment (as for the header, only cells are measured); a footer that
+itself would have to split across pages. Remove it with the same steps as above when upstream repeats `tfoot`.

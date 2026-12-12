@@ -1447,7 +1447,7 @@ fn header_band_is_repeatable(
     used_page_names: Option<&crate::blitz_adapter::UsedPageNameTable>,
     depth: usize,
 ) -> bool {
-    for &cell_id in &header.header_cell_ids {
+    for &cell_id in header.header_cell_ids.iter().chain(&header.footer_cell_ids) {
         // The break may sit on the header cell itself as well as below it.
         if let Some(props) = column_styles.and_then(|t| t.get(&cell_id))
             && (matches!(
@@ -1725,11 +1725,40 @@ struct RowState {
     crossed_by_recursion: bool,
 }
 
+/// Order `ids` by their layout position (top, then left); stable for cells on the same row.
+fn sort_cells_by_position(doc: &BaseDocument, ids: &mut [usize]) {
+    let key = |id: &usize| {
+        doc.get_node(*id)
+            .map(|n| (n.final_layout.location.y, n.final_layout.location.x))
+            .unwrap_or((0.0, 0.0))
+    };
+    ids.sort_by(|a, b| {
+        let (ka, kb) = (key(a), key(b));
+        ka.0.partial_cmp(&kb.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(ka.1.partial_cmp(&kb.1).unwrap_or(std::cmp::Ordering::Equal))
+    });
+}
+
+/// Chrome repeats a `tfoot` only while it stays within this fraction of the page's content
+/// height (measured: repeated at 24%, not at 26%, for pages from 110px to 400px).
+const MAX_REPEATED_FOOTER_FRACTION: f32 = 0.25;
+
 #[derive(Debug)]
 struct RepeatingTableHeader {
     table_id: usize,
     header_cell_ids: Vec<usize>,
     body_cell_ids: Vec<usize>,
+    /// Cells of the repeated `table-footer-group` (empty: no repeated footer). The footer is
+    /// painted at the bottom of every table fragment, directly under that fragment's last body
+    /// row; its height is reserved on every page (2026-12-12, mirrors the header).
+    footer_cell_ids: Vec<usize>,
+    /// Table-relative top of the footer's cells.
+    footer_top_px: f32,
+    /// Space between the last body row and the footer's top (row gap / `border-spacing`).
+    footer_gap_px: f32,
+    /// Footer height including `footer_gap_px`: what each page reserves below its body rows.
+    footer_band_px: f32,
     body_origin_px: f32,
     band_height_px: f32,
     /// Smallest leading fragmentable unit of the first body row. The band
@@ -1746,6 +1775,9 @@ fn collect_repeating_table_cells(
     header_claimed: &mut bool,
     header_cell_ids: &mut Vec<usize>,
     body_cell_ids: &mut Vec<usize>,
+    in_footer: bool,
+    footer_claimed: &mut bool,
+    footer_cell_ids: &mut Vec<usize>,
 ) {
     if depth >= crate::MAX_DOM_DEPTH {
         return;
@@ -1781,6 +1813,8 @@ fn collect_repeating_table_cells(
         DisplayInside::TableCell => {
             if in_header {
                 header_cell_ids.push(node_id);
+            } else if in_footer {
+                footer_cell_ids.push(node_id);
             } else {
                 body_cell_ids.push(node_id);
             }
@@ -1788,6 +1822,19 @@ fn collect_repeating_table_cells(
         }
         DisplayInside::Table => return,
         _ => return,
+    };
+    // Only the first `table-footer-group` is the footer (css-tables-3, like the header); it is
+    // never inside the header group.
+    let next_in_footer = match display {
+        DisplayInside::TableFooterGroup if !next_in_header => {
+            if *footer_claimed {
+                false
+            } else {
+                *footer_claimed = true;
+                true
+            }
+        }
+        _ => in_footer && !next_in_header,
     };
     for &child_id in &node.children {
         collect_repeating_table_cells(
@@ -1798,6 +1845,9 @@ fn collect_repeating_table_cells(
             header_claimed,
             header_cell_ids,
             body_cell_ids,
+            next_in_footer,
+            footer_claimed,
+            footer_cell_ids,
         );
     }
 }
@@ -1821,6 +1871,8 @@ fn repeating_table_header(
     // Threaded across siblings so only the first `table-header-group` in
     // document order becomes the header — see `collect_repeating_table_cells`.
     let mut header_claimed = false;
+    let mut footer_cell_ids = Vec::new();
+    let mut footer_claimed = false;
     for &child_id in &table.children {
         collect_repeating_table_cells(
             doc,
@@ -1830,23 +1882,59 @@ fn repeating_table_header(
             &mut header_claimed,
             &mut header_cell_ids,
             &mut body_cell_ids,
+            false,
+            &mut footer_claimed,
+            &mut footer_cell_ids,
         );
     }
-    if header_cell_ids.is_empty() || body_cell_ids.is_empty() {
+    let bottom_of = |ids: &[usize]| {
+        ids.iter()
+            .filter_map(|&id| {
+                doc.get_node(id)
+                    .map(|n| n.final_layout.location.y + n.final_layout.size.height)
+            })
+            .reduce(f32::max)
+    };
+    let top_of = |ids: &[usize]| {
+        ids.iter()
+            .filter_map(|&id| doc.get_node(id).map(|n| n.final_layout.location.y))
+            .reduce(f32::min)
+    };
+    // A footer is only repeated when the layout puts it below every body row (a `tfoot` written
+    // before the `tbody` keeps its in-flow offset here, like a late `thead`): otherwise it is
+    // an ordinary body group, as before.
+    let body_bottom_px = bottom_of(&body_cell_ids);
+    if let (Some(foot_top), Some(body_bottom)) = (top_of(&footer_cell_ids), body_bottom_px)
+        && !(foot_top.is_finite() && body_bottom.is_finite() && foot_top >= body_bottom - 0.5)
+    {
+        body_cell_ids.append(&mut footer_cell_ids);
+        // Keep layout order: the walk over the body assumes rows run top to bottom.
+        sort_cells_by_position(doc, &mut body_cell_ids);
+    }
+    if (header_cell_ids.is_empty() && footer_cell_ids.is_empty()) || body_cell_ids.is_empty() {
+        return None;
+    }
+    let (footer_top_px, footer_gap_px, footer_band_px) = match (
+        top_of(&footer_cell_ids),
+        bottom_of(&footer_cell_ids),
+        body_bottom_px,
+    ) {
+        (Some(top), Some(bottom), Some(body_bottom))
+            if top.is_finite() && bottom.is_finite() && bottom > body_bottom =>
+        {
+            (top, (top - body_bottom).max(0.0), bottom - body_bottom)
+        }
+        _ => {
+            footer_cell_ids.clear();
+            (0.0, 0.0, 0.0)
+        }
+    };
+    if header_cell_ids.is_empty() && footer_cell_ids.is_empty() {
         return None;
     }
 
-    let header_top_px = header_cell_ids
-        .iter()
-        .filter_map(|&id| doc.get_node(id).map(|n| n.final_layout.location.y))
-        .reduce(f32::min)?;
-    let header_bottom_px = header_cell_ids
-        .iter()
-        .filter_map(|&id| {
-            doc.get_node(id)
-                .map(|n| n.final_layout.location.y + n.final_layout.size.height)
-        })
-        .reduce(f32::max)?;
+    let header_top_px = top_of(&header_cell_ids).unwrap_or(0.0);
+    let header_bottom_px = bottom_of(&header_cell_ids).unwrap_or(0.0);
     let body_origin_px = body_cell_ids
         .iter()
         .filter_map(|&id| doc.get_node(id).map(|n| n.final_layout.location.y))
@@ -1874,8 +1962,10 @@ fn repeating_table_header(
         return None;
     }
 
+    // Without a header the band is just the strip above the first body row (table padding and
+    // `border-spacing`), so the body keeps its place in the table box.
     let band_height_px = header_bottom_px.max(body_origin_px);
-    if band_height_px <= 0.0 {
+    if band_height_px <= 0.0 && footer_cell_ids.is_empty() {
         return None;
     }
 
@@ -1933,10 +2023,35 @@ fn repeating_table_header(
         table_id,
         header_cell_ids,
         body_cell_ids,
+        footer_cell_ids,
+        footer_top_px,
+        footer_gap_px,
+        footer_band_px,
         body_origin_px,
         band_height_px,
         first_body_lead_px,
     })
+}
+
+impl RepeatingTableHeader {
+    /// Give up repeating the footer when it is too tall for this page (Chrome's rule: more than a
+    /// quarter of the page, or no room left for a body row next to the header and footer): its cells
+    /// go back to the body and the table paginates with the footer once, at the end.
+    fn demote_oversized_footer(&mut self, doc: &BaseDocument, page_height_px: f32) {
+        if self.footer_cell_ids.is_empty() {
+            return;
+        }
+        let footer_height = self.footer_band_px - self.footer_gap_px;
+        if footer_height <= page_height_px * MAX_REPEATED_FOOTER_FRACTION
+            && self.band_height_px + self.footer_band_px + self.first_body_lead_px < page_height_px
+        {
+            return;
+        }
+        self.body_cell_ids.append(&mut self.footer_cell_ids);
+        sort_cells_by_position(doc, &mut self.body_cell_ids);
+        self.footer_band_px = 0.0;
+        self.footer_gap_px = 0.0;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1956,7 +2071,12 @@ fn fragment_block_subtree(
     remaining_repeat_budget: &mut usize,
 ) -> (u32, f32) {
     if depth < crate::MAX_DOM_DEPTH
-        && let Some(header) = repeating_table_header(doc, parent_id, depth + 1)
+        && let Some(mut header) = repeating_table_header(doc, parent_id, depth + 1)
+        && {
+            header.demote_oversized_footer(doc, page_height_px);
+            // A footer-only table whose footer was demoted has nothing left to repeat.
+            !header.header_cell_ids.is_empty() || !header.footer_cell_ids.is_empty()
+        }
         && header_band_is_repeatable(doc, &header, column_styles, used_page_names, depth + 1)
     {
         return fragment_repeating_table(
@@ -2114,6 +2234,72 @@ fn append_repeated_header_fragments(
     }
 }
 
+/// Paint the repeated `tfoot` on every page the table occupies, directly under that page's last
+/// body row (Chrome's behaviour). On the table's last page this is the footer's natural place, so
+/// a table that fits one page is unchanged. Pages beyond the first count against the repeat
+/// budget, like the header's clones.
+fn append_footer_fragments(
+    geometry: &mut PaginationGeometryTable,
+    doc: &BaseDocument,
+    header: &RepeatingTableHeader,
+    body_bottoms: &BTreeMap<u32, f32>,
+    table_x: f32,
+    depth: usize,
+    remaining_repeat_budget: &mut usize,
+) {
+    if header.footer_cell_ids.is_empty() {
+        return;
+    }
+    let repeats = body_bottoms.len() > 1;
+    for (i, (&page_index, &body_bottom)) in body_bottoms.iter().enumerate() {
+        let footer_top = body_bottom + header.footer_gap_px;
+        let mut page_geometry = PaginationGeometryTable::new();
+        for &cell_id in &header.footer_cell_ids {
+            let Some(cell) = doc.get_node(cell_id) else {
+                continue;
+            };
+            let layout = cell.final_layout;
+            let cell_x = table_x + layout.location.x;
+            let cell_y = footer_top + (layout.location.y - header.footer_top_px);
+            page_geometry
+                .entry(cell_id)
+                .or_default()
+                .fragments
+                .push(Fragment {
+                    page_index,
+                    x: cell_x.as_px(),
+                    y: cell_y.as_px(),
+                    width: layout.size.width.as_px(),
+                    height: layout.size.height.as_px(),
+                });
+            record_subtree_descendants(
+                &mut page_geometry,
+                doc,
+                cell_id,
+                page_index,
+                cell_y,
+                cell_x,
+                depth + 1,
+            );
+        }
+        let count = page_geometry.values().map(|g| g.fragments.len()).sum::<usize>();
+        if i > 0 {
+            if *remaining_repeat_budget < count {
+                log::warn!(
+                    "repeating table footer fragment budget exhausted; skipping remaining pages"
+                );
+                return;
+            }
+            *remaining_repeat_budget -= count;
+        }
+        for (node_id, source) in page_geometry {
+            let target = geometry.entry(node_id).or_default();
+            target.is_repeat |= source.is_repeat || repeats;
+            target.fragments.extend(source.fragments);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn fragment_repeating_table(
     geometry: &mut PaginationGeometryTable,
@@ -2130,10 +2316,13 @@ fn fragment_repeating_table(
     initial_page_occupied: bool,
     remaining_repeat_budget: &mut usize,
 ) -> (u32, f32) {
-    if header.band_height_px >= page_height_px {
+    // Header band and footer together must leave room for body rows; otherwise (a `tfoot` taller
+    // than the page, say) nothing is repeated and the table paginates as a plain one.
+    if header.band_height_px + header.footer_band_px >= page_height_px {
         log::warn!(
-            "repeating table header band ({:.2}px) is not smaller than the page ({page_height_px:.2}px); using whole-table fallback",
-            header.band_height_px
+            "repeating table header/footer bands ({:.2}px + {:.2}px) are not smaller than the page ({page_height_px:.2}px); using whole-table fallback",
+            header.band_height_px,
+            header.footer_band_px
         );
         return fragment_block_subtree_inner(
             geometry,
@@ -2162,7 +2351,8 @@ fn fragment_repeating_table(
     // both rows on page 1). An orphaned header row is never useful output, and
     // css-tables-3 likewise bounds repetition to cases where it does not eat
     // the page.
-    let first_row_reserve = header.band_height_px + header.first_body_lead_px;
+    let first_row_reserve =
+        header.band_height_px + header.first_body_lead_px + header.footer_band_px;
     let band_overflows = cursor_in + header.band_height_px > page_height_px;
     // The band fits but its first body row does not: starting here would emit
     // a header with nothing under it. Only worth moving if the pair actually
@@ -2187,7 +2377,7 @@ fn fragment_repeating_table(
         depth,
     );
 
-    let body_page_height = page_height_px - header.band_height_px;
+    let body_page_height = page_height_px - header.band_height_px - header.footer_band_px;
     let mut body_geometry = PaginationGeometryTable::new();
     let (body_end_page, body_end_cursor) = fragment_block_subtree_inner(
         &mut body_geometry,
@@ -2241,6 +2431,14 @@ fn fragment_repeating_table(
         .collect();
 
     let mut table_pages = BTreeMap::<u32, f32>::new();
+    // Per page, the absolute y of the bottom of the last body row (where the footer goes).
+    let mut body_bottoms = BTreeMap::<u32, f32>::new();
+    // Only needed to place a footer; building it for every table would cost time on big ones.
+    let body_cell_set: std::collections::HashSet<usize> = if header.footer_cell_ids.is_empty() {
+        std::collections::HashSet::new()
+    } else {
+        header.body_cell_ids.iter().copied().collect()
+    };
     for (node_id, mut source) in body_geometry {
         source.fragments.sort_by_key(|fragment| fragment.page_index);
         if node_id == header.table_id {
@@ -2252,7 +2450,10 @@ fn fragment_repeating_table(
                     || body_content_pages.contains(&fragment.page_index)
             });
             for fragment in &mut source.fragments {
-                fragment.height = (fragment.height.to_f32() + header.band_height_px).as_px();
+                fragment.height = (fragment.height.to_f32()
+                    + header.band_height_px
+                    + header.footer_band_px)
+                    .as_px();
                 let table_top = fragment.y.to_f32();
                 table_pages
                     .entry(fragment.page_index)
@@ -2270,6 +2471,15 @@ fn fragment_repeating_table(
                 .retain(|fragment| body_content_pages.contains(&fragment.page_index));
             for fragment in &mut source.fragments {
                 fragment.y = (fragment.y.to_f32() + header.band_height_px).as_px();
+                // The footer goes under the lowest body cell of the page. The table fragment's own
+                // bottom is not used: where a row ended the page it also holds the row gap.
+                if body_cell_set.contains(&node_id) {
+                    let bottom = fragment.y.to_f32() + fragment.height.to_f32();
+                    body_bottoms
+                        .entry(fragment.page_index)
+                        .and_modify(|b| *b = b.max(bottom))
+                        .or_insert(bottom);
+                }
             }
         }
         let target = geometry.entry(node_id).or_default();
@@ -2307,9 +2517,19 @@ fn fragment_repeating_table(
     // trailing forced break can leave the end page with none (see the `retain`
     // above), and adding the band here would push the table's next sibling down
     // by a header that was never drawn.
+    append_footer_fragments(
+        geometry,
+        doc,
+        header,
+        &body_bottoms,
+        parent_x_in_body,
+        depth,
+        remaining_repeat_budget,
+    );
+
     let end_page_carries_band = table_pages.iter().any(|&(page, _)| page == body_end_page);
     let end_cursor = if end_page_carries_band {
-        body_end_cursor + header.band_height_px
+        body_end_cursor + header.band_height_px + header.footer_band_px
     } else {
         body_end_cursor
     };
@@ -5288,7 +5508,9 @@ mod tests {
         assert_eq!(metadata.header_cell_ids, vec![h1, h1b]);
         assert!(metadata.body_cell_ids.contains(&h2));
         assert!(metadata.body_cell_ids.contains(&b1));
-        assert!(metadata.body_cell_ids.contains(&foot));
+        // The `tfoot` sits below every body row, so it is the repeated footer, not a body cell.
+        assert!(metadata.footer_cell_ids.contains(&foot));
+        assert!(!metadata.body_cell_ids.contains(&foot));
         assert!((metadata.body_origin_px - body_y).abs() < 0.5);
         assert!((metadata.band_height_px - body_y).abs() < 0.5);
     }

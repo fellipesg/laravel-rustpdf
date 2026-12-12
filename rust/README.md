@@ -131,7 +131,7 @@ Not handled:
 - **Row rounding.** Blitz rounds cell sizes to whole px, so at some rows a 1px step or gap appears in the line; unpatched has the same step. Explicit cell `width` values ignore the border (a Blitz limitation, also in `border-collapse: separate`), so such tables are a few px narrower than Chrome's.
 - **Separate tables**: `border-spacing` is implemented since 2026-12-12 (see "Patched blitz-dom: `border-spacing`" below); `collapse` ignores it, as in CSS.
 - **Cost.** A collapsed table is laid out twice. Release build, aarch64, same machine: `invoice` 47 -> 53 ms, `report-50-fixed` 167 -> 190 ms, `table-20k` (385 pages) 5.3 -> 9.3 s.
-- `tfoot` is not repeated on every page (Chrome does); that is a pagination difference, not a border one.
+- `tfoot` is repeated on every page since 2026-12-12 (see "Patched fulgur-blitz: repeated `tfoot`" below); the repeated footer keeps its collapsed borders.
 
 Remove it with the same steps as the other patches when upstream fulgur-blitz honours `border-collapse`.
 
@@ -157,6 +157,10 @@ Added 2026-12-12. Blitz lays a table out as a grid and never read `border-spacin
 ### Patched blitz-dom: `rowspan`
 
 Added 2026-12-12. Blitz read `colspan` but gave every cell one row, so `rowspan` cells did not cover the rows below and the next row's cells slid under them. The vendored `blitz-dom` now keeps the HTML occupied-slot matrix (`rowspan="0"` and values past the row group are clamped to the group; a cell's `height` acts as a minimum), and `table_collapse.rs` builds the same grid, so collapsed borders are right. Matches Chrome's cell rectangles in both `separate` and `collapse` modes. A `rowspan` cell cut by a page break keeps its text once on the first page and the other cells in their columns; its continuation is not drawn on the later pages (Chrome splits it). Details and tests: [`patches/README.md`](patches/README.md).
+
+### Patched fulgur-blitz: repeated `tfoot`
+
+Added 2026-12-12. fulgur repeated a `thead` on every page a table spans but printed the `tfoot` once, after the last row; Chrome repeats it at the bottom of every page. `pagination_layout.rs` now reserves the footer's height on each page and paints the footer under that page's last body row (on the last page that is its natural place, so one-page tables are unchanged). Like Chrome it repeats only while the footer is at most a quarter of the page's content height and sits after every body row in the layout; otherwise the `tfoot` stays an ordinary group, printed once at the end. Rows per page and the footer's distance under the last row match Chrome (invoice fixture: R001-R033 / R034-R055, 19.5pt). Details and tests: [`patches/README.md`](patches/README.md).
 
 ## Building and testing
 
