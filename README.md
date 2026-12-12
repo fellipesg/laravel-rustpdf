@@ -82,3 +82,7 @@ vendor/bin/phpunit          # package tests; the real-binary suite is skipped on
 scripts/php-test.sh         # everything, in Linux, against bin/htmlpdf-linux-<arch>
 scripts/rust.sh test        # htmlpdf's own tests
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The htmlpdf binary also embeds the DejaVu fonts and the MPL-2.0 Stylo crates; their notices are in [rust/THIRD_PARTY_NOTICES.md](rust/THIRD_PARTY_NOTICES.md).
