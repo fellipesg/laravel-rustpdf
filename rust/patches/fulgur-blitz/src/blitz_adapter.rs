@@ -482,6 +482,10 @@ pub fn apply_single_pass<P: DomPass + ?Sized>(
 pub fn resolve(doc: &mut HtmlDocument) {
     sanitize_inline_svgs(doc);
     doc.resolve(0.0);
+    // `border-collapse: collapse` changes the borders, so those tables are laid out again.
+    if crate::table_collapse::apply(doc) {
+        doc.resolve(0.0);
+    }
 }
 
 /// Keep Blitz's inline `<svg>` parse from reading local files.

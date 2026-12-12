@@ -291,6 +291,132 @@ fn border_sides_are_stroked_in_their_own_colours() {
     assert!(!has([0.0, 0.0, 0.502]), "navy (the text colour) was used for a border: {strokes:?}");
 }
 
+/// The stroked path segments of one page (1-based), in CSS px from the page's top left, sorted and
+/// merged: the distinct x positions of vertical segments and the distinct y positions of horizontal
+/// ones, plus every stroke colour. fulgur flips the page once with a `cm` in front of each shape, so
+/// the coordinates in the content stream already run downwards.
+fn stroked_lines(pdf: &[u8], page: usize) -> (Vec<f32>, Vec<f32>, Vec<[f32; 3]>) {
+    let doc = parse(pdf);
+    let pid = *doc.get_pages().get(&(page as u32)).expect("page exists");
+    let content = lopdf::content::Content::decode(&doc.get_page_content(pid)).unwrap();
+    let (mut xs, mut ys, mut colours) = (Vec::new(), Vec::new(), Vec::new());
+    let mut path: Vec<(f32, f32)> = Vec::new();
+    let mut closed = false;
+    for op in &content.operations {
+        let pt = |i: usize| num(&op.operands[i]) / 0.75;
+        match op.operator.as_str() {
+            "m" => (path, closed) = (vec![(pt(0), pt(1))], false),
+            "l" => path.push((pt(0), pt(1))),
+            "re" => {
+                let (x, y, w, h) = (pt(0), pt(1), pt(2), pt(3));
+                (path, closed) = (vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)], true);
+            }
+            "h" => closed = true,
+            "RG" => colours.push([0, 1, 2].map(|i| num(&op.operands[i]))),
+            "S" | "s" => {
+                if closed || op.operator == "s" {
+                    path.push(path[0]);
+                }
+                for w in path.windows(2) {
+                    let ((x1, y1), (x2, y2)) = (w[0], w[1]);
+                    if (x1 - x2).abs() < 0.01 && (y1 - y2).abs() > 0.01 {
+                        xs.push(x1);
+                    } else if (y1 - y2).abs() < 0.01 && (x1 - x2).abs() > 0.01 {
+                        ys.push(y1);
+                    }
+                }
+                path.clear();
+            }
+            "f" | "F" | "f*" | "n" | "B" | "b" => path.clear(),
+            _ => {}
+        }
+    }
+    let merge = |mut v: Vec<f32>| {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let mut out: Vec<f32> = Vec::new();
+        for x in v {
+            if out.last().is_none_or(|l| x - l > 0.2) {
+                out.push(x);
+            }
+        }
+        out
+    };
+    (merge(xs), merge(ys), colours)
+}
+
+fn near(a: &[f32], b: &[f32]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.3)
+}
+
+/// `border-collapse: collapse` draws one border per shared edge and lays the table out like Chrome:
+/// 3 x 2 empty cells with a 1px border and `height: 20px` in a 184px table. Chrome (measured with
+/// getBoundingClientRect) puts the table at 20,20 with size 184 x 43 and cells 61 x 21, so the
+/// border lines are centred on x = 20.5, 81.5, 142.5, 203.5 and y = 20.5, 41.5, 62.5. Unpatched
+/// fulgur drew every cell's own box: 6 vertical and 4 horizontal lines, pairs 1px apart.
+#[test]
+fn collapsed_borders_are_one_line_per_shared_edge() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 }
+        table { border-collapse: collapse; margin: 20px; width: 184px }
+        td { border: 1px solid #000; padding: 0; height: 20px }
+        </style></head><body><table><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table></body></html>"#;
+    let (xs, ys, _) = stroked_lines(&rendered(html, &json!({"default_fonts": false})), 1);
+    assert!(near(&xs, &[20.5, 81.5, 142.5, 203.5]), "vertical lines at {xs:?}");
+    assert!(near(&ys, &[20.5, 41.5, 62.5]), "horizontal lines at {ys:?}");
+}
+
+/// A border between two cells is settled as in CSS 2.1: the wider one wins, at equal width the
+/// left / top cell's colour does, `hidden` removes the line, and the table's own border takes part
+/// on the outer edges.
+#[test]
+fn collapsed_borders_resolve_conflicts() {
+    let colours = |style: &str, cells: &str| {
+        let html = format!(
+            r#"<!DOCTYPE html><html><head><style>
+            @page {{ margin: 0 }} body {{ margin: 0 }}
+            table {{ border-collapse: collapse; margin: 20px; {style} }}
+            td {{ border: 1px solid #0000ff; padding: 0; width: 40px; height: 20px }}
+            </style></head><body><table><tr>{cells}</tr></table></body></html>"#
+        );
+        let (_, _, c) = stroked_lines(&rendered(&html, &json!({"default_fonts": false})), 1);
+        let has = |rgb: [f32; 3]| c.iter().any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01));
+        (has([1.0, 0.0, 0.0]), has([0.0, 0.0, 1.0]), has([0.0, 0.502, 0.0]))
+    };
+    // Wider wins: the 4px red right border beats the neighbour's 1px blue left border, and the
+    // neighbour's other sides stay blue.
+    let (red, blue, _) = colours("", r#"<td style="border-right: 4px solid #f00"></td><td></td>"#);
+    assert!(red && blue);
+    // Equal width: the left cell (green) wins the shared line, so the right cell's blue left
+    // border is gone, and it has no other border.
+    let (_, blue, green) = colours("", r#"<td style="border: 1px solid #008000"></td><td style="border: 0; border-left: 1px solid #00f"></td>"#);
+    assert!(green && !blue, "the shared line is the left cell's green: green {green}, blue {blue}");
+    // `hidden` removes the shared line.
+    let (red, blue, _) = colours("", r#"<td style="border: 1px solid #f00"></td><td style="border: 0; border-left: 1px hidden #00f"></td>"#);
+    assert!(red && !blue, "the left cell keeps its other sides");
+    // The table's border wins on the outer edge when it is wider.
+    let (red, blue, _) = colours("border: 3px solid #f00", "<td></td><td></td>");
+    assert!(red && blue, "red outside, blue on the line between the cells");
+}
+
+/// A collapsed table that continues on a second page: the header repeats, and neither page has doubled
+/// lines (every horizontal and vertical line is at least a row / column apart from the next).
+#[test]
+fn collapsed_borders_hold_across_a_page_break() {
+    let pdf = rendered(&fixture_html("table-collapse-pages.html"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    assert_eq!(page_count(&pdf), 2);
+    for page in [1, 2] {
+        let (xs, ys, _) = stroked_lines(&pdf, page);
+        assert!(ys.len() > 10, "page {page} draws row lines: {ys:?}");
+        // The 3px outer border is two strokes (the table's and the cell's half), so skip the two
+        // outermost lines on each side.
+        let inner = |v: &[f32]| v[2..v.len() - 2].windows(2).map(|w| w[1] - w[0]).fold(f32::MAX, f32::min);
+        assert!(inner(&ys) > 15.0, "page {page}: horizontal lines {}px apart (doubled borders): {ys:?}", inner(&ys));
+        assert!(inner(&xs) > 15.0, "page {page}: vertical lines {}px apart (doubled borders): {xs:?}", inner(&xs));
+    }
+    let texts = page_texts(&pdf);
+    assert!(texts[0].contains("Item") && texts[1].contains("Item"), "the header repeats: {texts:?}");
+}
+
 /// One text-showing operation on a page, in PDF user space with y measured from the page top.
 #[derive(Debug)]
 struct TextRun {

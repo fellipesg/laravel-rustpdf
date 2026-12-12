@@ -104,7 +104,7 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-There are three workarounds: the JPEG fix below (done in htmlpdf's own code) and two fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment). Everything else that fulgur gets wrong is documented, not patched (`border-collapse: collapse` ignored, floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+There are four workarounds: the JPEG fix below (done in htmlpdf's own code) and three fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment, `border-collapse: collapse`). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
 
 ### Patched fulgur-blitz: per-side border colours
 
@@ -113,6 +113,27 @@ fulgur-blitz 0.41.0 paints every side of a box's border with the top border colo
 ### Patched fulgur-blitz: margin-box default alignment
 
 fulgur-blitz 0.41.0 draws every `@page` margin box's text at the top-left of the box rectangle (the rectangles are right). CSS Paged Media 3 gives each box a default `text-align` (left, center or right for top/bottom boxes; center for the side boxes; right/left for the corners) and `vertical-align` (middle, except `left-top`/`right-top` top and `left-bottom`/`right-bottom` bottom). Without them `@top-center` showed at the left edge, `@bottom-right` at the left, and top boxes at the very top of the paper. This was first mis-reported as a `:right`-page bug; it affects every page. No upstream issue is known. In `MarginBoxRenderer::render_page` the final render wraps the box content in a column flex container of the box's height with those defaults; measurement is unchanged. An author `text-align` in the rule still wins (it sits on an inner div) and an author `vertical-align: top|middle|bottom` replaces the default. Guarded by `margin_boxes_use_their_default_alignment` in `tests/golden.rs`. Chrome draws margin boxes at the root font size while fulgur inherits the body's; that difference is not fixed.
+
+### Patched fulgur-blitz: `border-collapse: collapse`
+
+fulgur-blitz 0.41.0 ignores `border-collapse`: Blitz lays a table out as a grid of cells that each keep their own border box, so `td { border: 1px solid }` drew every shared edge twice (two lines 1px apart) and every row came out 1px taller than in Chrome. Stylo computes the property, nothing reads it. No upstream issue exists for the Blitz backend (fulgur-rs/fulgur#985 and #986 are about the separate Raikiri backend, which has its own collapse code).
+
+The patch adds `src/table_collapse.rs`. After the first layout `blitz_adapter::resolve` calls it; it finds each `border-collapse: collapse` `<table>`, reads the borders of the cells, rows, row groups and the table from the computed styles, settles each grid line as CSS 2.1 section 17.6.2 does (hidden wins; then the wider border; then the style, double > solid > dashed > dotted > ridge > outset > groove > inset; then cell over row over row group over table; then the top or left cell), and writes the result into the `style` attribute of the table and of each row group, row and cell. Each side of a cell gets half of the line (Stylo snaps border widths to whole px, so a 1px line goes entirely to the cell below or right of it; a 3px line is split 1 + 2) in the winner's colour and style; the table keeps the other half of its outer borders; rows and row groups lose their borders; table padding goes. The document is then laid out a second time and nothing else changes: the existing border painter draws the halves, which meet as one line, and pagination (the repeated `thead`, the border closing a fragment) works on the new box sizes. The table is marked `data-fulgur-collapsed` so a later `resolve` does not redo it; tables that are not collapsed cost nothing.
+
+Measured against Chrome (`rust/tests/fixtures/table-collapse.html`, an invoice with `thead`, 1px cell borders, a 3px table border, one red cell, a `tfoot` with `colspan`): the table is 162.0 CSS px tall, Chrome 161.3, unpatched 168.7; the row lines fall within 1 device px of Chrome's at 144 dpi (unpatched: 9 px off by the last row). For a bare 3 x 2 table the border lines land exactly where Chrome's do. Guarded by `collapsed_borders_are_one_line_per_shared_edge` (the Chrome geometry), `collapsed_borders_resolve_conflicts` and `collapsed_borders_hold_across_a_page_break` in `tests/golden.rs`, and by unit tests in `table_collapse.rs`.
+
+Not handled:
+
+- **`rowspan`.** Blitz ignores `rowspan` in its layout, so the collapse follows the same grid. A `colspan` cell next to several cells takes the widest of their borders for the whole edge, not one border per segment.
+- **Column borders** (`<col>`, `<colgroup>`) do not take part. `border-radius` on collapsed cells is ignored.
+- **Author `!important` on a border property** (cell, row or table) beats the rewritten value, because the values are written as inline style; that side is then not collapsed.
+- **Odd widths and alpha.** A 1px line sits wholly in one cell, Chrome splits it 0.5 + 0.5; the difference is half a pixel of line position. Where the two halves of a line meet, a viewer may show a faint seam at some zoom levels. A translucent border colour is painted once per half, so there is no overlap, but the join is the same colour only if both halves are.
+- **Row rounding.** Blitz rounds cell sizes to whole px, so at some rows a 1px step or gap appears in the line; unpatched has the same step. Explicit cell `width` values ignore the border (a Blitz limitation, also in `border-collapse: separate`), so such tables are a few px narrower than Chrome's.
+- **Separate tables**: `border-spacing` is not implemented by Blitz at all, so `border-collapse: separate` tables still draw cell borders with no gap.
+- **Cost.** A collapsed table is laid out twice. Release build, aarch64, same machine: `invoice` 47 -> 53 ms, `report-50-fixed` 167 -> 190 ms, `table-20k` (385 pages) 5.3 -> 9.3 s.
+- `tfoot` is not repeated on every page (Chrome does); that is a pagination difference, not a border one.
+
+Remove it with the same steps as the other patches when upstream fulgur-blitz honours `border-collapse`.
 
 ### JPEG images with no intrinsic-size layout
 

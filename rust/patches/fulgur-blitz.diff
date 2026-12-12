@@ -1,3 +1,17 @@
+diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
+--- a/src/blitz_adapter.rs
++++ b/src/blitz_adapter.rs
+@@ -482,6 +482,10 @@
+ pub fn resolve(doc: &mut HtmlDocument) {
+     sanitize_inline_svgs(doc);
+     doc.resolve(0.0);
++    // `border-collapse: collapse` changes the borders, so those tables are laid out again.
++    if crate::table_collapse::apply(doc) {
++        doc.resolve(0.0);
++    }
+ }
+ 
+ /// Keep Blitz's inline `<svg>` parse from reading local files.
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
 --- a/src/convert/style/border.rs
 +++ b/src/convert/style/border.rs
@@ -115,6 +129,17 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
              false,
              -1.0, // right: outward_sign=-1
          );
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -333,6 +333,7 @@
+ pub mod render;
+ pub mod schema;
+ pub mod svg;
++pub(crate) mod table_collapse;
+ pub mod tagging;
+ pub mod template;
+ #[cfg(test)]
 diff -ruN a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
@@ -265,3 +290,442 @@ diff -ruN a/src/render.rs b/src/render.rs
  
      // --- escape_attr ---
  
+diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
+--- a/src/table_collapse.rs
++++ b/src/table_collapse.rs
+@@ -0,0 +1,435 @@
++//! `border-collapse: collapse`.
++//!
++//! Blitz lays a table out as a CSS grid and keeps every cell's own border box, so a 1px border on
++//! two adjacent cells is drawn as two lines side by side (2px) and every row grows by the full
++//! top + bottom border. Stylo computes `border-collapse` but nothing reads it.
++//!
++//! [`apply`] runs after a first layout and rewrites the borders of each collapsed `<table>` so the
++//! second layout comes out like Chrome's (CSS 2.1 section 17.6.2):
++//!
++//! - every grid line gets one border, chosen between the cell(s) on both sides, their rows, row
++//!   groups and the table (hidden wins; then the wider one; then the style, `double` > `solid` >
++//!   `dashed` > ...; then the element, cell > row > row group > table; then the top or left one);
++//! - each side of a cell gets half of that border's width (whole px, see `plan_table`), in its
++//!   colour and style, so the two halves of a shared line meet and look like one line;
++//! - the table keeps half of the outer border, rows and row groups lose theirs, table padding goes.
++//!
++//! The new values are written to the `style` attribute of the table and of each row group, row and
++//! cell (author `!important` declarations still win). The table is marked `data-fulgur-collapsed`
++//! so a later `resolve` does not redo it. The grid is read from the DOM, not from the layout.
++//!
++//! Limits: `rowspan` is ignored (Blitz ignores it too); where a `colspan` cell borders several
++//! cells the widest border wins for the whole edge; `<col>` borders and `border-radius` are not
++//! considered.
++
++use blitz_html::HtmlDocument;
++use style::computed_values::border_collapse::T as Collapse;
++use style::values::specified::BorderStyle as BS;
++use style::values::specified::box_::DisplayInside;
++
++const MARKER: &str = "data-fulgur-collapsed";
++/// Top, right, bottom, left.
++const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
++
++/// One border candidate. `width` is in CSS px.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Edge {
++    width: f32,
++    style: BS,
++    color: [u8; 4],
++}
++
++type Sides = [Option<Edge>; 4];
++
++/// Rewrite every not yet handled `border-collapse: collapse` table of `doc`. Returns `true` when
++/// something changed, so the caller lays the document out again.
++pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
++    let tables: Vec<usize> = doc
++        .tree()
++        .iter()
++        .filter(|(_, node)| {
++            node.element_data().is_some_and(|e| {
++                e.name.local.as_ref() == "table"
++                    && crate::blitz_adapter::get_attr(e, MARKER).is_none()
++            }) && node
++                .primary_styles()
++                .is_some_and(|s| s.clone_border_collapse() == Collapse::Collapse)
++        })
++        .map(|(id, _)| id)
++        .collect();
++    if tables.is_empty() {
++        return false;
++    }
++    let mut edits: Vec<(usize, String)> = Vec::new();
++    let mut marked: Vec<usize> = Vec::new();
++    for table in tables {
++        let before = edits.len();
++        plan_table(doc, table, &mut edits);
++        if edits.len() > before {
++            marked.push(table);
++        }
++    }
++    if edits.is_empty() {
++        return false;
++    }
++    let style_attr = || blitz_dom::QualName::new(None, blitz_dom::ns!(), "style".into());
++    let mut mutator = doc.mutate();
++    for (id, css) in edits {
++        let old = mutator
++            .doc
++            .get_node(id)
++            .and_then(|n| n.element_data())
++            .and_then(|e| crate::blitz_adapter::get_attr(e, "style"))
++            .unwrap_or("")
++            .trim_end_matches([';', ' '])
++            .to_string();
++        let merged = if old.is_empty() { css } else { format!("{old};{css}") };
++        mutator.set_attribute(id, style_attr(), &merged);
++    }
++    for id in marked {
++        mutator.set_attribute(id, blitz_dom::QualName::new(None, blitz_dom::ns!(), MARKER.into()), "1");
++    }
++    true
++}
++
++fn read_sides(doc: &HtmlDocument, id: usize) -> Sides {
++    let Some(s) = doc.get_node(id).and_then(|n| n.primary_styles()) else {
++        return [None; 4];
++    };
++    let cur = s.clone_color();
++    let one = |style: BS, width: f32, color: style::values::computed::Color| {
++        // `none` computes to a width of 0; `hidden` must survive to win conflicts.
++        (style == BS::Hidden || (style != BS::None && width > 0.0)).then(|| Edge {
++            width,
++            style,
++            color: rgba(color.resolve_to_absolute(&cur)),
++        })
++    };
++    [
++        one(s.clone_border_top_style(), s.clone_border_top_width().to_f32_px(), s.clone_border_top_color()),
++        one(s.clone_border_right_style(), s.clone_border_right_width().to_f32_px(), s.clone_border_right_color()),
++        one(s.clone_border_bottom_style(), s.clone_border_bottom_width().to_f32_px(), s.clone_border_bottom_color()),
++        one(s.clone_border_left_style(), s.clone_border_left_width().to_f32_px(), s.clone_border_left_color()),
++    ]
++}
++
++fn rgba(c: style::color::AbsoluteColor) -> [u8; 4] {
++    let c = c.into_srgb_legacy();
++    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
++    [q(c.components.0), q(c.components.1), q(c.components.2), q(c.alpha)]
++}
++
++/// How strongly a style wins a tie in width (CSS 2.1: double, solid, dashed, dotted, ridge,
++/// outset, groove, inset).
++fn style_rank(s: BS) -> u8 {
++    match s {
++        BS::Double => 8,
++        BS::Solid => 7,
++        BS::Dashed => 6,
++        BS::Dotted => 5,
++        BS::Ridge => 4,
++        BS::Outset => 3,
++        BS::Groove => 2,
++        BS::Inset => 1,
++        _ => 0,
++    }
++}
++
++/// The winner among `candidates`, which are listed in tie-break order (the first wins a tie).
++/// `None`: no border (the winner is `hidden`, or nobody has one).
++fn resolve(candidates: impl IntoIterator<Item = Option<Edge>>) -> Option<Edge> {
++    let mut best: Option<Edge> = None;
++    for e in candidates.into_iter().flatten() {
++        if e.style == BS::Hidden {
++            return None;
++        }
++        let better = best.is_none_or(|b| {
++            e.width > b.width || (e.width == b.width && style_rank(e.style) > style_rank(b.style))
++        });
++        if better {
++            best = Some(e);
++        }
++    }
++    best
++}
++
++fn display_inside(doc: &HtmlDocument, id: usize) -> Option<DisplayInside> {
++    doc.get_node(id)?.primary_styles().map(|s| s.clone_display().inside())
++}
++
++struct Cell {
++    id: usize,
++    row: usize,
++    c0: usize,
++    c1: usize,
++    sides: Sides,
++}
++
++struct Row {
++    id: usize,
++    group: Option<usize>,
++    sides: Sides,
++}
++
++fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>) {
++    let Some(node) = doc.get_node(table) else { return };
++    let mut rows: Vec<Row> = Vec::new();
++    let mut groups: Vec<(usize, Sides)> = Vec::new();
++    let mut cells: Vec<Cell> = Vec::new();
++
++    let add_row = |doc: &HtmlDocument, row_id: usize, group: Option<usize>, rows: &mut Vec<Row>, cells: &mut Vec<Cell>| {
++        let r = rows.len();
++        rows.push(Row { id: row_id, group, sides: read_sides(doc, row_id) });
++        let mut col = 0;
++        for &c in doc.get_node(row_id).map(|n| n.children.as_slice()).unwrap_or(&[]) {
++            if display_inside(doc, c) != Some(DisplayInside::TableCell) {
++                continue;
++            }
++            let span = doc
++                .get_node(c)
++                .and_then(|n| n.element_data())
++                .and_then(|e| crate::blitz_adapter::get_attr(e, "colspan"))
++                .and_then(|v| v.trim().parse::<usize>().ok())
++                .unwrap_or(1)
++                .clamp(1, 1000);
++            cells.push(Cell { id: c, row: r, c0: col, c1: col + span, sides: read_sides(doc, c) });
++            col += span;
++        }
++    };
++    for &child in &node.children {
++        match display_inside(doc, child) {
++            Some(DisplayInside::TableRow) => add_row(doc, child, None, &mut rows, &mut cells),
++            Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup) => {
++                groups.push((child, read_sides(doc, child)));
++                let g = groups.len() - 1;
++                for &r in doc.get_node(child).map(|n| n.children.as_slice()).unwrap_or(&[]) {
++                    if display_inside(doc, r) == Some(DisplayInside::TableRow) {
++                        add_row(doc, r, Some(g), &mut rows, &mut cells);
++                    }
++                }
++            }
++            _ => {}
++        }
++    }
++    if cells.is_empty() {
++        return;
++    }
++    let ncols = cells.iter().map(|c| c.c1).max().unwrap_or(0);
++    let mut grid = vec![vec![usize::MAX; ncols]; rows.len()];
++    for (i, c) in cells.iter().enumerate() {
++        grid[c.row][c.c0..c.c1].fill(i);
++    }
++    let table_sides = read_sides(doc, table);
++    let last_row = rows.len() - 1;
++
++    // The distinct cells in `row`, over the columns c0..c1, left to right.
++    let neighbours = |row: usize, c0: usize, c1: usize| -> Vec<usize> {
++        let mut v: Vec<usize> = grid[row][c0..c1].iter().copied().filter(|&i| i != usize::MAX).collect();
++        v.dedup();
++        v
++    };
++
++    let mut resolved: Vec<[Option<Edge>; 4]> = Vec::with_capacity(cells.len());
++    for cell in &cells {
++        let row = &rows[cell.row];
++        let mut out = [None; 4];
++        for side in 0..4 {
++            let opp = (side + 2) % 4;
++            let mine = |sides: &Sides| sides[side];
++            // Neighbour on that side, as (cells, row index, row group).
++            let (nb_cells, nb_row): (Vec<usize>, Option<usize>) = match side {
++                0 if cell.row > 0 => (neighbours(cell.row - 1, cell.c0, cell.c1), Some(cell.row - 1)),
++                2 if cell.row < last_row => (neighbours(cell.row + 1, cell.c0, cell.c1), Some(cell.row + 1)),
++                1 if cell.c1 < ncols => (neighbours(cell.row, cell.c1, cell.c1 + 1), Some(cell.row)),
++                3 if cell.c0 > 0 => (neighbours(cell.row, cell.c0 - 1, cell.c0), Some(cell.row)),
++                _ => (Vec::new(), None),
++            };
++            let nb_edges: Vec<Option<Edge>> = nb_cells.iter().map(|&i| cells[i].sides[opp]).collect();
++            // Rows and row groups that sit on this line.
++            let vertical = side % 2 == 0; // top / bottom: the line is between rows
++            let (own_row, nb_row_sides, own_group_edge, nb_group_edge) = if vertical {
++                let nb = nb_row.map(|r| &rows[r]);
++                let own_g = row.group.map(|g| groups[g].1[side]).filter(|_| {
++                    // the group's border counts only at the group's own edge
++                    nb.is_none_or(|n| n.group != row.group)
++                });
++                let nb_g = nb.and_then(|n| n.group.filter(|_| n.group != row.group).map(|g| groups[g].1[opp]));
++                (mine(&row.sides), nb.map(|n| n.sides[opp]), own_g, nb_g)
++            } else {
++                let outer = if side == 1 { cell.c1 == ncols } else { cell.c0 == 0 };
++                (
++                    if outer { mine(&row.sides) } else { None },
++                    None,
++                    row.group.filter(|_| outer).map(|g| groups[g].1[side]),
++                    None,
++                )
++            };
++            let table_edge = {
++                let outer = match side {
++                    0 => cell.row == 0,
++                    2 => cell.row == last_row,
++                    1 => cell.c1 == ncols,
++                    _ => cell.c0 == 0,
++                };
++                if outer { table_sides[side] } else { None }
++            };
++            // Tie-break order: cells, rows, row groups, table; the top / left one first.
++            let first_is_self = matches!(side, 1 | 2); // right, bottom
++            let own = mine(&cell.sides);
++            let mut cands: Vec<Option<Edge>> = Vec::new();
++            if first_is_self {
++                cands.push(own);
++                cands.extend(nb_edges);
++                cands.push(own_row);
++                cands.push(nb_row_sides.flatten());
++                cands.push(own_group_edge.flatten());
++                cands.push(nb_group_edge.flatten());
++            } else {
++                cands.extend(nb_edges);
++                cands.push(own);
++                cands.push(nb_row_sides.flatten());
++                cands.push(own_row);
++                cands.push(nb_group_edge.flatten());
++                cands.push(own_group_edge.flatten());
++            }
++            cands.push(table_edge);
++            // A `hidden` anywhere on the line removes it, as does the cell's neighbours' `hidden`.
++            out[side] = resolve(cands);
++        }
++        resolved.push(out);
++    }
++
++    // Stylo snaps computed border widths to whole px, so a line of `w` px is split into a floor and
++    // a ceil half. The cell below / right of a line, and the table at its bottom / right, take the
++    // ceil half: a 1px line then lies wholly in one box, as in Chrome. `ceil` says which half.
++    let decl = |side: usize, e: Option<Edge>, ceil: bool| match e {
++        Some(e) if (if ceil { (e.width / 2.0).ceil() } else { (e.width / 2.0).floor() }) == 0.0 => {
++            format!("border-{s}-width:0;border-{s}-style:none;", s = SIDES[side])
++        }
++        Some(e) => format!(
++            "border-{s}-width:{w}px;border-{s}-style:{st};border-{s}-color:rgba({},{},{},{});",
++            e.color[0], e.color[1], e.color[2], f32::from(e.color[3]) / 255.0,
++            s = SIDES[side],
++            w = if ceil { (e.width / 2.0).ceil() } else { (e.width / 2.0).floor() },
++            st = style_name(e.style),
++        ),
++        None => format!("border-{s}-width:0;border-{s}-style:none;", s = SIDES[side]),
++    };
++    for (cell, r) in cells.iter().zip(&resolved) {
++        edits.push((cell.id, (0..4).map(|s| decl(s, r[s], s == 0 || s == 3)).collect()));
++    }
++    // Rows and row groups paint nothing of their own any more.
++    let none: String = (0..4).map(|s| decl(s, None, false)).collect();
++    for row in &rows {
++        edits.push((row.id, none.clone()));
++    }
++    for (id, _) in &groups {
++        edits.push((*id, none.clone()));
++    }
++    // The table keeps half of the widest outer border on each side.
++    let mut table_css = String::from("padding:0;");
++    for side in 0..4 {
++        let on_side = cells.iter().zip(&resolved).filter(|(c, _)| match side {
++            0 => c.row == 0,
++            2 => c.row == last_row,
++            1 => c.c1 == ncols,
++            _ => c.c0 == 0,
++        });
++        let widest = on_side.filter_map(|(_, r)| r[side]).fold(None::<Edge>, |best, e| match best {
++            Some(b) if b.width >= e.width => Some(b),
++            _ => Some(e),
++        });
++        table_css.push_str(&decl(side, widest, side == 1 || side == 2));
++    }
++    edits.push((table, table_css));
++}
++
++fn style_name(s: BS) -> &'static str {
++    match s {
++        BS::None => "none",
++        BS::Hidden => "hidden",
++        BS::Dashed => "dashed",
++        BS::Dotted => "dotted",
++        BS::Double => "double",
++        BS::Groove => "groove",
++        BS::Ridge => "ridge",
++        BS::Inset => "inset",
++        BS::Outset => "outset",
++        BS::Solid => "solid",
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::units::F32Units;
++
++    fn edge(width: f32, style: BS, r: u8) -> Option<Edge> {
++        Some(Edge { width, style, color: [r, 0, 0, 255] })
++    }
++
++    #[test]
++    fn wider_wins_then_style_then_first() {
++        let pick = |c: Vec<Option<Edge>>| resolve(c).map(|e| e.color[0]);
++        assert_eq!(pick(vec![edge(1.0, BS::Solid, 1), edge(3.0, BS::Dashed, 2)]), Some(2));
++        assert_eq!(pick(vec![edge(2.0, BS::Dashed, 1), edge(2.0, BS::Double, 2)]), Some(2));
++        assert_eq!(pick(vec![edge(2.0, BS::Solid, 1), edge(2.0, BS::Solid, 2)]), Some(1), "a tie goes to the first (cell, top / left)");
++        assert_eq!(pick(vec![None, None]), None);
++    }
++
++    #[test]
++    fn hidden_removes_the_line() {
++        let hidden = Some(Edge { width: 0.0, style: BS::Hidden, color: [0; 4] });
++        assert_eq!(resolve(vec![edge(5.0, BS::Solid, 1), hidden]), None);
++    }
++
++    fn laid_out(html: &str) -> blitz_html::HtmlDocument {
++        crate::blitz_adapter::parse_and_layout(html, 600.0_f32.as_px(), 800.0_f32.as_px(), &[], false)
++    }
++
++    fn border_of(doc: &blitz_html::HtmlDocument, tag: &str, nth: usize) -> [f32; 4] {
++        let (_, n) = doc
++            .tree()
++            .iter()
++            .filter(|(_, n)| n.element_data().is_some_and(|e| e.name.local.as_ref() == tag))
++            .nth(nth)
++            .unwrap();
++        let b = n.final_layout.border;
++        [b.top, b.right, b.bottom, b.left]
++    }
++
++    #[test]
++    fn a_shared_line_is_split_between_the_two_cells() {
++        // 1px: the cell below / right of a line owns it, the one above / left has none.
++        let doc = laid_out(
++            "<table style='border-collapse:collapse'><tr><td style='border:1px solid red'>a</td>\
++             <td style='border:1px solid red'>b</td></tr></table>",
++        );
++        assert_eq!(border_of(&doc, "td", 0), [1.0, 0.0, 0.0, 1.0]);
++        assert_eq!(border_of(&doc, "td", 1), [1.0, 0.0, 0.0, 1.0]);
++        // The table keeps the outer bottom / right line.
++        assert_eq!(border_of(&doc, "table", 0), [0.0, 1.0, 1.0, 0.0]);
++    }
++
++    #[test]
++    fn a_wider_border_is_halved_into_both_cells() {
++        let doc = laid_out(
++            "<table style='border-collapse:collapse'><tr><td style='border:1px solid red;border-right:4px solid blue'>a</td>\
++             <td style='border:1px solid red'>b</td></tr></table>",
++        );
++        assert_eq!(border_of(&doc, "td", 0)[1], 2.0);
++        assert_eq!(border_of(&doc, "td", 1)[3], 2.0);
++    }
++
++    #[test]
++    fn separate_tables_are_left_alone() {
++        let doc = laid_out("<table><tr><td style='border:1px solid red'>a</td></tr></table>");
++        assert_eq!(border_of(&doc, "td", 0), [1.0; 4]);
++    }
++
++    #[test]
++    fn applying_twice_changes_nothing() {
++        let mut doc = laid_out("<table style='border-collapse:collapse'><tr><td style='border:1px solid red'>a</td></tr></table>");
++        assert!(!apply(&mut doc), "the table is marked, so a second pass has nothing to do");
++    }
++}
