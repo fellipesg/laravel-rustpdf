@@ -52,3 +52,8 @@ Blitz never read `border-spacing`, so `border-collapse: separate` tables (the de
 
 
 *Update 2026-12-12 (ligatures):* the "Ofcina" above is the `fi` ligature losing its `i` in text extraction. htmlpdf now keeps it (patched fulgur-blitz, `rust/patches/README.md`: the ligature glyph gets the text range of all its characters), so `pdftotext` reads "Oficina Aurora". The raw fulgur-cli tiles still show it.
+
+## 2026-12-12: `rowspan` in htmlpdf
+
+Blitz placed every cell in one row, so the next row's cells slid under a `rowspan` cell. The vendored `blitz-dom` now implements the HTML occupied-slot matrix (`rust/patches/README.md`); the fulgur-cli tiles still show the old behaviour. A 3 x 3 table whose first cell has `rowspan="2"` (cells 42 x 20, 1px borders, `getBoundingClientRect` in Chrome): separate with `border-spacing: 10px 6px`, Chrome puts the spanning cell at (30, 26) 42 x 46 and the second row's cells at x = 82 / 134, y = 52, and htmlpdf draws the same lines (x = 30.5 / 71.5 / 82.5 / 123.5 / 134.5 / 175.5, y = 26.5 ... 97.5, the spanning cell's side a single 46px line); collapsed, Chrome has the cell at (20.5, 20.5) 42 x 40 and htmlpdf draws lines at x = 20.5 / 62.5 / 104.5 / 146.5, y = 20.5 / 40.5 / 60.5 / 80.5, again with the spanning side one 40px line. `rowspan="0"` and a `rowspan` larger than its `thead` / `tbody` match Chrome's 44px / 20px cells. A `rowspan` cell cut by a page break (page 130px, repeated `thead`): Chrome 2 pages, htmlpdf 3 (the repeated header takes room, as for any table); the cell text is printed once on page 1, every other cell is in its column, nothing is lost; the continuation of the spanning cell is not drawn on pages 2 and 3 (Chrome splits the cell and keeps drawing it).
+

@@ -124,7 +124,7 @@ Measured against Chrome (`rust/tests/fixtures/table-collapse.html`, an invoice w
 
 Not handled:
 
-- **`rowspan`.** Blitz ignores `rowspan` in its layout, so the collapse follows the same grid. A `colspan` cell next to several cells takes the widest of their borders for the whole edge, not one border per segment.
+- **`rowspan`** is handled since 2026-12-12 (see "Patched blitz-dom: `rowspan`" below); the collapse follows the same grid. A `colspan` / `rowspan` cell next to several cells takes the widest of their borders for the whole edge, not one border per segment.
 - **Column borders** (`<col>`, `<colgroup>`) do not take part. `border-radius` on collapsed cells is ignored.
 - **Author `!important` on a border property** (cell, row or table) beats the rewritten value, because the values are written as inline style; that side is then not collapsed.
 - **Odd widths and alpha.** A 1px line sits wholly in one cell, Chrome splits it 0.5 + 0.5; the difference is half a pixel of line position. Where the two halves of a line meet, a viewer may show a faint seam at some zoom levels. A translucent border colour is painted once per half, so there is no overlap, but the join is the same colour only if both halves are.
@@ -153,6 +153,10 @@ Author values are never changed. Step 2 alone is not enough: with both attribute
 ### Patched blitz-dom: `border-spacing`
 
 Added 2026-12-12. Blitz lays a table out as a grid and never read `border-spacing`, so `border-collapse: separate` tables (the default, with Blitz's own UA `table { border-spacing: 2px }`) had no space between cells. A vendored `blitz-dom` (`patches/blitz-dom`, diff `patches/blitz-dom.diff`) maps the horizontal / vertical spacing to the grid gap and adds the same amounts to the table padding for the outer edge, matching Chrome's cell positions; `border-collapse: collapse` ignores it. Details and tests: [`patches/README.md`](patches/README.md). Not covered: percentage / calc padding on the table. Remove it when upstream Blitz honours `border-spacing`.
+
+### Patched blitz-dom: `rowspan`
+
+Added 2026-12-12. Blitz read `colspan` but gave every cell one row, so `rowspan` cells did not cover the rows below and the next row's cells slid under them. The vendored `blitz-dom` now keeps the HTML occupied-slot matrix (`rowspan="0"` and values past the row group are clamped to the group; a cell's `height` acts as a minimum), and `table_collapse.rs` builds the same grid, so collapsed borders are right. Matches Chrome's cell rectangles in both `separate` and `collapse` modes. A `rowspan` cell cut by a page break keeps its text once on the first page and the other cells in their columns; its continuation is not drawn on the later pages (Chrome splits it). Details and tests: [`patches/README.md`](patches/README.md).
 
 ## Building and testing
 

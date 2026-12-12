@@ -463,6 +463,127 @@ fn default_border_spacing_is_two_px_and_collapse_ignores_it() {
     assert!(near(&xs, &[20.5, 62.5, 104.5]), "collapsed vertical lines at {xs:?}");
 }
 
+/// Vertical stroked segments of a page as `(x, y_top, y_bottom)` in CSS px, same geometry as
+/// `stroked_lines`, without merging: a `rowspan` cell's side is one long segment.
+fn vertical_segments(pdf: &[u8], page: usize) -> Vec<(f32, f32, f32)> {
+    let doc = parse(pdf);
+    let pid = *doc.get_pages().get(&(page as u32)).expect("page exists");
+    let content = lopdf::content::Content::decode(&doc.get_page_content(pid)).unwrap();
+    let mut out = Vec::new();
+    let mut path: Vec<(f32, f32)> = Vec::new();
+    let mut closed = false;
+    for op in &content.operations {
+        let pt = |i: usize| num(&op.operands[i]) / 0.75;
+        match op.operator.as_str() {
+            "m" => (path, closed) = (vec![(pt(0), pt(1))], false),
+            "l" => path.push((pt(0), pt(1))),
+            "re" => {
+                let (x, y, w, h) = (pt(0), pt(1), pt(2), pt(3));
+                (path, closed) = (vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)], true);
+            }
+            "h" => closed = true,
+            "S" | "s" => {
+                if closed || op.operator == "s" {
+                    path.push(path[0]);
+                }
+                for w in path.windows(2) {
+                    let ((x1, y1), (x2, y2)) = (w[0], w[1]);
+                    if (x1 - x2).abs() < 0.01 && (y1 - y2).abs() > 0.01 {
+                        out.push((x1, y1.min(y2), y1.max(y2)));
+                    }
+                }
+                path.clear();
+            }
+            "f" | "F" | "f*" | "n" | "B" | "b" => path.clear(),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn has_vertical(segs: &[(f32, f32, f32)], x: f32, y0: f32, y1: f32) -> bool {
+    segs.iter().any(|&(sx, a, b)| (sx - x).abs() < 0.3 && a <= y0 + 0.3 && b >= y1 - 0.3)
+}
+
+fn rowspan_html(table_style: &str, body: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html><html><head><style>
+        @page {{ margin: 0 }} body {{ margin: 0 }}
+        table {{ {table_style}; margin: 20px }}
+        td, th {{ border: 1px solid #000; padding: 0; box-sizing: border-box; width: 42px; height: 20px }}
+        </style></head><body>{body}</body></html>"#
+    )
+}
+
+const ROWSPAN_BODY: &str = "<table><tbody><tr><td rowspan=\"2\"></td><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table>";
+
+/// `rowspan` in the separate model. Chrome: the first cell is 42 x 46 at (30, 26) (two rows plus the 6px
+/// between them), the second row's two cells sit in columns 2 and 3 (x = 82 / 134), the third row has
+/// three cells at y = 78. Unpatched Blitz gave every cell one row and put the second row's cells in
+/// columns 1 and 2.
+#[test]
+fn rowspan_cell_spans_two_rows_and_pushes_the_next_row_right() {
+    let pdf = rendered(&rowspan_html("border-spacing: 10px 6px", ROWSPAN_BODY), &json!({"default_fonts": false}));
+    let (xs, ys, _) = stroked_lines(&pdf, 1);
+    assert!(near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]), "vertical lines at {xs:?}");
+    assert!(near(&ys, &[26.5, 45.5, 52.5, 71.5, 78.5, 97.5]), "horizontal lines at {ys:?}");
+    let v = vertical_segments(&pdf, 1);
+    assert!(has_vertical(&v, 30.5, 26.5, 71.5), "the spanning cell's left side is one 46px line: {v:?}");
+    assert!(!has_vertical(&v, 30.5, 52.5, 97.5), "the third row's cell is separate: {v:?}");
+}
+
+/// Same table collapsed. Chrome: cells at x = 20.5 / 62.5 / 104.5, rows every 20px (the first cell is 40px
+/// tall), lines at x = 20.5 ... 146.5 and y = 20.5 ... 80.5.
+#[test]
+fn rowspan_in_a_collapsed_table_shares_its_lines() {
+    let pdf = rendered(&rowspan_html("border-collapse: collapse", ROWSPAN_BODY), &json!({"default_fonts": false}));
+    let (xs, ys, _) = stroked_lines(&pdf, 1);
+    assert!(near(&xs, &[20.5, 62.5, 104.5, 146.5]), "vertical lines at {xs:?}");
+    assert!(near(&ys, &[20.5, 40.5, 60.5, 80.5]), "horizontal lines at {ys:?}");
+    let v = vertical_segments(&pdf, 1);
+    assert!(has_vertical(&v, 20.5, 20.0, 60.0), "the spanning cell's left side is one 40px line: {v:?}");
+    assert!(
+        has_vertical(&v, 62.5, 20.0, 40.0) && has_vertical(&v, 62.5, 40.0, 60.0),
+        "its right side is drawn once, by the two neighbours: {v:?}"
+    );
+}
+
+/// `rowspan` larger than the row group is clamped to it, and `rowspan="0"` runs to the group's end. Chrome
+/// (4px spacing): thead cells at (24, 24) and (70, 24), both 20 tall (the `rowspan="5"` stops at the
+/// thead); the tbody's `rowspan="0"` cell is 42 x 44 at (24, 48) and its neighbours sit at (70, 48) and
+/// (70, 72).
+#[test]
+fn rowspan_is_clamped_to_its_row_group_and_zero_runs_to_its_end() {
+    let body = "<table><thead><tr><th rowspan=\"5\"></th><th></th></tr></thead><tbody><tr><td rowspan=\"0\"></td><td></td></tr><tr><td></td></tr></tbody></table>";
+    let pdf = rendered(&rowspan_html("border-spacing: 4px", body), &json!({"default_fonts": false}));
+    let (xs, ys, _) = stroked_lines(&pdf, 1);
+    assert!(near(&xs, &[24.5, 65.5, 70.5, 111.5]), "vertical lines at {xs:?}");
+    assert!(near(&ys, &[24.5, 43.5, 48.5, 67.5, 72.5, 91.5]), "horizontal lines at {ys:?}");
+    let v = vertical_segments(&pdf, 1);
+    assert!(has_vertical(&v, 24.5, 48.5, 91.5), "rowspan=0 reaches the end of the tbody: {v:?}");
+    assert!(!has_vertical(&v, 24.5, 24.5, 48.5), "rowspan=5 stays inside the thead: {v:?}");
+}
+
+/// A `rowspan` cell cut by a page break (page 130px, header repeated). Chrome splits the cell: its text is
+/// on page 1 and the empty rest continues on page 2. Here the cell's text is printed once, on the first
+/// page, every other cell lands on the right page and in the right column, and nothing is lost. Known
+/// difference: the continuation of the spanning cell is not drawn on the later pages (no left border).
+#[test]
+fn rowspan_cell_cut_by_a_page_break_keeps_all_content_once() {
+    let pdf = rendered(&fixture_html("table-rowspan-pages.html"), &json!({}));
+    assert!(page_count(&pdf) >= 2);
+    let texts = page_texts(&pdf);
+    let all = texts.join(" ");
+    assert_eq!(all.matches("SPANCELL").count(), 1, "spanning cell text once: {texts:?}");
+    assert!(texts[0].contains("SPANCELL") && texts[0].contains("row1"), "{texts:?}");
+    for w in ["row1", "row2", "row3", "row4", "row5", "row6", "after"] {
+        assert_eq!(all.matches(w).count(), 1, "{w} once: {texts:?}");
+    }
+    assert!(!texts[0].contains("after") && texts.last().unwrap().contains("after"), "{texts:?}");
+    // The header repeats on every page.
+    assert!(texts.iter().all(|t| t.contains("H1")), "{texts:?}");
+}
+
 /// One text-showing operation on a page, in PDF user space with y measured from the page top.
 #[derive(Debug)]
 struct TextRun {

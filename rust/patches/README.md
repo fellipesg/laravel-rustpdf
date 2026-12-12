@@ -2,7 +2,7 @@
 
 `fulgur-blitz/` carries five fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse`, `counter(page)` / `counter(pages)` in `position: fixed` blocks and ligature text extraction. `fulgur-blitz.diff` is the combined change.
 
-`blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap. Its diff is `blitz-dom.diff`; see the last section.
+`blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap and `rowspan` implemented. Its diff is `blitz-dom.diff`; see the last two sections.
 
 ## fulgur-blitz: margin-box default alignment
 
@@ -33,7 +33,7 @@ ever sees one `BlockStyle` per cell. No upstream issue exists for this backend (
 
 The fix is a new module, `src/table_collapse.rs`, called at the end of `blitz_adapter::resolve`. It does not touch the
 painter or Taffy. After the first layout it finds each `<table>` whose computed `border-collapse` is `collapse` and that
-is not yet marked `data-fulgur-collapsed`, builds the cell grid from the DOM (`colspan` yes, `rowspan` no, like Blitz),
+is not yet marked `data-fulgur-collapsed`, builds the cell grid from the DOM (`colspan` and, since 2026-12-12, `rowspan`, placed like `blitz-dom` does),
 and for every cell side picks the winning border among the cell, the neighbouring cell(s), the rows, the row groups and
 the table (hidden, then wider, then style, then cell > row > row group > table, then the top / left one). The winner's
 colour and style are written, with half its width (whole px, because Stylo snaps computed widths: the cell below or right
@@ -43,7 +43,7 @@ box sizes of Chrome's collapsing model, and the existing border painter draws ea
 Because the geometry itself changed, page breaks, the repeated `thead` and the border that closes a table fragment need no
 special case. Unit tests are in `table_collapse.rs`; the golden tests `collapsed_borders_are_one_line_per_shared_edge`
 (positions equal to Chrome's, measured with getBoundingClientRect), `collapsed_borders_resolve_conflicts` and
-`collapsed_borders_hold_across_a_page_break` are in `tests/golden.rs`. Not covered: `rowspan`, `<col>` borders, one border
+`collapsed_borders_hold_across_a_page_break` are in `tests/golden.rs`. Not covered: `<col>` borders, one border
 per segment next to a `colspan` cell (the widest wins), `border-radius`; see `rust/README.md`. Remove the fix with the same
 steps as above when upstream honours `border-collapse`.
 
@@ -157,3 +157,34 @@ Chrome. Tests: golden `border_spacing_separates_cells_and_insets_the_outer_edges
 `default_border_spacing_is_two_px_and_collapse_ignores_it`, which fail without the patch. Remove it with the same steps as
 above (delete the `blitz-dom` line from `[patch.crates-io]` and `rust/patches/blitz-dom*`, refresh `Cargo.lock`) when upstream
 Blitz maps `border-spacing`.
+
+## blitz-dom: `rowspan`
+
+Added 2026-12-12. `build_table_context` / `collect_table_cells` (`blitz-dom/src/layout/table.rs`) read `colspan` but
+gave every cell `grid-row: span 1` and placed the next cell at `col + colspan`, so a cell with `rowspan` neither covered the
+rows below it nor made the following rows leave its columns free: the cells of the next row slid left under it.
+
+The fix implements the occupied-slot matrix of the HTML table model. `collect_table_cells` keeps `occupied[row][col]`; before
+placing a cell it skips the occupied columns, then writes `grid-row: <row> / span <rowspan>` (and the explicit `grid-column`
+it already wrote) and marks every slot the cell covers. `rowspan` follows the HTML rules: missing or invalid is 1, `0` means to
+the end of the row group, anything else is capped at 65534 and at the rows left in the group (a real row group, `thead`,
+`tbody` or `tfoot`, is its own boundary, found by counting its rows first; rows directly under `<table>` end at the table's
+last row). `colspan` is now clamped to 1..1000 (it was unbounded). One related change: a cell's fixed `height` is now its
+`min-height` (CSS treats `height` on a cell as a minimum); as a hard height it stopped a `rowspan` cell from stretching over
+the rows it spans, and clipped content that needed more room. `rowspan` cells share the height of the rows they span through
+Taffy's grid track sizing (the spanning item's extra height is spread over the rows), as in Chrome's table layout.
+
+`fulgur-blitz/src/table_collapse.rs` builds the same matrix (same rules, same clamping), so collapsed borders are right: a
+cell's top border is resolved against the cells above its first row, its bottom against the cells below its last row, and its
+left / right against every distinct cell along its side (a spanning cell's side that touches several neighbours takes the
+widest border, as for `colspan`). A cell that spans two rows has its own left border as one line and the line between it and
+two neighbours is drawn by those neighbours.
+
+Tests: golden `rowspan_cell_spans_two_rows_and_pushes_the_next_row_right`, `rowspan_in_a_collapsed_table_shares_its_lines`,
+`rowspan_is_clamped_to_its_row_group_and_zero_runs_to_its_end` (all fail on the previous patch and match Chrome's
+`getBoundingClientRect` numbers), and `rowspan_cell_cut_by_a_page_break_keeps_all_content_once` (fixture
+`tests/fixtures/table-rowspan-pages.html`). Page breaks: the cell is not repeated; it is painted on the page where its row
+starts and its text is printed once, so no content is lost or duplicated, the header repeats and the later rows keep their
+columns. Known difference from Chrome, which splits the cell: the continuation of the spanning cell is not drawn on the
+following pages (no left border and no closing bottom border for its remaining part). Remove the change with the same steps as
+above when upstream Blitz implements `rowspan`; `blitz-dom.diff` and `fulgur-blitz.diff` are regenerated as described above.

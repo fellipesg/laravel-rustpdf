@@ -18,8 +18,9 @@
 //! cell (author `!important` declarations still win). The table is marked `data-fulgur-collapsed`
 //! so a later `resolve` does not redo it. The grid is read from the DOM, not from the layout.
 //!
-//! Limits: `rowspan` is ignored (Blitz ignores it too); where a `colspan` cell borders several
-//! cells the widest border wins for the whole edge; `<col>` borders and `border-radius` are not
+//! `rowspan` is read like `blitz-dom` does (occupied-slot matrix, clamped to the row group). Limits:
+//! where a `colspan` / `rowspan` cell borders several cells the widest border wins for the whole
+//! edge; `<col>` borders and `border-radius` are not
 //! considered.
 
 use blitz_html::HtmlDocument;
@@ -160,6 +161,8 @@ fn display_inside(doc: &HtmlDocument, id: usize) -> Option<DisplayInside> {
 struct Cell {
     id: usize,
     row: usize,
+    /// One past the last row the cell covers (`rowspan`).
+    r1: usize,
     c0: usize,
     c1: usize,
     sides: Sides,
@@ -177,7 +180,16 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
     let mut groups: Vec<(usize, Sides)> = Vec::new();
     let mut cells: Vec<Cell> = Vec::new();
 
-    let add_row = |doc: &HtmlDocument, row_id: usize, group: Option<usize>, rows: &mut Vec<Row>, cells: &mut Vec<Cell>| {
+    // Slots of 0-based row `r` taken by a `rowspan` cell of an earlier row (HTML occupied-slot matrix).
+    let mut occupied: Vec<Vec<bool>> = Vec::new();
+    // `group_end`: one past the last row of the row group (a `rowspan` never leaves it).
+    let add_row = |doc: &HtmlDocument,
+                   row_id: usize,
+                   group: Option<usize>,
+                   group_end: usize,
+                   rows: &mut Vec<Row>,
+                   cells: &mut Vec<Cell>,
+                   occupied: &mut Vec<Vec<bool>>| {
         let r = rows.len();
         rows.push(Row { id: row_id, group, sides: read_sides(doc, row_id) });
         let mut col = 0;
@@ -185,27 +197,58 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
             if display_inside(doc, c) != Some(DisplayInside::TableCell) {
                 continue;
             }
-            let span = doc
-                .get_node(c)
-                .and_then(|n| n.element_data())
-                .and_then(|e| crate::blitz_adapter::get_attr(e, "colspan"))
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(1)
-                .clamp(1, 1000);
-            cells.push(Cell { id: c, row: r, c0: col, c1: col + span, sides: read_sides(doc, c) });
+            let attr = |name: &str| {
+                doc.get_node(c)
+                    .and_then(|n| n.element_data())
+                    .and_then(|e| crate::blitz_adapter::get_attr(e, name))
+                    .and_then(|v| v.trim().parse::<i64>().ok())
+            };
+            let span = attr("colspan").unwrap_or(1).clamp(1, 1000) as usize;
+            let left = group_end.saturating_sub(r).max(1);
+            let rowspan = match attr("rowspan") {
+                Some(0) => left,
+                Some(n) if n > 0 => (n.min(65534) as usize).min(left),
+                _ => 1,
+            };
+            while occupied.get(r).is_some_and(|o| o.get(col).copied().unwrap_or(false)) {
+                col += 1;
+            }
+            for rr in r..r + rowspan {
+                if occupied.len() <= rr {
+                    occupied.resize(rr + 1, Vec::new());
+                }
+                if occupied[rr].len() < col + span {
+                    occupied[rr].resize(col + span, false);
+                }
+                occupied[rr][col..col + span].fill(true);
+            }
+            cells.push(Cell { id: c, row: r, r1: r + rowspan, c0: col, c1: col + span, sides: read_sides(doc, c) });
             col += span;
         }
     };
+    // Rows directly under the table share one implicit group that ends with the last row.
+    let is_row = |doc: &HtmlDocument, id: usize| display_inside(doc, id) == Some(DisplayInside::TableRow);
+    let loose_rows = node.children.iter().filter(|&&c| is_row(doc, c)).count();
+    let group_rows: usize = node
+        .children
+        .iter()
+        .filter(|&&c| matches!(display_inside(doc, c), Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)))
+        .map(|&g| doc.get_node(g).map_or(0, |n| n.children.iter().filter(|&&r| is_row(doc, r)).count()))
+        .sum();
+    let table_end = loose_rows + group_rows;
     for &child in &node.children {
         match display_inside(doc, child) {
-            Some(DisplayInside::TableRow) => add_row(doc, child, None, &mut rows, &mut cells),
+            Some(DisplayInside::TableRow) => add_row(doc, child, None, table_end, &mut rows, &mut cells, &mut occupied),
             Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup) => {
                 groups.push((child, read_sides(doc, child)));
                 let g = groups.len() - 1;
-                for &r in doc.get_node(child).map(|n| n.children.as_slice()).unwrap_or(&[]) {
-                    if display_inside(doc, r) == Some(DisplayInside::TableRow) {
-                        add_row(doc, r, Some(g), &mut rows, &mut cells);
-                    }
+                let members: Vec<usize> = doc
+                    .get_node(child)
+                    .map(|n| n.children.iter().copied().filter(|&r| is_row(doc, r)).collect())
+                    .unwrap_or_default();
+                let end = rows.len() + members.len();
+                for r in members {
+                    add_row(doc, r, Some(g), end, &mut rows, &mut cells, &mut occupied);
                 }
             }
             _ => {}
@@ -217,36 +260,46 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
     let ncols = cells.iter().map(|c| c.c1).max().unwrap_or(0);
     let mut grid = vec![vec![usize::MAX; ncols]; rows.len()];
     for (i, c) in cells.iter().enumerate() {
-        grid[c.row][c.c0..c.c1].fill(i);
+        for r in c.row..c.r1 {
+            grid[r][c.c0..c.c1].fill(i);
+        }
     }
     let table_sides = read_sides(doc, table);
     let last_row = rows.len() - 1;
 
-    // The distinct cells in `row`, over the columns c0..c1, left to right.
-    let neighbours = |row: usize, c0: usize, c1: usize| -> Vec<usize> {
-        let mut v: Vec<usize> = grid[row][c0..c1].iter().copied().filter(|&i| i != usize::MAX).collect();
-        v.dedup();
+    // The distinct cells over rows r0..r1 and columns c0..c1, in reading order.
+    let neighbours = |r0: usize, r1: usize, c0: usize, c1: usize| -> Vec<usize> {
+        let mut v: Vec<usize> = Vec::new();
+        for row in &grid[r0..r1] {
+            for &i in &row[c0..c1] {
+                if i != usize::MAX && !v.contains(&i) {
+                    v.push(i);
+                }
+            }
+        }
         v
     };
 
     let mut resolved: Vec<[Option<Edge>; 4]> = Vec::with_capacity(cells.len());
     for cell in &cells {
-        let row = &rows[cell.row];
+        // Top uses the cell's first row, bottom its last one.
+        let last = cell.r1 - 1;
         let mut out = [None; 4];
         for side in 0..4 {
             let opp = (side + 2) % 4;
             let mine = |sides: &Sides| sides[side];
             // Neighbour on that side, as (cells, row index, row group).
             let (nb_cells, nb_row): (Vec<usize>, Option<usize>) = match side {
-                0 if cell.row > 0 => (neighbours(cell.row - 1, cell.c0, cell.c1), Some(cell.row - 1)),
-                2 if cell.row < last_row => (neighbours(cell.row + 1, cell.c0, cell.c1), Some(cell.row + 1)),
-                1 if cell.c1 < ncols => (neighbours(cell.row, cell.c1, cell.c1 + 1), Some(cell.row)),
-                3 if cell.c0 > 0 => (neighbours(cell.row, cell.c0 - 1, cell.c0), Some(cell.row)),
+                0 if cell.row > 0 => (neighbours(cell.row - 1, cell.row, cell.c0, cell.c1), Some(cell.row - 1)),
+                2 if last < last_row => (neighbours(last + 1, last + 2, cell.c0, cell.c1), Some(last + 1)),
+                1 if cell.c1 < ncols => (neighbours(cell.row, cell.r1, cell.c1, cell.c1 + 1), Some(cell.row)),
+                3 if cell.c0 > 0 => (neighbours(cell.row, cell.r1, cell.c0 - 1, cell.c0), Some(cell.row)),
                 _ => (Vec::new(), None),
             };
             let nb_edges: Vec<Option<Edge>> = nb_cells.iter().map(|&i| cells[i].sides[opp]).collect();
             // Rows and row groups that sit on this line.
             let vertical = side % 2 == 0; // top / bottom: the line is between rows
+            let row = &rows[if side == 2 { last } else { cell.row }];
             let (own_row, nb_row_sides, own_group_edge, nb_group_edge) = if vertical {
                 let nb = nb_row.map(|r| &rows[r]);
                 let own_g = row.group.map(|g| groups[g].1[side]).filter(|_| {
@@ -267,7 +320,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
             let table_edge = {
                 let outer = match side {
                     0 => cell.row == 0,
-                    2 => cell.row == last_row,
+                    2 => last == last_row,
                     1 => cell.c1 == ncols,
                     _ => cell.c0 == 0,
                 };
@@ -331,7 +384,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
     for side in 0..4 {
         let on_side = cells.iter().zip(&resolved).filter(|(c, _)| match side {
             0 => c.row == 0,
-            2 => c.row == last_row,
+            2 => c.r1 - 1 == last_row,
             1 => c.c1 == ncols,
             _ => c.c0 == 0,
         });

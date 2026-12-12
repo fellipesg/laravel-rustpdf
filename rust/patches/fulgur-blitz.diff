@@ -1,6 +1,6 @@
 diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
---- a/src/blitz_adapter.rs	2026-12-12 13:14:27
-+++ b/src/blitz_adapter.rs	2026-12-12 13:14:27
+--- a/src/blitz_adapter.rs
++++ b/src/blitz_adapter.rs
 @@ -482,6 +482,10 @@
  pub fn resolve(doc: &mut HtmlDocument) {
      sanitize_inline_svgs(doc);
@@ -419,8 +419,8 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::String("marker".into())],
 diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
---- a/src/convert/inline_root.rs	2026-12-12 13:14:27
-+++ b/src/convert/inline_root.rs	2026-12-12 13:14:27
+--- a/src/convert/inline_root.rs
++++ b/src/convert/inline_root.rs
 @@ -497,13 +497,7 @@
                      //   .skip(glyph_start).take(glyph_count).
                      // We replicate the same window on the annotated cluster sequence
@@ -437,8 +437,8 @@ diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
                      let mut glyphs = Vec::new();
                      for g in glyph_run.glyphs() {
 diff -ruN a/src/convert/list_marker.rs b/src/convert/list_marker.rs
---- a/src/convert/list_marker.rs	2026-12-12 13:14:27
-+++ b/src/convert/list_marker.rs	2026-12-12 13:14:27
+--- a/src/convert/list_marker.rs
++++ b/src/convert/list_marker.rs
 @@ -214,13 +214,7 @@
                  }
                  let glyph_start = run_glyph_offset;
@@ -455,8 +455,8 @@ diff -ruN a/src/convert/list_marker.rs b/src/convert/list_marker.rs
                  let mut glyphs = Vec::new();
                  for g in glyph_run.glyphs() {
 diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
---- a/src/convert/mod.rs	2026-12-12 13:14:27
-+++ b/src/convert/mod.rs	2026-12-12 13:14:27
+--- a/src/convert/mod.rs
++++ b/src/convert/mod.rs
 @@ -907,13 +907,7 @@
                  }
                  let glyph_start = run_glyph_offset;
@@ -472,11 +472,10 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
  
                  let mut glyphs = Vec::new();
                  for g in glyph_run.glyphs() {
-@@ -2290,4 +2284,37 @@
-             bad_block_ids.len()
+@@ -2291,3 +2285,36 @@
          );
      }
-+}
+ }
 +
 +/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
 +///
@@ -509,10 +508,10 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
 +        }
 +    }
 +    out
- }
++}
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
---- a/src/convert/style/border.rs	2026-12-12 13:14:27
-+++ b/src/convert/style/border.rs	2026-12-12 13:14:27
+--- a/src/convert/style/border.rs
++++ b/src/convert/style/border.rs
 @@ -8,9 +8,17 @@
  use crate::units::F32Units;
  
@@ -535,8 +534,8 @@ diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
      // Border radii. Stylo evaluates length-percentage values in CSS px
      // space, so we feed it the CSS-px border-box basis and convert the
 diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
---- a/src/draw_primitives.rs	2026-12-12 13:14:27
-+++ b/src/draw_primitives.rs	2026-12-12 13:14:27
+--- a/src/draw_primitives.rs
++++ b/src/draw_primitives.rs
 @@ -728,8 +728,11 @@
      pub background_color: Option<[u8; 4]>,
      /// Background image layers (first = top-most, rendered in reverse order).
@@ -628,27 +627,25 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
              -1.0, // right: outward_sign=-1
          );
 diff -ruN a/src/engine.rs b/src/engine.rs
---- a/src/engine.rs	2026-12-12 13:14:27
-+++ b/src/engine.rs	2026-12-12 13:14:27
-@@ -70,8 +70,18 @@
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -70,6 +70,16 @@
      implicit_href_map: BTreeMap<usize, String>,
      collected_anchor_map: AnchorMap,
      needs_pass_two: bool,
 +    /// What the second pass needs to copy fixed blocks per page.
 +    page_copies: PageCopies,
- }
- 
++}
++
 +/// Pass-1 findings about `position: fixed` blocks that print the page counters.
 +struct PageCopies {
 +    /// Pages in the document.
 +    page_count: u32,
 +    /// Node ids of those blocks.
 +    roots: Vec<usize>,
-+}
-+
+ }
+ 
  impl Engine {
-     pub fn builder() -> EngineBuilder {
-         EngineBuilder {
 @@ -130,7 +140,7 @@
          // Pass 1 does NOT invoke `render_v2` — its PDF output would be
          // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
@@ -755,8 +752,8 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              pass1
          };
 diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
---- a/src/gcpm/mod.rs	2026-12-12 13:14:27
-+++ b/src/gcpm/mod.rs	2026-12-12 13:14:27
+--- a/src/gcpm/mod.rs
++++ b/src/gcpm/mod.rs
 @@ -235,6 +235,10 @@
  /// Maps a CSS selector + pseudo-element to content items containing counter().
  #[derive(Debug, Clone, PartialEq)]
@@ -777,9 +774,9 @@ diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::TargetCounter {
 diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
---- a/src/gcpm/parser.rs	2026-12-12 13:14:27
-+++ b/src/gcpm/parser.rs	2026-12-12 13:14:27
-@@ -118,8 +118,29 @@
+--- a/src/gcpm/parser.rs
++++ b/src/gcpm/parser.rs
+@@ -118,6 +118,27 @@
  struct QualifiedPrelude {
      selector: ParsedSelector,
      pseudo: Option<PseudoElement>,
@@ -787,8 +784,8 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +    /// accepted together with a `::before` / `::after` pseudo-element, and
 +    /// only `content` declarations are read from such a rule.
 +    ancestors: Vec<ParsedSelector>,
- }
- 
++}
++
 +/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
 +/// token.
 +fn simple_selector_from_token<'i, 't>(
@@ -804,11 +801,9 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
 +        _ => None,
 +    })
-+}
-+
+ }
+ 
  impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
-     type Prelude = Option<QualifiedPrelude>;
-     type QualifiedRule = TopLevelItem;
 @@ -137,44 +158,86 @@
              }
          };
@@ -1002,13 +997,10 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
                  // Static multi-item string list. Flatten by concatenation and
                  // record it for a single selector-level injection
                  // (`StaticContentMapping`). Routing it through CounterPass
-@@ -2517,6 +2599,56 @@
-         let ctx = parse_gcpm(css);
-         assert!(!ctx.cleaned_css.contains("counter(chapter)"));
-         assert!(ctx.cleaned_css.contains("font-weight: bold"));
-+    }
-+
-+    #[test]
+@@ -2520,6 +2602,56 @@
+     }
+ 
+     #[test]
 +    fn test_parse_single_colon_pseudo_is_accepted() {
 +        // dompdf documents `:before`; it means the same as `::before`.
 +        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
@@ -1056,12 +1048,15 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        assert!(ctx.static_content_mappings.is_empty());
 +        assert!(ctx.content_counter_mappings.is_empty());
 +        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
-     }
- 
-     #[test]
++    }
++
++    #[test]
+     fn test_parse_pseudo_content_without_counter_kept_in_cleaned_css() {
+         // Plain string content (no counter()) must remain in cleaned CSS so
+         // Blitz can render it directly. Stripping it would break authors who
 diff -ruN a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs	2026-12-12 13:14:27
-+++ b/src/lib.rs	2026-12-12 13:14:27
+--- a/src/lib.rs
++++ b/src/lib.rs
 @@ -333,6 +333,7 @@
  pub mod render;
  pub mod schema;
@@ -1071,8 +1066,8 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  pub mod template;
  #[cfg(test)]
 diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
---- a/src/pagination_layout.rs	2026-12-12 13:14:27
-+++ b/src/pagination_layout.rs	2026-12-12 13:14:27
+--- a/src/pagination_layout.rs
++++ b/src/pagination_layout.rs
 @@ -3838,6 +3838,10 @@
          // div's margin-top.
          let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
@@ -1146,8 +1141,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              emitted,
          );
 diff -ruN a/src/render.rs b/src/render.rs
---- a/src/render.rs	2026-12-12 13:14:27
-+++ b/src/render.rs	2026-12-12 13:14:27
+--- a/src/render.rs
++++ b/src/render.rs
 @@ -3909,12 +3909,27 @@
          }
  
@@ -1248,11 +1243,10 @@ diff -ruN a/src/render.rs b/src/render.rs
  /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
  /// When `use_width` is true, returns max-content width; otherwise returns height.
  ///
-@@ -4220,6 +4299,46 @@
- #[cfg(test)]
+@@ -4221,6 +4300,46 @@
  mod tests {
      use super::*;
-+
+ 
 +    // --- margin box default alignment ---
 +
 +    #[test]
@@ -1292,13 +1286,14 @@ diff -ruN a/src/render.rs b/src/render.rs
 +        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
 +        assert!(h.contains("justify-content:flex-start"), "{h}");
 +    }
- 
++
      // --- escape_attr ---
  
+     #[test]
 diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
---- a/src/table_collapse.rs	1969-12-31 21:00:00
-+++ b/src/table_collapse.rs	2026-12-12 13:14:27
-@@ -0,0 +1,435 @@
+--- a/src/table_collapse.rs
++++ b/src/table_collapse.rs
+@@ -0,0 +1,488 @@
 +//! `border-collapse: collapse`.
 +//!
 +//! Blitz lays a table out as a CSS grid and keeps every cell's own border box, so a 1px border on
@@ -1319,8 +1314,9 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +//! cell (author `!important` declarations still win). The table is marked `data-fulgur-collapsed`
 +//! so a later `resolve` does not redo it. The grid is read from the DOM, not from the layout.
 +//!
-+//! Limits: `rowspan` is ignored (Blitz ignores it too); where a `colspan` cell borders several
-+//! cells the widest border wins for the whole edge; `<col>` borders and `border-radius` are not
++//! `rowspan` is read like `blitz-dom` does (occupied-slot matrix, clamped to the row group). Limits:
++//! where a `colspan` / `rowspan` cell borders several cells the widest border wins for the whole
++//! edge; `<col>` borders and `border-radius` are not
 +//! considered.
 +
 +use blitz_html::HtmlDocument;
@@ -1461,6 +1457,8 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +struct Cell {
 +    id: usize,
 +    row: usize,
++    /// One past the last row the cell covers (`rowspan`).
++    r1: usize,
 +    c0: usize,
 +    c1: usize,
 +    sides: Sides,
@@ -1478,7 +1476,16 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +    let mut groups: Vec<(usize, Sides)> = Vec::new();
 +    let mut cells: Vec<Cell> = Vec::new();
 +
-+    let add_row = |doc: &HtmlDocument, row_id: usize, group: Option<usize>, rows: &mut Vec<Row>, cells: &mut Vec<Cell>| {
++    // Slots of 0-based row `r` taken by a `rowspan` cell of an earlier row (HTML occupied-slot matrix).
++    let mut occupied: Vec<Vec<bool>> = Vec::new();
++    // `group_end`: one past the last row of the row group (a `rowspan` never leaves it).
++    let add_row = |doc: &HtmlDocument,
++                   row_id: usize,
++                   group: Option<usize>,
++                   group_end: usize,
++                   rows: &mut Vec<Row>,
++                   cells: &mut Vec<Cell>,
++                   occupied: &mut Vec<Vec<bool>>| {
 +        let r = rows.len();
 +        rows.push(Row { id: row_id, group, sides: read_sides(doc, row_id) });
 +        let mut col = 0;
@@ -1486,27 +1493,58 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +            if display_inside(doc, c) != Some(DisplayInside::TableCell) {
 +                continue;
 +            }
-+            let span = doc
-+                .get_node(c)
-+                .and_then(|n| n.element_data())
-+                .and_then(|e| crate::blitz_adapter::get_attr(e, "colspan"))
-+                .and_then(|v| v.trim().parse::<usize>().ok())
-+                .unwrap_or(1)
-+                .clamp(1, 1000);
-+            cells.push(Cell { id: c, row: r, c0: col, c1: col + span, sides: read_sides(doc, c) });
++            let attr = |name: &str| {
++                doc.get_node(c)
++                    .and_then(|n| n.element_data())
++                    .and_then(|e| crate::blitz_adapter::get_attr(e, name))
++                    .and_then(|v| v.trim().parse::<i64>().ok())
++            };
++            let span = attr("colspan").unwrap_or(1).clamp(1, 1000) as usize;
++            let left = group_end.saturating_sub(r).max(1);
++            let rowspan = match attr("rowspan") {
++                Some(0) => left,
++                Some(n) if n > 0 => (n.min(65534) as usize).min(left),
++                _ => 1,
++            };
++            while occupied.get(r).is_some_and(|o| o.get(col).copied().unwrap_or(false)) {
++                col += 1;
++            }
++            for rr in r..r + rowspan {
++                if occupied.len() <= rr {
++                    occupied.resize(rr + 1, Vec::new());
++                }
++                if occupied[rr].len() < col + span {
++                    occupied[rr].resize(col + span, false);
++                }
++                occupied[rr][col..col + span].fill(true);
++            }
++            cells.push(Cell { id: c, row: r, r1: r + rowspan, c0: col, c1: col + span, sides: read_sides(doc, c) });
 +            col += span;
 +        }
 +    };
++    // Rows directly under the table share one implicit group that ends with the last row.
++    let is_row = |doc: &HtmlDocument, id: usize| display_inside(doc, id) == Some(DisplayInside::TableRow);
++    let loose_rows = node.children.iter().filter(|&&c| is_row(doc, c)).count();
++    let group_rows: usize = node
++        .children
++        .iter()
++        .filter(|&&c| matches!(display_inside(doc, c), Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)))
++        .map(|&g| doc.get_node(g).map_or(0, |n| n.children.iter().filter(|&&r| is_row(doc, r)).count()))
++        .sum();
++    let table_end = loose_rows + group_rows;
 +    for &child in &node.children {
 +        match display_inside(doc, child) {
-+            Some(DisplayInside::TableRow) => add_row(doc, child, None, &mut rows, &mut cells),
++            Some(DisplayInside::TableRow) => add_row(doc, child, None, table_end, &mut rows, &mut cells, &mut occupied),
 +            Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup) => {
 +                groups.push((child, read_sides(doc, child)));
 +                let g = groups.len() - 1;
-+                for &r in doc.get_node(child).map(|n| n.children.as_slice()).unwrap_or(&[]) {
-+                    if display_inside(doc, r) == Some(DisplayInside::TableRow) {
-+                        add_row(doc, r, Some(g), &mut rows, &mut cells);
-+                    }
++                let members: Vec<usize> = doc
++                    .get_node(child)
++                    .map(|n| n.children.iter().copied().filter(|&r| is_row(doc, r)).collect())
++                    .unwrap_or_default();
++                let end = rows.len() + members.len();
++                for r in members {
++                    add_row(doc, r, Some(g), end, &mut rows, &mut cells, &mut occupied);
 +                }
 +            }
 +            _ => {}
@@ -1518,36 +1556,46 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +    let ncols = cells.iter().map(|c| c.c1).max().unwrap_or(0);
 +    let mut grid = vec![vec![usize::MAX; ncols]; rows.len()];
 +    for (i, c) in cells.iter().enumerate() {
-+        grid[c.row][c.c0..c.c1].fill(i);
++        for r in c.row..c.r1 {
++            grid[r][c.c0..c.c1].fill(i);
++        }
 +    }
 +    let table_sides = read_sides(doc, table);
 +    let last_row = rows.len() - 1;
 +
-+    // The distinct cells in `row`, over the columns c0..c1, left to right.
-+    let neighbours = |row: usize, c0: usize, c1: usize| -> Vec<usize> {
-+        let mut v: Vec<usize> = grid[row][c0..c1].iter().copied().filter(|&i| i != usize::MAX).collect();
-+        v.dedup();
++    // The distinct cells over rows r0..r1 and columns c0..c1, in reading order.
++    let neighbours = |r0: usize, r1: usize, c0: usize, c1: usize| -> Vec<usize> {
++        let mut v: Vec<usize> = Vec::new();
++        for row in &grid[r0..r1] {
++            for &i in &row[c0..c1] {
++                if i != usize::MAX && !v.contains(&i) {
++                    v.push(i);
++                }
++            }
++        }
 +        v
 +    };
 +
 +    let mut resolved: Vec<[Option<Edge>; 4]> = Vec::with_capacity(cells.len());
 +    for cell in &cells {
-+        let row = &rows[cell.row];
++        // Top uses the cell's first row, bottom its last one.
++        let last = cell.r1 - 1;
 +        let mut out = [None; 4];
 +        for side in 0..4 {
 +            let opp = (side + 2) % 4;
 +            let mine = |sides: &Sides| sides[side];
 +            // Neighbour on that side, as (cells, row index, row group).
 +            let (nb_cells, nb_row): (Vec<usize>, Option<usize>) = match side {
-+                0 if cell.row > 0 => (neighbours(cell.row - 1, cell.c0, cell.c1), Some(cell.row - 1)),
-+                2 if cell.row < last_row => (neighbours(cell.row + 1, cell.c0, cell.c1), Some(cell.row + 1)),
-+                1 if cell.c1 < ncols => (neighbours(cell.row, cell.c1, cell.c1 + 1), Some(cell.row)),
-+                3 if cell.c0 > 0 => (neighbours(cell.row, cell.c0 - 1, cell.c0), Some(cell.row)),
++                0 if cell.row > 0 => (neighbours(cell.row - 1, cell.row, cell.c0, cell.c1), Some(cell.row - 1)),
++                2 if last < last_row => (neighbours(last + 1, last + 2, cell.c0, cell.c1), Some(last + 1)),
++                1 if cell.c1 < ncols => (neighbours(cell.row, cell.r1, cell.c1, cell.c1 + 1), Some(cell.row)),
++                3 if cell.c0 > 0 => (neighbours(cell.row, cell.r1, cell.c0 - 1, cell.c0), Some(cell.row)),
 +                _ => (Vec::new(), None),
 +            };
 +            let nb_edges: Vec<Option<Edge>> = nb_cells.iter().map(|&i| cells[i].sides[opp]).collect();
 +            // Rows and row groups that sit on this line.
 +            let vertical = side % 2 == 0; // top / bottom: the line is between rows
++            let row = &rows[if side == 2 { last } else { cell.row }];
 +            let (own_row, nb_row_sides, own_group_edge, nb_group_edge) = if vertical {
 +                let nb = nb_row.map(|r| &rows[r]);
 +                let own_g = row.group.map(|g| groups[g].1[side]).filter(|_| {
@@ -1568,7 +1616,7 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +            let table_edge = {
 +                let outer = match side {
 +                    0 => cell.row == 0,
-+                    2 => cell.row == last_row,
++                    2 => last == last_row,
 +                    1 => cell.c1 == ncols,
 +                    _ => cell.c0 == 0,
 +                };
@@ -1632,7 +1680,7 @@ diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 +    for side in 0..4 {
 +        let on_side = cells.iter().zip(&resolved).filter(|(c, _)| match side {
 +            0 => c.row == 0,
-+            2 => c.row == last_row,
++            2 => c.r1 - 1 == last_row,
 +            1 => c.c1 == ncols,
 +            _ => c.c0 == 0,
 +        });
