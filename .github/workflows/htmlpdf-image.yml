@@ -47,6 +47,11 @@ jobs:
           docker cp htmlpdf-smoke:/htmlpdf ./htmlpdf
           ./htmlpdf --version
           echo '<p>Olá</p>' | ./htmlpdf render | head -c 5 | grep -q '%PDF-'
+      - name: Tag matches binary version
+        if: startsWith(github.ref, 'refs/tags/htmlpdf-v')
+        run: |
+          [ "$(./htmlpdf --version | head -n1)" = "htmlpdf ${GITHUB_REF_NAME#htmlpdf-v}" ] \
+            || { echo "tag $GITHUB_REF_NAME does not match the binary version" >&2; exit 1; }
       - run: |
           mkdir -p digests
           touch "digests/${DIGEST#sha256:}"
