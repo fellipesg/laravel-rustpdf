@@ -235,6 +235,10 @@ pub enum PseudoElement {
 /// Maps a CSS selector + pseudo-element to content items containing counter().
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContentCounterMapping {
+    /// Ancestor compounds of a descendant selector (`footer .pagenum::before`
+    /// gives `[Tag("footer")]`), outermost first. Each must match some
+    /// ancestor of the element, in this order. Empty for a simple selector.
+    pub ancestors: Vec<ParsedSelector>,
     pub parsed: ParsedSelector,
     pub pseudo: PseudoElement,
     pub content: Vec<ContentItem>,
@@ -713,6 +717,7 @@ mod content_item_target_tests {
         let mut ctx = GcpmContext::default();
         assert!(!ctx.has_target_references());
         ctx.content_counter_mappings.push(ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Tag("a".into()),
             pseudo: PseudoElement::Before,
             content: vec![ContentItem::TargetCounter {

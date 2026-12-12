@@ -1,6 +1,6 @@
 # Patches
 
-`fulgur-blitz/` carries three fixes, all in `src/`: margin-box default alignment, per-side border colours and `border-collapse: collapse`. `fulgur-blitz.diff` is the combined change.
+`fulgur-blitz/` carries four fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse` and `counter(page)` / `counter(pages)` in `position: fixed` blocks. `fulgur-blitz.diff` is the combined change.
 
 ## fulgur-blitz: margin-box default alignment
 
@@ -45,6 +45,48 @@ special case. Unit tests are in `table_collapse.rs`; the golden tests `collapsed
 per segment next to a `colspan` cell (the widest wins), `border-radius`; see `rust/README.md`. Remove the fix with the same
 steps as above when upstream honours `border-collapse`.
 
+## fulgur-blitz: `counter(page)` / `counter(pages)` in `position: fixed` blocks
+
+The dompdf idiom is a `position: fixed` footer whose `:before` prints the page numbers:
+`footer .pagenum:before { content: "Página " counter(page) " de " counter(pages) }`. With fulgur-blitz 0.41.0 it printed
+just "Página". Three separate causes (2026-12-12; no upstream issue is known, searched fulgur-rs/fulgur for "counter(page)",
+"position: fixed counter"):
+
+1. **The rule was never recognised.** `gcpm/parser.rs` only accepted a lone simple selector and the double-colon
+   `::before`. `.pagenum:before` (the spelling dompdf documents) and `footer .pagenum::before` (a descendant selector)
+   were skipped, so Blitz rendered only `items[0]` of the multi-item `content`: the string "Página ". The prelude parser now
+   accepts `:before` / `:after` and a chain of simple selectors joined by whitespace. `ContentCounterMapping` gets
+   `ancestors` (outermost first); `CounterPass` checks them against the DOM parents (`ancestors_match`). A descendant rule is
+   only ever read for its `content` (other GCPM properties and a flattened static string are left alone, so nothing that was
+   ignored before changes meaning).
+2. **`page` / `pages` have no value outside a margin box.** `CounterPass` resolves `content` before layout from the
+   `counter-*` rules, and the page is not known then, so both read 0 ("Página 0 de 0"). A fixed block is laid out once and
+   painted on every page, so it has no single value anyway.
+3. **So a fixed block that prints them is copied per page.** Pass 1 (a normal layout) finds the outermost
+   `position: fixed` elements whose subtree holds an element a `page` / `pages` mapping targets
+   (`blitz_adapter::page_counter_fixed_roots`) and counts the pages. If there are any, the engine runs a second layout
+   (as it already does for `target-counter()`): before `CounterPass`, `clone_fixed_blocks_per_page` deep-clones each such
+   block once per page, next to the original, and tags the copies `data-fulgur-page` / `data-fulgur-pages`.
+   `CounterPass` turns those tags into the `page` / `pages` counters for that subtree only (they are popped afterwards,
+   so content after the footer still reads 0), and `append_position_fixed_fragments` (`pagination_layout.rs`) emits a
+   copy's fragments on its own page instead of on all pages. Fixed blocks without these counters are untouched and
+   still repeat on every page.
+
+Node ids found in pass 1 are used in pass 2 (parsing is deterministic) and are re-checked against the markup before
+copying. They are not resolved against styles in pass 2 on purpose: resolving styles before `CounterPass` leaves the
+`data-fulgur-cid` attributes it writes without a restyle hint and the generated rules would not apply. The copying is
+bounded by `MAX_SUBTREE_PAGE_FRAGMENTS` (nodes x pages).
+
+Cost: a document whose fixed block prints the page counters is laid out twice (the body is not shared between passes): `report-50-fixed`, release build, glibc, aarch64, same machine, 170-200 ms -> 280-320 ms (about 1.7x).
+Everything else is unchanged and single pass. Not covered: the counters inside a fixed block that is nested in another
+fixed block, a `counter-style` other than what `format_counter` already supports, descendant selectors for anything but
+pseudo-element `content` (not `>` / `+` / compound selectors such as `a.b`).
+
+Tests: unit tests in `gcpm/parser.rs` (`test_parse_single_colon_pseudo_is_accepted`,
+`test_parse_descendant_selector_*`); golden tests `fixed_footer_prints_the_page_number_and_total_on_every_page` and
+`descendant_selectors_and_single_colon_pseudo_elements_resolve_counters` in `tests/golden.rs`, which fail on the
+unpatched crate. Remove the fix with the same steps as above when upstream resolves page counters outside margin boxes.
+
 ## fulgur-blitz: per-side border colours
 
 `fulgur-blitz` 0.41.0 paints every side of a box's border with the top border colour
@@ -53,7 +95,7 @@ steps as above when upstream honours `border-collapse`.
 painter uses them, and it only takes the shared-stroke shortcuts when all four colours are equal.
 `Cargo.toml` selects it with `[patch.crates-io]`.
 
-`fulgur-blitz.diff` is the change (all three fixes) against the pristine release (`src/` only). Apply it to a fresh
+`fulgur-blitz.diff` is the change (all four fixes) against the pristine release (`src/` only). Apply it to a fresh
 `fulgur-blitz-0.41.0` checkout with `patch -p1 < fulgur-blitz.diff`.
 
 To regenerate it after editing `fulgur-blitz/src`, with the pristine source in `/tmp/orig/src`:
@@ -64,7 +106,7 @@ cp -R /tmp/orig/src a/src && cp -R <repo>/rust/patches/fulgur-blitz/src b/src
 diff -ruN a/src b/src | perl -pe 's/^((---|\+\+\+) [^\t]+)\t.*/$1/' > <repo>/rust/patches/fulgur-blitz.diff
 ```
 
-Remove the patch when upgrading fulgur to a release that fixes all three issues: delete the `[patch.crates-io]`
+Remove the patch when upgrading fulgur to a release that fixes all four issues: delete the `[patch.crates-io]`
 section from `Cargo.toml`, delete `rust/patches/`, and refresh `Cargo.lock`. The regression test
 `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` then guards the behaviour on the
 upstream engine.

@@ -12,6 +12,412 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
  }
  
  /// Keep Blitz's inline `<svg>` parse from reading local files.
+@@ -2777,6 +2781,225 @@
+     }
+ }
+ 
++/// True when every compound of `ancestors` (outermost first) matches some
++/// ancestor of `node`, in order. An empty list always matches.
++fn ancestors_match(doc: &HtmlDocument, node: &blitz_dom::Node, ancestors: &[ParsedSelector]) -> bool {
++    let mut cur = node.parent;
++    for sel in ancestors.iter().rev() {
++        let mut found = false;
++        let mut depth = 0;
++        while let Some(id) = cur {
++            if depth >= MAX_DOM_DEPTH {
++                return false;
++            }
++            depth += 1;
++            let Some(n) = doc.get_node(id) else {
++                return false;
++            };
++            cur = n.parent;
++            if n.element_data().is_some_and(|e| selector_matches(sel, e)) {
++                found = true;
++                break;
++            }
++        }
++        if !found {
++            return false;
++        }
++    }
++    true
++}
++
++/// Attribute holding the 1-based page a per-page copy of a `position: fixed`
++/// block is printed on (see [`clone_fixed_blocks_per_page`]).
++const FIXED_PAGE_ATTR: &str = "data-fulgur-page";
++/// Attribute holding the document's page count on those copies.
++const FIXED_PAGES_ATTR: &str = "data-fulgur-pages";
++
++/// `(page, pages)` of a per-page copy of a fixed block, if `elem` is one.
++fn fixed_page_pin_of(elem: &blitz_dom::node::ElementData) -> Option<(u32, u32)> {
++    let page = get_attr(elem, FIXED_PAGE_ATTR)?.parse::<u32>().ok()?;
++    let pages = get_attr(elem, FIXED_PAGES_ATTR)?.parse::<u32>().ok()?;
++    Some((page, pages))
++}
++
++/// 1-based page a fixed block is pinned to, or `None` when it repeats on
++/// every page. Read by the pagination pass to emit a single fragment.
++pub fn fixed_page_pin(node: &blitz_dom::Node) -> Option<u32> {
++    node.element_data()
++        .and_then(fixed_page_pin_of)
++        .map(|(page, _)| page)
++}
++
++/// The content mappings that read the `page` / `pages` counters. Outside a
++/// margin box the cascade has no page to give them, so these are the ones
++/// that need a per-page copy of the element they live in.
++fn page_counter_mappings(mappings: &[ContentCounterMapping]) -> Vec<ContentCounterMapping> {
++    mappings
++        .iter()
++        .filter(|m| {
++            m.content.iter().any(|item| match item {
++                ContentItem::Counter { name, .. } | ContentItem::Counters { name, .. } => {
++                    name == "page" || name == "pages"
++                }
++                _ => false,
++            })
++        })
++        .cloned()
++        .collect()
++}
++
++/// True when some content mapping reads `counter(page)` / `counter(pages)`.
++pub fn uses_page_counters(mappings: &[ContentCounterMapping]) -> bool {
++    !page_counter_mappings(mappings).is_empty()
++}
++
++fn subtree_matches_mapping(
++    doc: &HtmlDocument,
++    node_id: usize,
++    mappings: &[ContentCounterMapping],
++    depth: usize,
++) -> bool {
++    if depth >= MAX_DOM_DEPTH {
++        return false;
++    }
++    let Some(node) = doc.get_node(node_id) else {
++        return false;
++    };
++    if let Some(elem) = node.element_data() {
++        if mappings
++            .iter()
++            .any(|m| selector_matches(&m.parsed, elem) && ancestors_match(doc, node, &m.ancestors))
++        {
++            return true;
++        }
++    }
++    node.children
++        .iter()
++        .any(|&c| subtree_matches_mapping(doc, c, mappings, depth + 1))
++}
++
++fn subtree_size(doc: &HtmlDocument, node_id: usize, depth: usize) -> usize {
++    if depth >= MAX_DOM_DEPTH {
++        return 1;
++    }
++    doc.get_node(node_id).map_or(0, |n| {
++        1 + n
++            .children
++            .iter()
++            .map(|&c| subtree_size(doc, c, depth + 1))
++            .sum::<usize>()
++    })
++}
++
++/// Outermost `position: fixed` elements whose subtree holds an element that a
++/// `page` / `pages` content mapping targets. Needs resolved styles.
++pub fn page_counter_fixed_roots(
++    doc: &HtmlDocument,
++    mappings: &[ContentCounterMapping],
++) -> Vec<usize> {
++    use ::style::properties::longhands::position::computed_value::T as Pos;
++
++    fn walk(
++        doc: &HtmlDocument,
++        node_id: usize,
++        mappings: &[ContentCounterMapping],
++        out: &mut Vec<usize>,
++        depth: usize,
++    ) {
++        if depth >= MAX_DOM_DEPTH {
++            return;
++        }
++        let Some(node) = doc.get_node(node_id) else {
++            return;
++        };
++        let is_fixed = node
++            .primary_styles()
++            .is_some_and(|s| matches!(s.get_box().clone_position(), Pos::Fixed));
++        if is_fixed && subtree_matches_mapping(doc, node_id, mappings, 0) {
++            out.push(node_id);
++            return;
++        }
++        for &child in &node.children {
++            walk(doc, child, mappings, out, depth + 1);
++        }
++    }
++
++    let page_maps = page_counter_mappings(mappings);
++    let mut out = Vec::new();
++    if !page_maps.is_empty() {
++        walk(doc, doc.root_element().id, &page_maps, &mut out, 0);
++    }
++    out
++}
++
++/// Give every `position: fixed` block that prints `counter(page)` /
++/// `counter(pages)` one copy per page.
++///
++/// A fixed block is laid out once and painted on every page, so a counter in
++/// its generated content has no single value. Each copy instead carries the
++/// page it belongs to (`data-fulgur-page`) and the page total; `CounterPass`
++/// turns those into the `page` / `pages` counters, so each copy gets its own
++/// text and the pagination pass pins it to its page.
++///
++/// `roots` are the node ids [`page_counter_fixed_roots`] found on a previous
++/// layout pass of the same document, and `total_pages` is that pass's page
++/// count: the fixed blocks are out of flow, so copying them does not change
++/// the page count. Ids found by parsing are stable across passes. Fixed-ness
++/// is a computed style, which cannot be read here without resolving the
++/// document, and resolving it before `CounterPass` would leave the attributes
++/// that pass writes without a restyle. Each id is therefore checked again
++/// against the markup: it must still be an element with a matching descendant.
++pub fn clone_fixed_blocks_per_page(
++    doc: &mut HtmlDocument,
++    mappings: &[ContentCounterMapping],
++    roots: &[usize],
++    total_pages: u32,
++) {
++    let page_maps = page_counter_mappings(mappings);
++    if page_maps.is_empty() {
++        return;
++    }
++    let total = total_pages.max(1);
++    let mut budget = crate::MAX_SUBTREE_PAGE_FRAGMENTS;
++    for &root in roots {
++        let valid = doc.get_node(root).is_some_and(|n| n.element_data().is_some())
++            && subtree_matches_mapping(doc, root, &page_maps, 0);
++        if !valid {
++            continue;
++        }
++        // Bound the copies (nodes x pages) the same way the per-page fragments are.
++        let cost = subtree_size(doc, root, 0).saturating_mul(total as usize);
++        if cost > budget {
++            continue;
++        }
++        budget -= cost;
++        let Some(parent_id) = doc.get_node(root).and_then(|n| n.parent) else {
++            continue;
++        };
++        let next_sibling = doc.get_node(parent_id).and_then(|p| {
++            let idx = p.children.iter().position(|&c| c == root)?;
++            p.children.get(idx + 1).copied()
++        });
++        let mut m = doc.mutate();
++        m.set_attribute(root, make_qual_name(FIXED_PAGE_ATTR), "1");
++        m.set_attribute(root, make_qual_name(FIXED_PAGES_ATTR), &total.to_string());
++        let copies: Vec<usize> = (2..=total)
++            .map(|page| {
++                let copy = m.deep_clone_node(root);
++                m.set_attribute(copy, make_qual_name(FIXED_PAGE_ATTR), &page.to_string());
++                copy
++            })
++            .collect();
++        if copies.is_empty() {
++            continue;
++        }
++        match next_sibling {
++            Some(next) => m.insert_nodes_before(next, &copies),
++            None => m.append_children(parent_id, &copies),
++        }
++    }
++}
++
+ /// Extracts running elements from the DOM and stores their serialized HTML.
+ pub struct RunningElementPass {
+     mappings: Vec<RunningMapping>,
+@@ -3242,11 +3465,19 @@
+             // after counter state is updated in phase 2)
+             let mut matched_content_indices: Vec<usize> = Vec::new();
+             for (i, mapping) in self.content_mappings.iter().enumerate() {
+-                if selector_matches(&mapping.parsed, elem) {
++                if selector_matches(&mapping.parsed, elem)
++                    && ancestors_match(doc, node, &mapping.ancestors)
++                {
+                     matched_content_indices.push(i);
+                 }
+             }
+ 
++            // A per-page copy of a `position: fixed` block (see
++            // `PageCounterClonePass`) carries the page it is printed on and
++            // the page total: they become the `page` / `pages` counters for
++            // its subtree.
++            let page_info = fixed_page_pin_of(elem);
++
+             // Reconstruct the element's own compound (`tag#id.class`) so
+             // an injected `::before` / `::after` rule out-specifies any
+             // author rule that survives in the DOM and targets the same
+@@ -3262,14 +3493,28 @@
+                 element_specificity_prefix(Some(elem))
+             };
+ 
+-            Some((matched_ops, matched_content_indices, specificity_prefix))
++            Some((
++                matched_ops,
++                matched_content_indices,
++                specificity_prefix,
++                page_info,
++            ))
+         };
+         // immutable borrow of doc is now dropped
+ 
+-        let Some((matched_ops, matched_content_indices, specificity_prefix)) = phase1 else {
++        let Some((matched_ops, matched_content_indices, specificity_prefix, page_info)) = phase1
++        else {
+             return;
+         };
+ 
++        if let Some((page, pages)) = page_info {
++            // Scoped to this element, so they are gone once its subtree is
++            // done and the next copy (or any content after it) does not see them.
++            let mut state = self.state.borrow_mut();
++            state.reset_in_scope("page", page as i32, node_id);
++            state.reset_in_scope("pages", pages as i32, node_id);
++        }
++
+         // Phase 2: Apply counter state changes (no doc borrow needed).
+         // CSS Lists 3 §4.5: a counter instance created by `counter-reset`
+         // is scoped to the originating element + its descendants +
+@@ -6329,6 +6574,7 @@
+         ];
+ 
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: crate::gcpm::ParsedSelector::Tag("h2".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![
+@@ -6637,6 +6883,7 @@
+             },
+         ];
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Tag("li".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![
+@@ -6714,6 +6961,7 @@
+             });
+         }
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("t".into()),
+             pseudo: PseudoElement::Before,
+             content,
+@@ -6770,6 +7018,7 @@
+         }];
+         let separator = "x".repeat(4096); // attacker-controlled, ≥ chain cap
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Tag("div".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![ContentItem::Counters {
+@@ -6822,6 +7071,7 @@
+             style: CounterStyle::Decimal,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -6865,6 +7115,7 @@
+             style: CounterStyle::Decimal,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -6910,6 +7161,7 @@
+             style: CounterStyle::Decimal,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -6941,6 +7193,7 @@
+             kind: TargetTextKind::Content,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -6985,6 +7238,7 @@
+             style: CounterStyle::Decimal,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -7030,6 +7284,7 @@
+             style: CounterStyle::Decimal,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -7057,6 +7312,7 @@
+             kind: TargetTextKind::Content,
+         }];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -7096,6 +7352,7 @@
+             },
+         ];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -7148,6 +7405,7 @@
+             },
+         ];
+         let mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("ref".into()),
+             pseudo: PseudoElement::After,
+             content,
+@@ -8085,6 +8343,7 @@
+         let html = r#"<html><body><h2 id="s" class="a b">Two</h2></body></html>"#;
+         let mut doc = parse(html, 400.0, &[]);
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Id("s".into()),
+             pseudo: PseudoElement::After,
+             content: vec![ContentItem::String("[x]".into())],
+@@ -8110,6 +8369,7 @@
+         let html = r#"<html><body><div>x</div></body></html>"#;
+         let mut doc = parse(html, 400.0, &[]);
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Tag("div".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![ContentItem::String("[x]".into())],
+@@ -8150,6 +8410,7 @@
+         );
+         let mut doc = parse(html, 400.0, &[]);
+         let content_mappings = vec![ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Class("x".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![ContentItem::String("marker".into())],
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
 --- a/src/convert/style/border.rs
 +++ b/src/convert/style/border.rs
@@ -129,6 +535,434 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
              false,
              -1.0, // right: outward_sign=-1
          );
+diff -ruN a/src/engine.rs b/src/engine.rs
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -70,6 +70,16 @@
+     implicit_href_map: BTreeMap<usize, String>,
+     collected_anchor_map: AnchorMap,
+     needs_pass_two: bool,
++    /// What the second pass needs to copy fixed blocks per page.
++    page_copies: PageCopies,
++}
++
++/// Pass-1 findings about `position: fixed` blocks that print the page counters.
++struct PageCopies {
++    /// Pages in the document.
++    page_count: u32,
++    /// Node ids of those blocks.
++    roots: Vec<usize>,
+ }
+ 
+ impl Engine {
+@@ -130,7 +140,7 @@
+         // Pass 1 does NOT invoke `render_v2` — its PDF output would be
+         // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
+         // 2-pass loop; the final PDF serialization happens exactly once.
+-        let pass1 = self.layout_to_drawables(html, None)?;
++        let pass1 = self.layout_to_drawables(html, None, None)?;
+         if !pass1.needs_pass_two {
+             return self.render_artifacts(pass1, None);
+         }
+@@ -139,9 +149,10 @@
+         // serialize once.
+         let LayoutArtifacts {
+             collected_anchor_map: anchor_map,
++            page_copies,
+             ..
+         } = pass1;
+-        let pass2 = self.layout_to_drawables(html, Some(&anchor_map))?;
++        let pass2 = self.layout_to_drawables(html, Some(&anchor_map), Some(&page_copies))?;
+         self.render_artifacts(pass2, Some(&anchor_map))
+     }
+ 
+@@ -161,10 +172,16 @@
+     /// (which feeds the artifacts to `render_artifacts` for PDF serialization)
+     /// and the public [`layout`](Engine::layout) build on it. See
+     /// [`LayoutArtifacts`] for the returned fields.
++    ///
++    /// `page_copies` is what pass 1 found about `position: fixed` blocks that
++    /// print `counter(page)` / `counter(pages)`. It is only passed on pass 2,
++    /// which copies each such block once per page (see
++    /// `blitz_adapter::clone_fixed_blocks_per_page`).
+     fn layout_to_drawables(
+         &self,
+         html: &str,
+         anchor_map: Option<&AnchorMap>,
++        page_copies: Option<&PageCopies>,
+     ) -> Result<LayoutArtifacts> {
+         // Reject non-finite/non-positive page size or margin values before
+         // they reach Blitz parsing below — an unvalidated f32 here can
+@@ -424,6 +441,18 @@
+             )
+         };
+ 
++        // `position: fixed` blocks that print `counter(page)` / `counter(pages)`
++        // get one copy per page, each tagged with its page. Only possible once
++        // pass 1 has counted the pages.
++        if let Some(copies) = page_copies {
++            crate::blitz_adapter::clone_fixed_blocks_per_page(
++                &mut doc,
++                &gcpm.content_counter_mappings,
++                &copies.roots,
++                copies.page_count,
++            );
++        }
++
+         // Extract counter operations and resolve body content.
+         // Also harvest per-node counter snapshots for BookmarkPass
+         // (`counter(name)` / `counters(name, sep)` inside
+@@ -659,6 +688,13 @@
+         // so anchor pages reflect the final paginated layout.
+         // `walk_anchors` short-circuits on `MAX_DOM_DEPTH`.
+         let needs_anchor_map_for_pass_two = anchor_map.is_none() && has_target_refs;
++        // Pass 1 also asks for a second pass when a fixed block prints the
++        // page counters: only then is the page total known to the copies.
++        let page_copy_roots = if page_copies.is_none() {
++            crate::blitz_adapter::page_counter_fixed_roots(&doc, &gcpm.content_counter_mappings)
++        } else {
++            Vec::new()
++        };
+         let collected_anchor_map = if needs_anchor_map_for_pass_two {
+             build_anchor_map(&doc, &pagination_geometry, &counter_snapshots_for_anchor)
+         } else {
+@@ -750,7 +786,11 @@
+             html_lang,
+             implicit_href_map,
+             collected_anchor_map,
+-            needs_pass_two: needs_anchor_map_for_pass_two,
++            needs_pass_two: needs_anchor_map_for_pass_two || !page_copy_roots.is_empty(),
++            page_copies: PageCopies {
++                page_count: expanded_total_pages,
++                roots: page_copy_roots,
++            },
+         })
+     }
+ 
+@@ -846,7 +886,7 @@
+         // Mirror `render`'s 2-pass loop: pass 1 always runs; when it reports
+         // `target-*` cross-references, pass 2 re-lays-out with the pass-1
+         // AnchorMap so those resolve. Project the final artifacts once.
+-        let pass1 = self.layout_to_drawables(html, None)?;
++        let pass1 = self.layout_to_drawables(html, None, None)?;
+         let artifacts = if pass1.needs_pass_two {
+             // Retain only the AnchorMap across passes (as `render`'s loop
+             // does — its pass-1 drawables/geometry are dropped when only
+@@ -856,9 +896,10 @@
+             // for large raster/OCR inputs.
+             let LayoutArtifacts {
+                 collected_anchor_map,
++                page_copies,
+                 ..
+             } = pass1;
+-            self.layout_to_drawables(html, Some(&collected_anchor_map))?
++            self.layout_to_drawables(html, Some(&collected_anchor_map), Some(&page_copies))?
+         } else {
+             pass1
+         };
+diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
+--- a/src/gcpm/mod.rs
++++ b/src/gcpm/mod.rs
+@@ -235,6 +235,10 @@
+ /// Maps a CSS selector + pseudo-element to content items containing counter().
+ #[derive(Debug, Clone, PartialEq)]
+ pub struct ContentCounterMapping {
++    /// Ancestor compounds of a descendant selector (`footer .pagenum::before`
++    /// gives `[Tag("footer")]`), outermost first. Each must match some
++    /// ancestor of the element, in this order. Empty for a simple selector.
++    pub ancestors: Vec<ParsedSelector>,
+     pub parsed: ParsedSelector,
+     pub pseudo: PseudoElement,
+     pub content: Vec<ContentItem>,
+@@ -713,6 +717,7 @@
+         let mut ctx = GcpmContext::default();
+         assert!(!ctx.has_target_references());
+         ctx.content_counter_mappings.push(ContentCounterMapping {
++            ancestors: Vec::new(),
+             parsed: ParsedSelector::Tag("a".into()),
+             pseudo: PseudoElement::Before,
+             content: vec![ContentItem::TargetCounter {
+diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
+--- a/src/gcpm/parser.rs
++++ b/src/gcpm/parser.rs
+@@ -118,6 +118,27 @@
+ struct QualifiedPrelude {
+     selector: ParsedSelector,
+     pseudo: Option<PseudoElement>,
++    /// Ancestor compounds of a descendant selector, outermost first. Only
++    /// accepted together with a `::before` / `::after` pseudo-element, and
++    /// only `content` declarations are read from such a rule.
++    ancestors: Vec<ParsedSelector>,
++}
++
++/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
++/// token.
++fn simple_selector_from_token<'i, 't>(
++    first: Token<'i>,
++    input: &mut Parser<'i, 't>,
++) -> Result<Option<ParsedSelector>, ParseError<'i, ()>> {
++    Ok(match first {
++        Token::Delim('.') => {
++            let name = input.expect_ident()?.clone();
++            Some(ParsedSelector::Class(name.to_string()))
++        }
++        Token::IDHash(ref name) => Some(ParsedSelector::Id(name.to_string())),
++        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
++        _ => None,
++    })
+ }
+ 
+ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
+@@ -137,44 +158,86 @@
+             }
+         };
+ 
+-        let selector = match first {
+-            Token::Delim('.') => {
+-                let name = input.expect_ident()?.clone();
+-                ParsedSelector::Class(name.to_string())
+-            }
+-            Token::IDHash(ref name) => ParsedSelector::Id(name.to_string()),
+-            Token::Ident(ref name) => ParsedSelector::Tag(name.to_string()),
+-            _ => {
+-                while input.next_including_whitespace().is_ok() {}
+-                return Ok(None);
+-            }
++        let Some(first_selector) = simple_selector_from_token(first, input)? else {
++            while input.next_including_whitespace().is_ok() {}
++            return Ok(None);
+         };
+ 
+-        // Try to detect ::before / ::after pseudo-element
+-        let pseudo = input
+-            .try_parse(|input| {
+-                input.expect_colon()?;
+-                input.expect_colon()?;
+-                let ident = input.expect_ident()?.clone();
+-                if ident.eq_ignore_ascii_case("before") {
+-                    Ok(PseudoElement::Before)
+-                } else if ident.eq_ignore_ascii_case("after") {
+-                    Ok(PseudoElement::After)
+-                } else {
+-                    Err(input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
++        // Try to detect ::before / ::after pseudo-element. The legacy
++        // single-colon spelling (`:before`, `:after`) is the one dompdf
++        // documents and is equivalent to the double-colon form.
++        fn parse_pseudo<'i, 't>(input: &mut Parser<'i, 't>) -> Option<PseudoElement> {
++            input
++                .try_parse(|input| {
++                    input.expect_colon()?;
++                    let _ = input.try_parse(|input| input.expect_colon());
++                    let ident = input.expect_ident()?.clone();
++                    if ident.eq_ignore_ascii_case("before") {
++                        Ok(PseudoElement::Before)
++                    } else if ident.eq_ignore_ascii_case("after") {
++                        Ok(PseudoElement::After)
++                    } else {
++                        Err(input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
++                    }
++                })
++                .ok()
++        }
++
++        // A chain of simple selectors joined by the descendant combinator
++        // (whitespace), optionally ending in a pseudo-element.
++        let mut chain = vec![first_selector];
++        let mut pseudo = parse_pseudo(input);
++        while pseudo.is_none() {
++            // Only whitespace followed by another simple selector extends
++            // the chain; anything else makes the rule unsupported.
++            match input.next_including_whitespace().map(|t| t.clone()) {
++                Err(_) => break,
++                Ok(Token::WhiteSpace(_)) => {}
++                Ok(_) => {
++                    while input.next_including_whitespace().is_ok() {}
++                    return Ok(None);
+                 }
+-            })
+-            .ok();
++            }
++            let tok = loop {
++                match input.next_including_whitespace().map(|t| t.clone()) {
++                    Ok(Token::WhiteSpace(_)) => continue,
++                    Ok(tok) => break Some(tok),
++                    Err(_) => break None,
++                }
++            };
++            let Some(tok) = tok else { break };
++            match simple_selector_from_token(tok, input)? {
++                Some(sel) => chain.push(sel),
++                None => {
++                    while input.next_including_whitespace().is_ok() {}
++                    return Ok(None);
++                }
++            }
++            pseudo = parse_pseudo(input);
++        }
+ 
+-        // Reject compound/group selectors — only simple selectors are supported.
+-        // If any non-whitespace tokens remain, this is not a simple selector.
++        // Reject compound/group selectors — only simple selectors and
++        // descendant chains are supported.
++        // If any non-whitespace tokens remain, this is not a supported selector.
+         while let Ok(tok) = input.next_including_whitespace() {
+             match tok {
+                 Token::WhiteSpace(_) => {}
+                 _ => return Ok(None),
+             }
+         }
+-        Ok(Some(QualifiedPrelude { selector, pseudo }))
++        let selector = chain.pop().expect("chain holds at least one selector");
++        let ancestors = chain;
++        // A descendant selector is only understood for pseudo-element
++        // `content` (it needs the DOM ancestry at resolve time). Anything
++        // else keeps its previous treatment: ignored.
++        if !ancestors.is_empty() && pseudo.is_none() {
++            return Ok(None);
++        }
++        Ok(Some(QualifiedPrelude {
++            selector,
++            pseudo,
++            ancestors,
++        }))
+     }
+ 
+     fn parse_block<'t>(
+@@ -193,6 +256,7 @@
+ 
+         let selector = qp.selector;
+         let pseudo = qp.pseudo;
++        let ancestors = qp.ancestors;
+ 
+         let mut running_name: Option<String> = None;
+         let mut string_set: Option<(String, Vec<StringSetValue>)> = None;
+@@ -212,12 +276,17 @@
+             bookmark_level: &mut bookmark_level,
+             bookmark_label: &mut bookmark_label,
+             has_pseudo: pseudo.is_some(),
++            has_ancestors: !ancestors.is_empty(),
+         };
+         let iter = RuleBodyParser::new(input, &mut parser);
+         for item in iter {
+             let _ = item;
+         }
+ 
++        // A descendant selector only ever yields a `content` mapping (the
++        // other GCPM properties are skipped while parsing it, see
++        // `StyleRuleParser::has_ancestors`), and a static flattened string
++        // would need ancestry too, so it is not recorded.
+         if let Some(running_name) = running_name {
+             self.running_mappings.push(RunningMapping {
+                 parsed: selector.clone(),
+@@ -243,6 +312,7 @@
+         if let Some(items) = content_items {
+             if let Some(pseudo) = pseudo {
+                 self.content_counter_mappings.push(ContentCounterMapping {
++                    ancestors: ancestors.clone(),
+                     parsed: selector.clone(),
+                     pseudo,
+                     content: items,
+@@ -251,7 +321,7 @@
+         }
+ 
+         if let Some(text) = static_content {
+-            if let Some(pseudo) = pseudo {
++            if let (Some(pseudo), true) = (pseudo, ancestors.is_empty()) {
+                 self.static_content_mappings.push(StaticContentMapping {
+                     parsed: selector.clone(),
+                     pseudo,
+@@ -632,6 +702,8 @@
+     bookmark_level: &'a mut Option<BookmarkLevel>,
+     bookmark_label: &'a mut Option<Vec<ContentItem>>,
+     has_pseudo: bool,
++    /// The rule's selector is a descendant chain. Only `content` is read.
++    has_ancestors: bool,
+ }
+ 
+ impl<'i, 'a> DeclarationParser<'i> for StyleRuleParser<'a> {
+@@ -644,6 +716,10 @@
+         input: &mut Parser<'i, 't>,
+         decl_start: &cssparser::ParserState,
+     ) -> Result<(), ParseError<'i, ()>> {
++        if self.has_ancestors && !name.eq_ignore_ascii_case("content") {
++            while input.next().is_ok() {}
++            return Ok(());
++        }
+         if name.eq_ignore_ascii_case("position") {
+             // Try to parse `running(<name>)`
+             let result = input.try_parse(|input| {
+@@ -756,7 +832,13 @@
+             // content is *static* or *per-element dynamic*. Last-declaration-
+             // wins: each branch sets exactly one of `content_items` /
+             // `static_content` and clears the other.
+-            if is_plain_text && items.len() > 1 {
++            if self.has_ancestors && is_plain_text {
++                // A static multi-item list under a descendant selector cannot
++                // be flattened into one selector-level rule (it would lose the
++                // ancestry), so the declaration stays as the author wrote it.
++                *self.content_items = None;
++                *self.static_content = None;
++            } else if is_plain_text && items.len() > 1 {
+                 // Static multi-item string list. Flatten by concatenation and
+                 // record it for a single selector-level injection
+                 // (`StaticContentMapping`). Routing it through CounterPass
+@@ -2520,6 +2602,56 @@
+     }
+ 
+     #[test]
++    fn test_parse_single_colon_pseudo_is_accepted() {
++        // dompdf documents `:before`; it means the same as `::before`.
++        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
++        assert_eq!(ctx.content_counter_mappings.len(), 1);
++        let m = &ctx.content_counter_mappings[0];
++        assert_eq!(m.parsed, ParsedSelector::Class("n".into()));
++        assert_eq!(m.pseudo, PseudoElement::Before);
++        assert!(m.ancestors.is_empty());
++    }
++
++    #[test]
++    fn test_parse_descendant_selector_keeps_its_ancestors() {
++        let ctx = parse_gcpm(
++            r#"footer .box .n::after { content: counter(page); color: red; position: running(x); }"#,
++        );
++        assert_eq!(ctx.content_counter_mappings.len(), 1);
++        let m = &ctx.content_counter_mappings[0];
++        assert_eq!(m.parsed, ParsedSelector::Class("n".into()));
++        assert_eq!(m.pseudo, PseudoElement::After);
++        assert_eq!(
++            m.ancestors,
++            vec![
++                ParsedSelector::Tag("footer".into()),
++                ParsedSelector::Class("box".into())
++            ]
++        );
++        // Only `content` is read from a descendant rule: it must not turn the
++        // rule's other declarations into GCPM mappings or edits.
++        assert!(ctx.running_mappings.is_empty());
++        assert!(ctx.cleaned_css.contains("position: running(x)"));
++    }
++
++    #[test]
++    fn test_parse_descendant_selector_without_pseudo_is_ignored() {
++        let ctx = parse_gcpm(r#"footer .n { counter-increment: c; position: running(x); }"#);
++        assert!(ctx.counter_mappings.is_empty());
++        assert!(ctx.running_mappings.is_empty());
++        assert!(ctx.cleaned_css.contains("position: running(x)"));
++    }
++
++    #[test]
++    fn test_parse_descendant_static_content_is_left_alone() {
++        // A flattened static string would lose the ancestry, so it stays verbatim.
++        let ctx = parse_gcpm(r#"div p::before { content: "a" "b"; }"#);
++        assert!(ctx.static_content_mappings.is_empty());
++        assert!(ctx.content_counter_mappings.is_empty());
++        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
++    }
++
++    #[test]
+     fn test_parse_pseudo_content_without_counter_kept_in_cleaned_css() {
+         // Plain string content (no counter()) must remain in cleaned CSS so
+         // Blitz can render it directly. Stripping it would break authors who
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
@@ -140,6 +974,81 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  pub mod tagging;
  pub mod template;
  #[cfg(test)]
+diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs
++++ b/src/pagination_layout.rs
+@@ -3838,6 +3838,10 @@
+         // div's margin-top.
+         let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
+ 
++        // A per-page copy of a fixed block (see
++        // `blitz_adapter::clone_fixed_blocks_per_page`) is painted on its own
++        // page only; every other fixed block repeats on all pages.
++        let pin = crate::blitz_adapter::fixed_page_pin(node).map(|p| p.saturating_sub(1));
+         let entry = geometry.entry(id).or_default();
+         // Replace any prior placements (e.g. if the fixed element was
+         // also walked by `fragment_pagination_root` and emitted as a
+@@ -3846,6 +3850,9 @@
+         entry.fragments.clear();
+         entry.is_repeat = true;
+         for page_index in 0..pages {
++            if pin.is_some_and(|p| p != page_index) {
++                continue;
++            }
+             if emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
+                 break;
+             }
+@@ -3874,7 +3881,7 @@
+         // fixed pass runs a second time after the absolute pass and must not
+         // leave stale fragments from the first pass behind (Codex review). The
+         // per-node push is itself bounded by the `emitted` budget.
+-        record_fixed_subtree_descendants(geometry, doc, id, (x, y), pages, &mut emitted);
++        record_fixed_subtree_descendants(geometry, doc, id, (x, y), pages, pin, &mut emitted);
+     }
+ 
+     // Don't allocate empty entries for nodes without fragments.
+@@ -3904,6 +3911,7 @@
+     fixed_root_id: usize,
+     root_stored_xy: (f32, f32),
+     pages: u32,
++    pin: Option<u32>,
+     emitted: &mut usize,
+ ) {
+     use ::style::properties::longhands::position::computed_value::T as Pos;
+@@ -3916,6 +3924,7 @@
+         offset_in_subtree: (f32, f32),
+         root_stored_xy: (f32, f32),
+         pages: u32,
++        pin: Option<u32>,
+         depth: usize,
+         emitted: &mut usize,
+     ) {
+@@ -3942,6 +3951,9 @@
+         // transform / opacity dispatch, which reads the wrapper's geometry
+         // (Codex review).
+         for page_index in 0..pages.max(1) {
++            if pin.is_some_and(|p| p != page_index) {
++                continue;
++            }
+             if *emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
+                 break;
+             }
+@@ -3989,6 +4001,7 @@
+                 child_offset,
+                 root_stored_xy,
+                 pages,
++                pin,
+                 depth + 1,
+                 emitted,
+             );
+@@ -4029,6 +4042,7 @@
+             child_offset,
+             root_stored_xy,
+             pages,
++            pin,
+             1,
+             emitted,
+         );
 diff -ruN a/src/render.rs b/src/render.rs
 --- a/src/render.rs
 +++ b/src/render.rs
@@ -243,11 +1152,10 @@ diff -ruN a/src/render.rs b/src/render.rs
  /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
  /// When `use_width` is true, returns max-content width; otherwise returns height.
  ///
-@@ -4220,6 +4299,46 @@
- #[cfg(test)]
+@@ -4221,6 +4300,46 @@
  mod tests {
      use super::*;
-+
+ 
 +    // --- margin box default alignment ---
 +
 +    #[test]
@@ -287,9 +1195,10 @@ diff -ruN a/src/render.rs b/src/render.rs
 +        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
 +        assert!(h.contains("justify-content:flex-start"), "{h}");
 +    }
- 
++
      // --- escape_attr ---
  
+     #[test]
 diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 --- a/src/table_collapse.rs
 +++ b/src/table_collapse.rs

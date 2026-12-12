@@ -118,6 +118,27 @@ impl<'i, 'a> AtRuleParser<'i> for GcpmSheetParser<'a> {
 struct QualifiedPrelude {
     selector: ParsedSelector,
     pseudo: Option<PseudoElement>,
+    /// Ancestor compounds of a descendant selector, outermost first. Only
+    /// accepted together with a `::before` / `::after` pseudo-element, and
+    /// only `content` declarations are read from such a rule.
+    ancestors: Vec<ParsedSelector>,
+}
+
+/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
+/// token.
+fn simple_selector_from_token<'i, 't>(
+    first: Token<'i>,
+    input: &mut Parser<'i, 't>,
+) -> Result<Option<ParsedSelector>, ParseError<'i, ()>> {
+    Ok(match first {
+        Token::Delim('.') => {
+            let name = input.expect_ident()?.clone();
+            Some(ParsedSelector::Class(name.to_string()))
+        }
+        Token::IDHash(ref name) => Some(ParsedSelector::Id(name.to_string())),
+        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
+        _ => None,
+    })
 }
 
 impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
@@ -137,44 +158,86 @@ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
             }
         };
 
-        let selector = match first {
-            Token::Delim('.') => {
-                let name = input.expect_ident()?.clone();
-                ParsedSelector::Class(name.to_string())
-            }
-            Token::IDHash(ref name) => ParsedSelector::Id(name.to_string()),
-            Token::Ident(ref name) => ParsedSelector::Tag(name.to_string()),
-            _ => {
-                while input.next_including_whitespace().is_ok() {}
-                return Ok(None);
-            }
+        let Some(first_selector) = simple_selector_from_token(first, input)? else {
+            while input.next_including_whitespace().is_ok() {}
+            return Ok(None);
         };
 
-        // Try to detect ::before / ::after pseudo-element
-        let pseudo = input
-            .try_parse(|input| {
-                input.expect_colon()?;
-                input.expect_colon()?;
-                let ident = input.expect_ident()?.clone();
-                if ident.eq_ignore_ascii_case("before") {
-                    Ok(PseudoElement::Before)
-                } else if ident.eq_ignore_ascii_case("after") {
-                    Ok(PseudoElement::After)
-                } else {
-                    Err(input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
-                }
-            })
-            .ok();
+        // Try to detect ::before / ::after pseudo-element. The legacy
+        // single-colon spelling (`:before`, `:after`) is the one dompdf
+        // documents and is equivalent to the double-colon form.
+        fn parse_pseudo<'i, 't>(input: &mut Parser<'i, 't>) -> Option<PseudoElement> {
+            input
+                .try_parse(|input| {
+                    input.expect_colon()?;
+                    let _ = input.try_parse(|input| input.expect_colon());
+                    let ident = input.expect_ident()?.clone();
+                    if ident.eq_ignore_ascii_case("before") {
+                        Ok(PseudoElement::Before)
+                    } else if ident.eq_ignore_ascii_case("after") {
+                        Ok(PseudoElement::After)
+                    } else {
+                        Err(input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
+                    }
+                })
+                .ok()
+        }
 
-        // Reject compound/group selectors — only simple selectors are supported.
-        // If any non-whitespace tokens remain, this is not a simple selector.
+        // A chain of simple selectors joined by the descendant combinator
+        // (whitespace), optionally ending in a pseudo-element.
+        let mut chain = vec![first_selector];
+        let mut pseudo = parse_pseudo(input);
+        while pseudo.is_none() {
+            // Only whitespace followed by another simple selector extends
+            // the chain; anything else makes the rule unsupported.
+            match input.next_including_whitespace().map(|t| t.clone()) {
+                Err(_) => break,
+                Ok(Token::WhiteSpace(_)) => {}
+                Ok(_) => {
+                    while input.next_including_whitespace().is_ok() {}
+                    return Ok(None);
+                }
+            }
+            let tok = loop {
+                match input.next_including_whitespace().map(|t| t.clone()) {
+                    Ok(Token::WhiteSpace(_)) => continue,
+                    Ok(tok) => break Some(tok),
+                    Err(_) => break None,
+                }
+            };
+            let Some(tok) = tok else { break };
+            match simple_selector_from_token(tok, input)? {
+                Some(sel) => chain.push(sel),
+                None => {
+                    while input.next_including_whitespace().is_ok() {}
+                    return Ok(None);
+                }
+            }
+            pseudo = parse_pseudo(input);
+        }
+
+        // Reject compound/group selectors — only simple selectors and
+        // descendant chains are supported.
+        // If any non-whitespace tokens remain, this is not a supported selector.
         while let Ok(tok) = input.next_including_whitespace() {
             match tok {
                 Token::WhiteSpace(_) => {}
                 _ => return Ok(None),
             }
         }
-        Ok(Some(QualifiedPrelude { selector, pseudo }))
+        let selector = chain.pop().expect("chain holds at least one selector");
+        let ancestors = chain;
+        // A descendant selector is only understood for pseudo-element
+        // `content` (it needs the DOM ancestry at resolve time). Anything
+        // else keeps its previous treatment: ignored.
+        if !ancestors.is_empty() && pseudo.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(QualifiedPrelude {
+            selector,
+            pseudo,
+            ancestors,
+        }))
     }
 
     fn parse_block<'t>(
@@ -193,6 +256,7 @@ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
 
         let selector = qp.selector;
         let pseudo = qp.pseudo;
+        let ancestors = qp.ancestors;
 
         let mut running_name: Option<String> = None;
         let mut string_set: Option<(String, Vec<StringSetValue>)> = None;
@@ -212,12 +276,17 @@ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
             bookmark_level: &mut bookmark_level,
             bookmark_label: &mut bookmark_label,
             has_pseudo: pseudo.is_some(),
+            has_ancestors: !ancestors.is_empty(),
         };
         let iter = RuleBodyParser::new(input, &mut parser);
         for item in iter {
             let _ = item;
         }
 
+        // A descendant selector only ever yields a `content` mapping (the
+        // other GCPM properties are skipped while parsing it, see
+        // `StyleRuleParser::has_ancestors`), and a static flattened string
+        // would need ancestry too, so it is not recorded.
         if let Some(running_name) = running_name {
             self.running_mappings.push(RunningMapping {
                 parsed: selector.clone(),
@@ -243,6 +312,7 @@ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
         if let Some(items) = content_items {
             if let Some(pseudo) = pseudo {
                 self.content_counter_mappings.push(ContentCounterMapping {
+                    ancestors: ancestors.clone(),
                     parsed: selector.clone(),
                     pseudo,
                     content: items,
@@ -251,7 +321,7 @@ impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
         }
 
         if let Some(text) = static_content {
-            if let Some(pseudo) = pseudo {
+            if let (Some(pseudo), true) = (pseudo, ancestors.is_empty()) {
                 self.static_content_mappings.push(StaticContentMapping {
                     parsed: selector.clone(),
                     pseudo,
@@ -632,6 +702,8 @@ struct StyleRuleParser<'a> {
     bookmark_level: &'a mut Option<BookmarkLevel>,
     bookmark_label: &'a mut Option<Vec<ContentItem>>,
     has_pseudo: bool,
+    /// The rule's selector is a descendant chain. Only `content` is read.
+    has_ancestors: bool,
 }
 
 impl<'i, 'a> DeclarationParser<'i> for StyleRuleParser<'a> {
@@ -644,6 +716,10 @@ impl<'i, 'a> DeclarationParser<'i> for StyleRuleParser<'a> {
         input: &mut Parser<'i, 't>,
         decl_start: &cssparser::ParserState,
     ) -> Result<(), ParseError<'i, ()>> {
+        if self.has_ancestors && !name.eq_ignore_ascii_case("content") {
+            while input.next().is_ok() {}
+            return Ok(());
+        }
         if name.eq_ignore_ascii_case("position") {
             // Try to parse `running(<name>)`
             let result = input.try_parse(|input| {
@@ -756,7 +832,13 @@ impl<'i, 'a> DeclarationParser<'i> for StyleRuleParser<'a> {
             // content is *static* or *per-element dynamic*. Last-declaration-
             // wins: each branch sets exactly one of `content_items` /
             // `static_content` and clears the other.
-            if is_plain_text && items.len() > 1 {
+            if self.has_ancestors && is_plain_text {
+                // A static multi-item list under a descendant selector cannot
+                // be flattened into one selector-level rule (it would lose the
+                // ancestry), so the declaration stays as the author wrote it.
+                *self.content_items = None;
+                *self.static_content = None;
+            } else if is_plain_text && items.len() > 1 {
                 // Static multi-item string list. Flatten by concatenation and
                 // record it for a single selector-level injection
                 // (`StaticContentMapping`). Routing it through CounterPass
@@ -2517,6 +2599,56 @@ mod tests {
         let ctx = parse_gcpm(css);
         assert!(!ctx.cleaned_css.contains("counter(chapter)"));
         assert!(ctx.cleaned_css.contains("font-weight: bold"));
+    }
+
+    #[test]
+    fn test_parse_single_colon_pseudo_is_accepted() {
+        // dompdf documents `:before`; it means the same as `::before`.
+        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
+        assert_eq!(ctx.content_counter_mappings.len(), 1);
+        let m = &ctx.content_counter_mappings[0];
+        assert_eq!(m.parsed, ParsedSelector::Class("n".into()));
+        assert_eq!(m.pseudo, PseudoElement::Before);
+        assert!(m.ancestors.is_empty());
+    }
+
+    #[test]
+    fn test_parse_descendant_selector_keeps_its_ancestors() {
+        let ctx = parse_gcpm(
+            r#"footer .box .n::after { content: counter(page); color: red; position: running(x); }"#,
+        );
+        assert_eq!(ctx.content_counter_mappings.len(), 1);
+        let m = &ctx.content_counter_mappings[0];
+        assert_eq!(m.parsed, ParsedSelector::Class("n".into()));
+        assert_eq!(m.pseudo, PseudoElement::After);
+        assert_eq!(
+            m.ancestors,
+            vec![
+                ParsedSelector::Tag("footer".into()),
+                ParsedSelector::Class("box".into())
+            ]
+        );
+        // Only `content` is read from a descendant rule: it must not turn the
+        // rule's other declarations into GCPM mappings or edits.
+        assert!(ctx.running_mappings.is_empty());
+        assert!(ctx.cleaned_css.contains("position: running(x)"));
+    }
+
+    #[test]
+    fn test_parse_descendant_selector_without_pseudo_is_ignored() {
+        let ctx = parse_gcpm(r#"footer .n { counter-increment: c; position: running(x); }"#);
+        assert!(ctx.counter_mappings.is_empty());
+        assert!(ctx.running_mappings.is_empty());
+        assert!(ctx.cleaned_css.contains("position: running(x)"));
+    }
+
+    #[test]
+    fn test_parse_descendant_static_content_is_left_alone() {
+        // A flattened static string would lose the ancestry, so it stays verbatim.
+        let ctx = parse_gcpm(r#"div p::before { content: "a" "b"; }"#);
+        assert!(ctx.static_content_mappings.is_empty());
+        assert!(ctx.content_counter_mappings.is_empty());
+        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
     }
 
     #[test]

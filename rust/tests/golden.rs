@@ -555,3 +555,58 @@ fn margin_boxes_use_their_default_alignment() {
         assert!((plain[3].baseline_from_top - tl.baseline_from_top).abs() < 0.5, "{size}: {plain:?}");
     }
 }
+
+/// The dompdf idiom: a `position: fixed` footer whose `:before` prints `counter(page)` and
+/// `counter(pages)`, selected with a descendant selector and the single-colon spelling.
+fn fixed_footer_html(chapters: usize) -> String {
+    let body: String = (1..=chapters)
+        .map(|i| format!(r#"<h1 style="page-break-before: always">[[CH{i}]]</h1><p>texto do capítulo {i}</p>"#))
+        .collect();
+    format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page {{ size: A4; margin: 28mm 18mm 24mm 18mm; }}
+        header {{ position: fixed; top: -20mm; left: 0; right: 0; height: 12mm; }}
+        footer {{ position: fixed; bottom: -16mm; left: 0; right: 0; height: 10mm; text-align: right; }}
+        footer .pagenum:before {{ content: "Página " counter(page) " de " counter(pages); }}
+        </style></head><body>
+        <header>[[HEADER]]</header>
+        <footer><span class="pagenum"></span></footer>
+        {body}</body></html>"#
+    )
+}
+
+/// `counter(page)` / `counter(pages)` used to resolve only inside `@page` margin boxes; in a fixed
+/// block they printed nothing, so the footer read just "Página". Each page now gets its own number.
+#[test]
+fn fixed_footer_prints_the_page_number_and_total_on_every_page() {
+    for chapters in [1usize, 4, 12] {
+        let pdf = rendered(&fixed_footer_html(chapters), &base_options());
+        let n = page_count(&pdf);
+        assert_eq!(n, chapters, "one page per chapter");
+        let texts = page_texts(&pdf);
+        for (i, text) in texts.iter().enumerate() {
+            assert!(text.contains(&format!("Página {} de {n}", i + 1)), "{chapters} chapters, page {}: {text:?}", i + 1);
+            assert_eq!(text.matches("Página").count(), 1, "exactly one footer on page {}: {text:?}", i + 1);
+            assert!(text.contains("[[HEADER]]"), "the fixed header without counters still repeats: {text:?}");
+        }
+    }
+}
+
+/// A rule with an ancestor (`footer .pagenum`) or the `:before` spelling is not a "simple selector"
+/// to the GCPM parser, so its `counter()` content was never resolved. Outside a fixed block the page
+/// counters stay 0, as before.
+#[test]
+fn descendant_selectors_and_single_colon_pseudo_elements_resolve_counters() {
+    let html = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        .card { counter-increment: item; }
+        .list .card:before { content: "Item " counter(item) ": "; }
+        .other .card:after { content: " (x)"; }
+        </style></head><body>
+        <div class="list"><div class="card">alfa</div><div class="card">beta</div></div>
+        <div class="other"><div class="card">gama</div></div>
+        </body></html>"#;
+    let text = page_texts(&rendered(html, &base_options())).join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains("Item 1: alfa") && text.contains("Item 2: beta"), "{text:?}");
+    // A rule must not leak onto an element outside its ancestor.
+    assert!(!text.contains("Item 3") && !text.contains("alfa (x)") && text.contains("gama (x)"), "{text:?}");
+}

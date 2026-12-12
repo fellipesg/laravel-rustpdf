@@ -2781,6 +2781,225 @@ fn selector_matches(selector: &ParsedSelector, elem: &blitz_dom::node::ElementDa
     }
 }
 
+/// True when every compound of `ancestors` (outermost first) matches some
+/// ancestor of `node`, in order. An empty list always matches.
+fn ancestors_match(doc: &HtmlDocument, node: &blitz_dom::Node, ancestors: &[ParsedSelector]) -> bool {
+    let mut cur = node.parent;
+    for sel in ancestors.iter().rev() {
+        let mut found = false;
+        let mut depth = 0;
+        while let Some(id) = cur {
+            if depth >= MAX_DOM_DEPTH {
+                return false;
+            }
+            depth += 1;
+            let Some(n) = doc.get_node(id) else {
+                return false;
+            };
+            cur = n.parent;
+            if n.element_data().is_some_and(|e| selector_matches(sel, e)) {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+    }
+    true
+}
+
+/// Attribute holding the 1-based page a per-page copy of a `position: fixed`
+/// block is printed on (see [`clone_fixed_blocks_per_page`]).
+const FIXED_PAGE_ATTR: &str = "data-fulgur-page";
+/// Attribute holding the document's page count on those copies.
+const FIXED_PAGES_ATTR: &str = "data-fulgur-pages";
+
+/// `(page, pages)` of a per-page copy of a fixed block, if `elem` is one.
+fn fixed_page_pin_of(elem: &blitz_dom::node::ElementData) -> Option<(u32, u32)> {
+    let page = get_attr(elem, FIXED_PAGE_ATTR)?.parse::<u32>().ok()?;
+    let pages = get_attr(elem, FIXED_PAGES_ATTR)?.parse::<u32>().ok()?;
+    Some((page, pages))
+}
+
+/// 1-based page a fixed block is pinned to, or `None` when it repeats on
+/// every page. Read by the pagination pass to emit a single fragment.
+pub fn fixed_page_pin(node: &blitz_dom::Node) -> Option<u32> {
+    node.element_data()
+        .and_then(fixed_page_pin_of)
+        .map(|(page, _)| page)
+}
+
+/// The content mappings that read the `page` / `pages` counters. Outside a
+/// margin box the cascade has no page to give them, so these are the ones
+/// that need a per-page copy of the element they live in.
+fn page_counter_mappings(mappings: &[ContentCounterMapping]) -> Vec<ContentCounterMapping> {
+    mappings
+        .iter()
+        .filter(|m| {
+            m.content.iter().any(|item| match item {
+                ContentItem::Counter { name, .. } | ContentItem::Counters { name, .. } => {
+                    name == "page" || name == "pages"
+                }
+                _ => false,
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// True when some content mapping reads `counter(page)` / `counter(pages)`.
+pub fn uses_page_counters(mappings: &[ContentCounterMapping]) -> bool {
+    !page_counter_mappings(mappings).is_empty()
+}
+
+fn subtree_matches_mapping(
+    doc: &HtmlDocument,
+    node_id: usize,
+    mappings: &[ContentCounterMapping],
+    depth: usize,
+) -> bool {
+    if depth >= MAX_DOM_DEPTH {
+        return false;
+    }
+    let Some(node) = doc.get_node(node_id) else {
+        return false;
+    };
+    if let Some(elem) = node.element_data() {
+        if mappings
+            .iter()
+            .any(|m| selector_matches(&m.parsed, elem) && ancestors_match(doc, node, &m.ancestors))
+        {
+            return true;
+        }
+    }
+    node.children
+        .iter()
+        .any(|&c| subtree_matches_mapping(doc, c, mappings, depth + 1))
+}
+
+fn subtree_size(doc: &HtmlDocument, node_id: usize, depth: usize) -> usize {
+    if depth >= MAX_DOM_DEPTH {
+        return 1;
+    }
+    doc.get_node(node_id).map_or(0, |n| {
+        1 + n
+            .children
+            .iter()
+            .map(|&c| subtree_size(doc, c, depth + 1))
+            .sum::<usize>()
+    })
+}
+
+/// Outermost `position: fixed` elements whose subtree holds an element that a
+/// `page` / `pages` content mapping targets. Needs resolved styles.
+pub fn page_counter_fixed_roots(
+    doc: &HtmlDocument,
+    mappings: &[ContentCounterMapping],
+) -> Vec<usize> {
+    use ::style::properties::longhands::position::computed_value::T as Pos;
+
+    fn walk(
+        doc: &HtmlDocument,
+        node_id: usize,
+        mappings: &[ContentCounterMapping],
+        out: &mut Vec<usize>,
+        depth: usize,
+    ) {
+        if depth >= MAX_DOM_DEPTH {
+            return;
+        }
+        let Some(node) = doc.get_node(node_id) else {
+            return;
+        };
+        let is_fixed = node
+            .primary_styles()
+            .is_some_and(|s| matches!(s.get_box().clone_position(), Pos::Fixed));
+        if is_fixed && subtree_matches_mapping(doc, node_id, mappings, 0) {
+            out.push(node_id);
+            return;
+        }
+        for &child in &node.children {
+            walk(doc, child, mappings, out, depth + 1);
+        }
+    }
+
+    let page_maps = page_counter_mappings(mappings);
+    let mut out = Vec::new();
+    if !page_maps.is_empty() {
+        walk(doc, doc.root_element().id, &page_maps, &mut out, 0);
+    }
+    out
+}
+
+/// Give every `position: fixed` block that prints `counter(page)` /
+/// `counter(pages)` one copy per page.
+///
+/// A fixed block is laid out once and painted on every page, so a counter in
+/// its generated content has no single value. Each copy instead carries the
+/// page it belongs to (`data-fulgur-page`) and the page total; `CounterPass`
+/// turns those into the `page` / `pages` counters, so each copy gets its own
+/// text and the pagination pass pins it to its page.
+///
+/// `roots` are the node ids [`page_counter_fixed_roots`] found on a previous
+/// layout pass of the same document, and `total_pages` is that pass's page
+/// count: the fixed blocks are out of flow, so copying them does not change
+/// the page count. Ids found by parsing are stable across passes. Fixed-ness
+/// is a computed style, which cannot be read here without resolving the
+/// document, and resolving it before `CounterPass` would leave the attributes
+/// that pass writes without a restyle. Each id is therefore checked again
+/// against the markup: it must still be an element with a matching descendant.
+pub fn clone_fixed_blocks_per_page(
+    doc: &mut HtmlDocument,
+    mappings: &[ContentCounterMapping],
+    roots: &[usize],
+    total_pages: u32,
+) {
+    let page_maps = page_counter_mappings(mappings);
+    if page_maps.is_empty() {
+        return;
+    }
+    let total = total_pages.max(1);
+    let mut budget = crate::MAX_SUBTREE_PAGE_FRAGMENTS;
+    for &root in roots {
+        let valid = doc.get_node(root).is_some_and(|n| n.element_data().is_some())
+            && subtree_matches_mapping(doc, root, &page_maps, 0);
+        if !valid {
+            continue;
+        }
+        // Bound the copies (nodes x pages) the same way the per-page fragments are.
+        let cost = subtree_size(doc, root, 0).saturating_mul(total as usize);
+        if cost > budget {
+            continue;
+        }
+        budget -= cost;
+        let Some(parent_id) = doc.get_node(root).and_then(|n| n.parent) else {
+            continue;
+        };
+        let next_sibling = doc.get_node(parent_id).and_then(|p| {
+            let idx = p.children.iter().position(|&c| c == root)?;
+            p.children.get(idx + 1).copied()
+        });
+        let mut m = doc.mutate();
+        m.set_attribute(root, make_qual_name(FIXED_PAGE_ATTR), "1");
+        m.set_attribute(root, make_qual_name(FIXED_PAGES_ATTR), &total.to_string());
+        let copies: Vec<usize> = (2..=total)
+            .map(|page| {
+                let copy = m.deep_clone_node(root);
+                m.set_attribute(copy, make_qual_name(FIXED_PAGE_ATTR), &page.to_string());
+                copy
+            })
+            .collect();
+        if copies.is_empty() {
+            continue;
+        }
+        match next_sibling {
+            Some(next) => m.insert_nodes_before(next, &copies),
+            None => m.append_children(parent_id, &copies),
+        }
+    }
+}
+
 /// Extracts running elements from the DOM and stores their serialized HTML.
 pub struct RunningElementPass {
     mappings: Vec<RunningMapping>,
@@ -3246,10 +3465,18 @@ impl CounterPass {
             // after counter state is updated in phase 2)
             let mut matched_content_indices: Vec<usize> = Vec::new();
             for (i, mapping) in self.content_mappings.iter().enumerate() {
-                if selector_matches(&mapping.parsed, elem) {
+                if selector_matches(&mapping.parsed, elem)
+                    && ancestors_match(doc, node, &mapping.ancestors)
+                {
                     matched_content_indices.push(i);
                 }
             }
+
+            // A per-page copy of a `position: fixed` block (see
+            // `PageCounterClonePass`) carries the page it is printed on and
+            // the page total: they become the `page` / `pages` counters for
+            // its subtree.
+            let page_info = fixed_page_pin_of(elem);
 
             // Reconstruct the element's own compound (`tag#id.class`) so
             // an injected `::before` / `::after` rule out-specifies any
@@ -3266,13 +3493,27 @@ impl CounterPass {
                 element_specificity_prefix(Some(elem))
             };
 
-            Some((matched_ops, matched_content_indices, specificity_prefix))
+            Some((
+                matched_ops,
+                matched_content_indices,
+                specificity_prefix,
+                page_info,
+            ))
         };
         // immutable borrow of doc is now dropped
 
-        let Some((matched_ops, matched_content_indices, specificity_prefix)) = phase1 else {
+        let Some((matched_ops, matched_content_indices, specificity_prefix, page_info)) = phase1
+        else {
             return;
         };
+
+        if let Some((page, pages)) = page_info {
+            // Scoped to this element, so they are gone once its subtree is
+            // done and the next copy (or any content after it) does not see them.
+            let mut state = self.state.borrow_mut();
+            state.reset_in_scope("page", page as i32, node_id);
+            state.reset_in_scope("pages", pages as i32, node_id);
+        }
 
         // Phase 2: Apply counter state changes (no doc borrow needed).
         // CSS Lists 3 §4.5: a counter instance created by `counter-reset`
@@ -6333,6 +6574,7 @@ mod tests {
         ];
 
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: crate::gcpm::ParsedSelector::Tag("h2".into()),
             pseudo: PseudoElement::Before,
             content: vec![
@@ -6641,6 +6883,7 @@ mod tests {
             },
         ];
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Tag("li".into()),
             pseudo: PseudoElement::Before,
             content: vec![
@@ -6718,6 +6961,7 @@ mod tests {
             });
         }
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("t".into()),
             pseudo: PseudoElement::Before,
             content,
@@ -6774,6 +7018,7 @@ mod tests {
         }];
         let separator = "x".repeat(4096); // attacker-controlled, ≥ chain cap
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Tag("div".into()),
             pseudo: PseudoElement::Before,
             content: vec![ContentItem::Counters {
@@ -6826,6 +7071,7 @@ mod tests {
             style: CounterStyle::Decimal,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -6869,6 +7115,7 @@ mod tests {
             style: CounterStyle::Decimal,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -6914,6 +7161,7 @@ mod tests {
             style: CounterStyle::Decimal,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -6945,6 +7193,7 @@ mod tests {
             kind: TargetTextKind::Content,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -6989,6 +7238,7 @@ mod tests {
             style: CounterStyle::Decimal,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -7034,6 +7284,7 @@ mod tests {
             style: CounterStyle::Decimal,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -7061,6 +7312,7 @@ mod tests {
             kind: TargetTextKind::Content,
         }];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -7100,6 +7352,7 @@ mod tests {
             },
         ];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -7152,6 +7405,7 @@ mod tests {
             },
         ];
         let mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("ref".into()),
             pseudo: PseudoElement::After,
             content,
@@ -8089,6 +8343,7 @@ mod tests {
         let html = r#"<html><body><h2 id="s" class="a b">Two</h2></body></html>"#;
         let mut doc = parse(html, 400.0, &[]);
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Id("s".into()),
             pseudo: PseudoElement::After,
             content: vec![ContentItem::String("[x]".into())],
@@ -8114,6 +8369,7 @@ mod tests {
         let html = r#"<html><body><div>x</div></body></html>"#;
         let mut doc = parse(html, 400.0, &[]);
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Tag("div".into()),
             pseudo: PseudoElement::Before,
             content: vec![ContentItem::String("[x]".into())],
@@ -8154,6 +8410,7 @@ mod tests {
         );
         let mut doc = parse(html, 400.0, &[]);
         let content_mappings = vec![ContentCounterMapping {
+            ancestors: Vec::new(),
             parsed: ParsedSelector::Class("x".into()),
             pseudo: PseudoElement::Before,
             content: vec![ContentItem::String("marker".into())],

@@ -11,6 +11,13 @@ These are observations from this run's PNGs and `pdftotext`, not scores. Chrome 
   but prints **`Página 1 de 0`** (`counter(pages)` is 0; `counter(page)` works, the last page reads `Página 50 de 0`). fulgur-cli repeats the
   fixed header on every page (checked on page 2), ignores the `float: right` inside it (the two header texts stack on the left), and prints only
   **`Página`** in the footer: neither `counter(page)` nor `counter(pages)` is generated from `:before` content on a regular element. All three give 50 pages.
+  *Update 2026-12-12:* htmlpdf (patched fulgur-blitz, `rust/patches/README.md`) now prints **`Página N de 50`** on every page (checked pages 1, 2 and 50), reference dompdf
+  `Página N de 0`. On page 2 the footer words sit at x 494.0-544.3 pt, baseline-box y 792.0-798.7 pt in htmlpdf against x 498.0-544.6, y 794.6-802.5 in dompdf (right edge
+  within 0.4 pt; dompdf's footer font is about 1.2 pt taller). Pixel diffs against dompdf are not meaningful for this fixture (different text layout); page-2 footer strip RMSE
+  vs dompdf is 0.026 (before the fix 0.022, because there was less ink to differ). The `float: right` is still ignored: the header reads `Ofcina Aurora Serviços Técnicos` then
+  `Relatório operacional 2026` stacked at x = 51 pt, where dompdf has the left text at x 51 and the right text ending at x 544. Cause: blitz-dom 0.2.4 builds on Taffy 0.9.2, which
+  has no float layout (Taffy 0.15 does), and `stylo_taffy` 0.2.0 does not map `float` / `clear`; only `damage.rs` mentions `float`. It is the same cause as the invoice floats,
+  not specific to fixed blocks (checked: a `float: right` span and div in the body are also ignored).
 - **report-50-gcpm** (`@page` margin boxes): Chrome renders `Relatório operacional 2026` top-center and `Página N de 50` bottom-right on every page.
   dompdf renders **no** margin boxes (no header, no page numbers; page 2 has none either). fulgur-cli renders both with the correct text and
   `Página 2 de 50` on page 2, but at the wrong place: top-center appears at the top-left corner and bottom-right at the bottom-left

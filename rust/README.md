@@ -104,7 +104,7 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-There are four workarounds: the JPEG fix below (done in htmlpdf's own code) and three fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment, `border-collapse: collapse`). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+There are five workarounds: the JPEG fix below (done in htmlpdf's own code) and four fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
 
 ### Patched fulgur-blitz: per-side border colours
 
@@ -134,6 +134,10 @@ Not handled:
 - `tfoot` is not repeated on every page (Chrome does); that is a pagination difference, not a border one.
 
 Remove it with the same steps as the other patches when upstream fulgur-blitz honours `border-collapse`.
+
+### Patched fulgur-blitz: page counters in `position: fixed` blocks
+
+Added 2026-12-12. The dompdf header/footer idiom (`position: fixed` blocks in the page margin, `footer .pagenum:before { content: "Página " counter(page) " de " counter(pages) }`) printed only "Página": the rule was not recognised (single-colon `:before`, descendant selector) and `counter(page)` / `counter(pages)` only resolved inside `@page` margin boxes. The patch accepts those selectors and, when a fixed block prints the page counters, lays the document out a second time with one copy of that block per page, each with its own `page` and `pages`. Result on `report-50-fixed`: `Página 1 de 50` ... `Página 50 de 50` (dompdf prints `Página N de 0`). Cost: such a document is laid out twice (`report-50-fixed`: about 180 ms -> 300 ms). Details and limits: [`patches/README.md`](patches/README.md).
 
 ### JPEG images with no intrinsic-size layout
 

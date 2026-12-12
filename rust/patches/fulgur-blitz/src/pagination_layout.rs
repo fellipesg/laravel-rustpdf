@@ -3838,6 +3838,10 @@ pub fn append_position_fixed_fragments(
         // div's margin-top.
         let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
 
+        // A per-page copy of a fixed block (see
+        // `blitz_adapter::clone_fixed_blocks_per_page`) is painted on its own
+        // page only; every other fixed block repeats on all pages.
+        let pin = crate::blitz_adapter::fixed_page_pin(node).map(|p| p.saturating_sub(1));
         let entry = geometry.entry(id).or_default();
         // Replace any prior placements (e.g. if the fixed element was
         // also walked by `fragment_pagination_root` and emitted as a
@@ -3846,6 +3850,9 @@ pub fn append_position_fixed_fragments(
         entry.fragments.clear();
         entry.is_repeat = true;
         for page_index in 0..pages {
+            if pin.is_some_and(|p| p != page_index) {
+                continue;
+            }
             if emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                 break;
             }
@@ -3874,7 +3881,7 @@ pub fn append_position_fixed_fragments(
         // fixed pass runs a second time after the absolute pass and must not
         // leave stale fragments from the first pass behind (Codex review). The
         // per-node push is itself bounded by the `emitted` budget.
-        record_fixed_subtree_descendants(geometry, doc, id, (x, y), pages, &mut emitted);
+        record_fixed_subtree_descendants(geometry, doc, id, (x, y), pages, pin, &mut emitted);
     }
 
     // Don't allocate empty entries for nodes without fragments.
@@ -3904,6 +3911,7 @@ fn record_fixed_subtree_descendants(
     fixed_root_id: usize,
     root_stored_xy: (f32, f32),
     pages: u32,
+    pin: Option<u32>,
     emitted: &mut usize,
 ) {
     use ::style::properties::longhands::position::computed_value::T as Pos;
@@ -3916,6 +3924,7 @@ fn record_fixed_subtree_descendants(
         offset_in_subtree: (f32, f32),
         root_stored_xy: (f32, f32),
         pages: u32,
+        pin: Option<u32>,
         depth: usize,
         emitted: &mut usize,
     ) {
@@ -3942,6 +3951,9 @@ fn record_fixed_subtree_descendants(
         // transform / opacity dispatch, which reads the wrapper's geometry
         // (Codex review).
         for page_index in 0..pages.max(1) {
+            if pin.is_some_and(|p| p != page_index) {
+                continue;
+            }
             if *emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                 break;
             }
@@ -3989,6 +4001,7 @@ fn record_fixed_subtree_descendants(
                 child_offset,
                 root_stored_xy,
                 pages,
+                pin,
                 depth + 1,
                 emitted,
             );
@@ -4029,6 +4042,7 @@ fn record_fixed_subtree_descendants(
             child_offset,
             root_stored_xy,
             pages,
+            pin,
             1,
             emitted,
         );
