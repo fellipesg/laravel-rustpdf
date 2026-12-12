@@ -497,13 +497,7 @@ pub(super) fn extract_paragraph(
                     //   .skip(glyph_start).take(glyph_count).
                     // We replicate the same window on the annotated cluster sequence
                     // and advance the offset counter by the number of glyphs consumed.
-                    let mut annotated = run
-                        .visual_clusters()
-                        .flat_map(|cluster| {
-                            let r = cluster.text_range();
-                            cluster.glyphs().map(move |g| (r.clone(), g))
-                        })
-                        .skip(glyph_start);
+                    let mut annotated = super::annotated_glyphs(&run).into_iter().skip(glyph_start);
 
                     let mut glyphs = Vec::new();
                     for g in glyph_run.glyphs() {

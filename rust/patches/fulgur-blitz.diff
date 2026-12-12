@@ -1,6 +1,6 @@
 diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
---- a/src/blitz_adapter.rs
-+++ b/src/blitz_adapter.rs
+--- a/src/blitz_adapter.rs	2026-12-12 13:14:27
++++ b/src/blitz_adapter.rs	2026-12-12 13:14:27
 @@ -482,6 +482,10 @@
  pub fn resolve(doc: &mut HtmlDocument) {
      sanitize_inline_svgs(doc);
@@ -418,9 +418,101 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("x".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::String("marker".into())],
+diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
+--- a/src/convert/inline_root.rs	2026-12-12 13:14:27
++++ b/src/convert/inline_root.rs	2026-12-12 13:14:27
+@@ -497,13 +497,7 @@
+                     //   .skip(glyph_start).take(glyph_count).
+                     // We replicate the same window on the annotated cluster sequence
+                     // and advance the offset counter by the number of glyphs consumed.
+-                    let mut annotated = run
+-                        .visual_clusters()
+-                        .flat_map(|cluster| {
+-                            let r = cluster.text_range();
+-                            cluster.glyphs().map(move |g| (r.clone(), g))
+-                        })
+-                        .skip(glyph_start);
++                    let mut annotated = super::annotated_glyphs(&run).into_iter().skip(glyph_start);
+ 
+                     let mut glyphs = Vec::new();
+                     for g in glyph_run.glyphs() {
+diff -ruN a/src/convert/list_marker.rs b/src/convert/list_marker.rs
+--- a/src/convert/list_marker.rs	2026-12-12 13:14:27
++++ b/src/convert/list_marker.rs	2026-12-12 13:14:27
+@@ -214,13 +214,7 @@
+                 }
+                 let glyph_start = run_glyph_offset;
+ 
+-                let mut annotated = run
+-                    .visual_clusters()
+-                    .flat_map(|cluster| {
+-                        let r = cluster.text_range();
+-                        cluster.glyphs().map(move |g| (r.clone(), g))
+-                    })
+-                    .skip(glyph_start);
++                let mut annotated = super::annotated_glyphs(&run).into_iter().skip(glyph_start);
+ 
+                 let mut glyphs = Vec::new();
+                 for g in glyph_run.glyphs() {
+diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
+--- a/src/convert/mod.rs	2026-12-12 13:14:27
++++ b/src/convert/mod.rs	2026-12-12 13:14:27
+@@ -907,13 +907,7 @@
+                 }
+                 let glyph_start = run_glyph_offset;
+ 
+-                let mut annotated = run
+-                    .visual_clusters()
+-                    .flat_map(|cluster| {
+-                        let r = cluster.text_range();
+-                        cluster.glyphs().map(move |g| (r.clone(), g))
+-                    })
+-                    .skip(glyph_start);
++                let mut annotated = annotated_glyphs(&run).into_iter().skip(glyph_start);
+ 
+                 let mut glyphs = Vec::new();
+                 for g in glyph_run.glyphs() {
+@@ -2290,4 +2284,37 @@
+             bad_block_ids.len()
+         );
+     }
++}
++
++/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
++///
++/// Parley represents a ligature (`fi`, `fl`, `ff`...) as one `LigatureStart` cluster that owns the
++/// glyph but whose `text_range()` covers only the first character, followed by glyph-less
++/// `LigatureComponent` clusters for the remaining characters. Passing that one-character range to
++/// Krilla maps the ligature glyph to "f" in ToUnicode, so the "i" is lost in copy and search. We
++/// widen the start cluster's range over its components.
++pub(crate) fn annotated_glyphs<B: parley::style::Brush>(
++    run: &parley::Run<'_, B>,
++) -> Vec<(std::ops::Range<usize>, parley::Glyph)> {
++    let components: HashMap<usize, usize> = run
++        .clusters()
++        .filter(|c| c.is_ligature_continuation())
++        .map(|c| {
++            let r = c.text_range();
++            (r.start, r.end)
++        })
++        .collect();
++    let mut out = Vec::new();
++    for cluster in run.visual_clusters() {
++        let mut r = cluster.text_range();
++        if cluster.is_ligature_start() {
++            while let Some(&end) = components.get(&r.end) {
++                r.end = end;
++            }
++        }
++        for g in cluster.glyphs() {
++            out.push((r.clone(), g));
++        }
++    }
++    out
+ }
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
---- a/src/convert/style/border.rs
-+++ b/src/convert/style/border.rs
+--- a/src/convert/style/border.rs	2026-12-12 13:14:27
++++ b/src/convert/style/border.rs	2026-12-12 13:14:27
 @@ -8,9 +8,17 @@
  use crate::units::F32Units;
  
@@ -443,8 +535,8 @@ diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
      // Border radii. Stylo evaluates length-percentage values in CSS px
      // space, so we feed it the CSS-px border-box basis and convert the
 diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
---- a/src/draw_primitives.rs
-+++ b/src/draw_primitives.rs
+--- a/src/draw_primitives.rs	2026-12-12 13:14:27
++++ b/src/draw_primitives.rs	2026-12-12 13:14:27
 @@ -728,8 +728,11 @@
      pub background_color: Option<[u8; 4]>,
      /// Background image layers (first = top-most, rendered in reverse order).
@@ -536,25 +628,27 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
              -1.0, // right: outward_sign=-1
          );
 diff -ruN a/src/engine.rs b/src/engine.rs
---- a/src/engine.rs
-+++ b/src/engine.rs
-@@ -70,6 +70,16 @@
+--- a/src/engine.rs	2026-12-12 13:14:27
++++ b/src/engine.rs	2026-12-12 13:14:27
+@@ -70,8 +70,18 @@
      implicit_href_map: BTreeMap<usize, String>,
      collected_anchor_map: AnchorMap,
      needs_pass_two: bool,
 +    /// What the second pass needs to copy fixed blocks per page.
 +    page_copies: PageCopies,
-+}
-+
+ }
+ 
 +/// Pass-1 findings about `position: fixed` blocks that print the page counters.
 +struct PageCopies {
 +    /// Pages in the document.
 +    page_count: u32,
 +    /// Node ids of those blocks.
 +    roots: Vec<usize>,
- }
- 
++}
++
  impl Engine {
+     pub fn builder() -> EngineBuilder {
+         EngineBuilder {
 @@ -130,7 +140,7 @@
          // Pass 1 does NOT invoke `render_v2` — its PDF output would be
          // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
@@ -661,8 +755,8 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              pass1
          };
 diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
---- a/src/gcpm/mod.rs
-+++ b/src/gcpm/mod.rs
+--- a/src/gcpm/mod.rs	2026-12-12 13:14:27
++++ b/src/gcpm/mod.rs	2026-12-12 13:14:27
 @@ -235,6 +235,10 @@
  /// Maps a CSS selector + pseudo-element to content items containing counter().
  #[derive(Debug, Clone, PartialEq)]
@@ -683,9 +777,9 @@ diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::TargetCounter {
 diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
---- a/src/gcpm/parser.rs
-+++ b/src/gcpm/parser.rs
-@@ -118,6 +118,27 @@
+--- a/src/gcpm/parser.rs	2026-12-12 13:14:27
++++ b/src/gcpm/parser.rs	2026-12-12 13:14:27
+@@ -118,8 +118,29 @@
  struct QualifiedPrelude {
      selector: ParsedSelector,
      pseudo: Option<PseudoElement>,
@@ -693,8 +787,8 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +    /// accepted together with a `::before` / `::after` pseudo-element, and
 +    /// only `content` declarations are read from such a rule.
 +    ancestors: Vec<ParsedSelector>,
-+}
-+
+ }
+ 
 +/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
 +/// token.
 +fn simple_selector_from_token<'i, 't>(
@@ -710,9 +804,11 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
 +        _ => None,
 +    })
- }
- 
++}
++
  impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
+     type Prelude = Option<QualifiedPrelude>;
+     type QualifiedRule = TopLevelItem;
 @@ -137,44 +158,86 @@
              }
          };
@@ -906,10 +1002,13 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
                  // Static multi-item string list. Flatten by concatenation and
                  // record it for a single selector-level injection
                  // (`StaticContentMapping`). Routing it through CounterPass
-@@ -2520,6 +2602,56 @@
-     }
- 
-     #[test]
+@@ -2517,6 +2599,56 @@
+         let ctx = parse_gcpm(css);
+         assert!(!ctx.cleaned_css.contains("counter(chapter)"));
+         assert!(ctx.cleaned_css.contains("font-weight: bold"));
++    }
++
++    #[test]
 +    fn test_parse_single_colon_pseudo_is_accepted() {
 +        // dompdf documents `:before`; it means the same as `::before`.
 +        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
@@ -957,15 +1056,12 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        assert!(ctx.static_content_mappings.is_empty());
 +        assert!(ctx.content_counter_mappings.is_empty());
 +        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
-+    }
-+
-+    #[test]
-     fn test_parse_pseudo_content_without_counter_kept_in_cleaned_css() {
-         // Plain string content (no counter()) must remain in cleaned CSS so
-         // Blitz can render it directly. Stripping it would break authors who
+     }
+ 
+     #[test]
 diff -ruN a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
+--- a/src/lib.rs	2026-12-12 13:14:27
++++ b/src/lib.rs	2026-12-12 13:14:27
 @@ -333,6 +333,7 @@
  pub mod render;
  pub mod schema;
@@ -975,8 +1071,8 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  pub mod template;
  #[cfg(test)]
 diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
---- a/src/pagination_layout.rs
-+++ b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs	2026-12-12 13:14:27
++++ b/src/pagination_layout.rs	2026-12-12 13:14:27
 @@ -3838,6 +3838,10 @@
          // div's margin-top.
          let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
@@ -1050,8 +1146,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              emitted,
          );
 diff -ruN a/src/render.rs b/src/render.rs
---- a/src/render.rs
-+++ b/src/render.rs
+--- a/src/render.rs	2026-12-12 13:14:27
++++ b/src/render.rs	2026-12-12 13:14:27
 @@ -3909,12 +3909,27 @@
          }
  
@@ -1152,10 +1248,11 @@ diff -ruN a/src/render.rs b/src/render.rs
  /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
  /// When `use_width` is true, returns max-content width; otherwise returns height.
  ///
-@@ -4221,6 +4300,46 @@
+@@ -4220,6 +4299,46 @@
+ #[cfg(test)]
  mod tests {
      use super::*;
- 
++
 +    // --- margin box default alignment ---
 +
 +    #[test]
@@ -1195,13 +1292,12 @@ diff -ruN a/src/render.rs b/src/render.rs
 +        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
 +        assert!(h.contains("justify-content:flex-start"), "{h}");
 +    }
-+
+ 
      // --- escape_attr ---
  
-     #[test]
 diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
---- a/src/table_collapse.rs
-+++ b/src/table_collapse.rs
+--- a/src/table_collapse.rs	1969-12-31 21:00:00
++++ b/src/table_collapse.rs	2026-12-12 13:14:27
 @@ -0,0 +1,435 @@
 +//! `border-collapse: collapse`.
 +//!

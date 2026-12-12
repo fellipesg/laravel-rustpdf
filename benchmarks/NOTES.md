@@ -54,7 +54,7 @@ rss_kb, php_peak_bytes (dompdf only), pdf_bytes, pages (pdfinfo), stderr_lines, 
 
 ## Known limitation found by the checks
 
-Text drawn with DejaVu by fulgur loses the `fi`/`fl`/`ff` characters in `pdftotext` ("Oficina" becomes "Ofcina") although the page looks right. It is the engine (the raw fulgur CLI does the same), it affects copy and search, and a `content` check (`tailwind` / `ligatures`, `invoice` / `texts`) shows it. dompdf and wkhtmltopdf extract it correctly.
+Text drawn with DejaVu by fulgur loses the `fi`/`fl`/`ff` characters in `pdftotext` ("Oficina" becomes "Ofcina") although the page looks right. It is the engine (the raw fulgur CLI does the same), it affects copy and search, and a `content` check (`tailwind` / `ligatures`, `invoice` / `texts`) shows it. dompdf and wkhtmltopdf extract it correctly. **Update 2026-12-12:** fixed in the vendored fulgur-blitz for `htmlpdf` (`rust/patches/README.md`): Parley gave the ligature glyph a one-character text range, so ToUnicode lost the `i` / `l`. `pdftotext` now reads "Oficina fluxo affair". The raw `fulgur` engine in the runs below still shows the problem.
 
 ## fulgur behaviour our `htmlpdf` has to handle
 

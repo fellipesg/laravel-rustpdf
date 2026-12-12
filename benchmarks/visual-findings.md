@@ -50,3 +50,5 @@ The invoice and report tables above were rendered before this change; the fulgur
 
 Blitz never read `border-spacing`, so `border-collapse: separate` tables (the default) had no gap between cells. htmlpdf now maps it to the table grid gap and the table padding (vendored `blitz-dom`, `rust/patches/README.md`); the fulgur-cli tiles still show the old behaviour. Against Chrome (`getBoundingClientRect`) a 3 x 2 table with `border-spacing: 10px 6px` has cells at x = 30 / 82 / 134 and y = 26 / 52 in Chrome and in htmlpdf, and the default 2px sits at x = 22 / 66 in both; `fonts-images` (the only fixture with a default table) puts the caption of the second image at 232.5pt in Chrome and now in htmlpdf (229.5pt before). `border-collapse: collapse` still ignores the spacing. Not covered: percentage / calc padding on the table.
 
+
+*Update 2026-12-12 (ligatures):* the "Ofcina" above is the `fi` ligature losing its `i` in text extraction. htmlpdf now keeps it (patched fulgur-blitz, `rust/patches/README.md`: the ligature glyph gets the text range of all its characters), so `pdftotext` reads "Oficina Aurora". The raw fulgur-cli tiles still show it.

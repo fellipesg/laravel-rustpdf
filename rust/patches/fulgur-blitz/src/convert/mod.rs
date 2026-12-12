@@ -907,13 +907,7 @@ fn shape_paragraph_glyph_runs(
                 }
                 let glyph_start = run_glyph_offset;
 
-                let mut annotated = run
-                    .visual_clusters()
-                    .flat_map(|cluster| {
-                        let r = cluster.text_range();
-                        cluster.glyphs().map(move |g| (r.clone(), g))
-                    })
-                    .skip(glyph_start);
+                let mut annotated = annotated_glyphs(&run).into_iter().skip(glyph_start);
 
                 let mut glyphs = Vec::new();
                 for g in glyph_run.glyphs() {
@@ -2290,4 +2284,37 @@ mod edge_case_tests {
             bad_block_ids.len()
         );
     }
+}
+
+/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
+///
+/// Parley represents a ligature (`fi`, `fl`, `ff`...) as one `LigatureStart` cluster that owns the
+/// glyph but whose `text_range()` covers only the first character, followed by glyph-less
+/// `LigatureComponent` clusters for the remaining characters. Passing that one-character range to
+/// Krilla maps the ligature glyph to "f" in ToUnicode, so the "i" is lost in copy and search. We
+/// widen the start cluster's range over its components.
+pub(crate) fn annotated_glyphs<B: parley::style::Brush>(
+    run: &parley::Run<'_, B>,
+) -> Vec<(std::ops::Range<usize>, parley::Glyph)> {
+    let components: HashMap<usize, usize> = run
+        .clusters()
+        .filter(|c| c.is_ligature_continuation())
+        .map(|c| {
+            let r = c.text_range();
+            (r.start, r.end)
+        })
+        .collect();
+    let mut out = Vec::new();
+    for cluster in run.visual_clusters() {
+        let mut r = cluster.text_range();
+        if cluster.is_ligature_start() {
+            while let Some(&end) = components.get(&r.end) {
+                r.end = end;
+            }
+        }
+        for g in cluster.glyphs() {
+            out.push((r.clone(), g));
+        }
+    }
+    out
 }

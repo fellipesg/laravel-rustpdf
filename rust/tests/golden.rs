@@ -656,3 +656,16 @@ fn descendant_selectors_and_single_colon_pseudo_elements_resolve_counters() {
     // A rule must not leak onto an element outside its ancestor.
     assert!(!text.contains("Item 3") && !text.contains("alfa (x)") && text.contains("gama (x)"), "{text:?}");
 }
+
+/// Parley shapes `fi` / `fl` / `ff` into one ligature glyph whose cluster text range covers only the
+/// first character. The ToUnicode CMap then said "f" and the "i" was lost in copy and search
+/// ("Ofcina"). The range now spans the whole ligature.
+#[test]
+fn ligatures_keep_all_their_characters_in_the_extracted_text() {
+    let html = r#"<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+        <p>Oficina fluxo affair efetivo</p><ul><li>fluxo fino</li></ul></body></html>"#;
+    let text = page_texts(&rendered(html, &base_options())).join(" ");
+    for word in ["Oficina", "fluxo", "affair", "efetivo", "fino"] {
+        assert!(text.contains(word), "{word:?} missing from {text:?}");
+    }
+}

@@ -214,13 +214,7 @@ pub(super) fn extract_marker_lines(
                 }
                 let glyph_start = run_glyph_offset;
 
-                let mut annotated = run
-                    .visual_clusters()
-                    .flat_map(|cluster| {
-                        let r = cluster.text_range();
-                        cluster.glyphs().map(move |g| (r.clone(), g))
-                    })
-                    .skip(glyph_start);
+                let mut annotated = super::annotated_glyphs(&run).into_iter().skip(glyph_start);
 
                 let mut glyphs = Vec::new();
                 for g in glyph_run.glyphs() {

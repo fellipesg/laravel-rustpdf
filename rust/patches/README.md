@@ -1,6 +1,6 @@
 # Patches
 
-`fulgur-blitz/` carries four fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse` and `counter(page)` / `counter(pages)` in `position: fixed` blocks. `fulgur-blitz.diff` is the combined change.
+`fulgur-blitz/` carries five fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse`, `counter(page)` / `counter(pages)` in `position: fixed` blocks and ligature text extraction. `fulgur-blitz.diff` is the combined change.
 
 `blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap. Its diff is `blitz-dom.diff`; see the last section.
 
@@ -89,6 +89,22 @@ Tests: unit tests in `gcpm/parser.rs` (`test_parse_single_colon_pseudo_is_accept
 `descendant_selectors_and_single_colon_pseudo_elements_resolve_counters` in `tests/golden.rs`, which fail on the
 unpatched crate. Remove the fix with the same steps as above when upstream resolves page counters outside margin boxes.
 
+## fulgur-blitz: ligature text extraction (`fi` / `fl` / `ff`)
+
+Added 2026-12-12. Text drawn with a font that has ligatures (DejaVu has `fi`, `fl`, `ff`) looked right but
+`pdftotext` read "Ofcina" for "Oficina" and "fuxo" for "fluxo". Parley 0.6 shapes a ligature as one
+`LigatureStart` cluster that owns the glyph, followed by glyph-less `LigatureComponent` clusters for the other
+characters (`parley-0.6.0/src/layout/data.rs`, around line 750). `Cluster::text_range()` of the start cluster covers only
+the first character. fulgur-blitz pairs each glyph with its cluster's range (`ShapedGlyph.text_range`) and hands it to
+`krilla::text::KrillaGlyph`; Krilla 0.7 then writes `text[range]` to the ToUnicode CMap, so the ligature glyph mapped to
+"f" and the "i" was lost. Krilla itself is correct (it supports multi-character mappings) and is not patched.
+
+The fix is `annotated_glyphs` in `src/convert/mod.rs`, used by the three places that built the pairs
+(`convert/mod.rs`, `convert/inline_root.rs`, `convert/list_marker.rs`): for a ligature-start cluster it extends the range
+over the following component clusters. Only the text range changes; glyph ids, advances and layout are identical, so
+the page looks the same. Golden test `ligatures_keep_all_their_characters_in_the_extracted_text` in `tests/golden.rs`
+fails on the unpatched crate ("Ofcina fuxo afair"). Remove the fix when Fulgur/fulgur-blitz widens the range upstream.
+
 ## fulgur-blitz: per-side border colours
 
 `fulgur-blitz` 0.41.0 paints every side of a box's border with the top border colour
@@ -97,7 +113,7 @@ unpatched crate. Remove the fix with the same steps as above when upstream resol
 painter uses them, and it only takes the shared-stroke shortcuts when all four colours are equal.
 `Cargo.toml` selects it with `[patch.crates-io]`.
 
-`fulgur-blitz.diff` is the change (all four fixes) against the pristine release (`src/` only). Apply it to a fresh
+`fulgur-blitz.diff` is the change (all five fixes) against the pristine release (`src/` only). Apply it to a fresh
 `fulgur-blitz-0.41.0` checkout with `patch -p1 < fulgur-blitz.diff`.
 
 To regenerate it after editing `fulgur-blitz/src`, with the pristine source in `/tmp/orig/src`:
@@ -108,7 +124,7 @@ cp -R /tmp/orig/src a/src && cp -R <repo>/rust/patches/fulgur-blitz/src b/src
 diff -ruN a/src b/src | perl -pe 's/^((---|\+\+\+) [^\t]+)\t.*/$1/' > <repo>/rust/patches/fulgur-blitz.diff
 ```
 
-Remove the patch when upgrading fulgur to a release that fixes all four issues: delete the `[patch.crates-io]`
+Remove the patch when upgrading fulgur to a release that fixes all five issues: delete the `[patch.crates-io]`
 section from `Cargo.toml`, delete `rust/patches/`, and refresh `Cargo.lock`. The regression test
 `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` then guards the behaviour on the
 upstream engine.
