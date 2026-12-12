@@ -129,7 +129,7 @@ Not handled:
 - **Author `!important` on a border property** (cell, row or table) beats the rewritten value, because the values are written as inline style; that side is then not collapsed.
 - **Odd widths and alpha.** A 1px line sits wholly in one cell, Chrome splits it 0.5 + 0.5; the difference is half a pixel of line position. Where the two halves of a line meet, a viewer may show a faint seam at some zoom levels. A translucent border colour is painted once per half, so there is no overlap, but the join is the same colour only if both halves are.
 - **Row rounding.** Blitz rounds cell sizes to whole px, so at some rows a 1px step or gap appears in the line; unpatched has the same step. Explicit cell `width` values ignore the border (a Blitz limitation, also in `border-collapse: separate`), so such tables are a few px narrower than Chrome's.
-- **Separate tables**: `border-spacing` is not implemented by Blitz at all, so `border-collapse: separate` tables still draw cell borders with no gap.
+- **Separate tables**: `border-spacing` is implemented since 2026-12-12 (see "Patched blitz-dom: `border-spacing`" below); `collapse` ignores it, as in CSS.
 - **Cost.** A collapsed table is laid out twice. Release build, aarch64, same machine: `invoice` 47 -> 53 ms, `report-50-fixed` 167 -> 190 ms, `table-20k` (385 pages) 5.3 -> 9.3 s.
 - `tfoot` is not repeated on every page (Chrome does); that is a pagination difference, not a border one.
 
@@ -149,6 +149,10 @@ For every JPEG `<img>` found (local file or `data:`), htmlpdf reads the dimensio
 2. adds `width="<w>" height="<h>"` attributes **only when the element has neither**.
 
 Author values are never changed. Step 2 alone is not enough: with both attributes present, a CSS `width` still collapses the image (tested), which is the common case (`img.photo { width: 300px }`); the `aspect-ratio` is what fixes it, including `max-width`, `height`-only, percentage widths and class-based sizes. Nothing is reported. If fulgur fixes this upstream the regression test above fails, which is the signal to delete `fix_jpeg` in `src/assets.rs`.
+
+### Patched blitz-dom: `border-spacing`
+
+Added 2026-12-12. Blitz lays a table out as a grid and never read `border-spacing`, so `border-collapse: separate` tables (the default, with Blitz's own UA `table { border-spacing: 2px }`) had no space between cells. A vendored `blitz-dom` (`patches/blitz-dom`, diff `patches/blitz-dom.diff`) maps the horizontal / vertical spacing to the grid gap and adds the same amounts to the table padding for the outer edge, matching Chrome's cell positions; `border-collapse: collapse` ignores it. Details and tests: [`patches/README.md`](patches/README.md). Not covered: percentage / calc padding on the table. Remove it when upstream Blitz honours `border-spacing`.
 
 ## Building and testing
 

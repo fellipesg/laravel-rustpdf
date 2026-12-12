@@ -417,6 +417,52 @@ fn collapsed_borders_hold_across_a_page_break() {
     assert!(texts[0].contains("Item") && texts[1].contains("Item"), "the header repeats: {texts:?}");
 }
 
+/// `border-spacing` in the separate-borders model: the gap between cells, and the same gap between the
+/// outer cells and the table's edge. Chrome (getBoundingClientRect) puts the 3 x 2 cells of this table at
+/// x = 30 / 82 / 134 (each 42 wide) and y = 26 / 52 (each 20 high), so the 1px borders are centred on
+/// x = 30.5, 71.5, 82.5, 123.5, 134.5, 175.5 and y = 26.5, 45.5, 52.5, 71.5. Unpatched Blitz ignored
+/// `border-spacing` and packed the cells edge to edge (x = 20.5, 61.5, 62.5, ...).
+#[test]
+fn border_spacing_separates_cells_and_insets_the_outer_edges() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 }
+        table { border-spacing: 10px 6px; margin: 20px }
+        td { border: 1px solid #000; padding: 0; box-sizing: border-box; width: 42px; height: 20px }
+        </style></head><body><table><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table></body></html>"#;
+    let (xs, ys, _) = stroked_lines(&rendered(html, &json!({"default_fonts": false})), 1);
+    assert!(near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]), "vertical lines at {xs:?}");
+    assert!(near(&ys, &[26.5, 45.5, 52.5, 71.5]), "horizontal lines at {ys:?}");
+}
+
+/// The user-agent default (`table { border-spacing: 2px }`, as in Chrome) applies without any author
+/// rule, and `border-collapse: collapse` ignores `border-spacing` completely (the collapsed lines are
+/// the same as with no spacing at all).
+#[test]
+fn default_border_spacing_is_two_px_and_collapse_ignores_it() {
+    let html = |style: &str| {
+        format!(
+            r#"<!DOCTYPE html><html><head><style>
+            @page {{ margin: 0 }} body {{ margin: 0 }}
+            table {{ margin: 20px; {style} }}
+            td {{ border: 1px solid #000; padding: 0; box-sizing: border-box; width: 42px; height: 20px }}
+            </style></head><body><table><tr><td></td><td></td></tr></table></body></html>"#
+        )
+    };
+    let lines = |style: &str| {
+        let (xs, ys, _) = stroked_lines(&rendered(&html(style), &json!({"default_fonts": false})), 1);
+        (xs, ys)
+    };
+    // 2px all round: cells at x = 22..64 and 66..108, y = 22..42.
+    let (xs, ys) = lines("");
+    assert!(near(&xs, &[22.5, 63.5, 66.5, 107.5]), "default spacing, vertical lines at {xs:?}");
+    assert!(near(&ys, &[22.5, 41.5]), "default spacing, horizontal lines at {ys:?}");
+    // Collapsed: one shared line, spacing ignored.
+    let (xs, ys) = lines("border-collapse: collapse; border-spacing: 30px 30px");
+    let (xs0, ys0) = lines("border-collapse: collapse; border-spacing: 0");
+    assert!(near(&xs, &xs0) && near(&ys, &ys0), "collapse + spacing {xs:?} {ys:?} vs {xs0:?} {ys0:?}");
+    assert!(near(&xs, &[20.5, 62.5, 104.5]), "collapsed vertical lines at {xs:?}");
+}
+
 /// One text-showing operation on a page, in PDF user space with y measured from the page top.
 #[derive(Debug)]
 struct TextRun {

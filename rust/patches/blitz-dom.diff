@@ -1,0 +1,55 @@
+diff -ruN a/src/layout/table.rs b/src/layout/table.rs
+--- a/src/layout/table.rs
++++ b/src/layout/table.rs
+@@ -2,7 +2,10 @@
+ 
+ use markup5ever::local_name;
+ use style::values::specified::box_::{DisplayInside, DisplayOutside};
+-use style::{Atom, computed_values::table_layout::T as TableLayout};
++use style::{
++    Atom,
++    computed_values::{border_collapse::T as BorderCollapse, table_layout::T as TableLayout},
++};
+ use taffy::{
+     Dimension, LayoutPartialTree as _, ResolveOrZero, TrackSizingFunction, compute_leaf_layout,
+     style_helpers,
+@@ -62,6 +65,24 @@
+         TableLayout::Auto => false,
+     };
+ 
++    // `border-spacing` (separate-borders model only; with `border-collapse: collapse` it has no
++    // effect). Between cells it is the grid gap; it also applies between the outer cells and the
++    // table's own border edge, which Taffy has no concept of, so it is added to the table padding.
++    // Stylo's UA sheet (assets/default.css) gives `table` 2px, like Chrome.
++    if stylo_styles.clone_border_collapse() == BorderCollapse::Separate {
++        let spacing = stylo_styles.clone_border_spacing();
++        let horizontal = spacing.0.width.0.px();
++        let vertical = spacing.0.height.0.px();
++        style.gap = taffy::Size {
++            width: style_helpers::length(horizontal),
++            height: style_helpers::length(vertical),
++        };
++        add_to_length_padding(&mut style.padding.left, horizontal);
++        add_to_length_padding(&mut style.padding.right, horizontal);
++        add_to_length_padding(&mut style.padding.top, vertical);
++        add_to_length_padding(&mut style.padding.bottom, vertical);
++    }
++
+     drop(stylo_styles);
+ 
+     let mut column_sizes: Vec<taffy::Dimension> = Vec::new();
+@@ -95,6 +116,14 @@
+     (TableContext { style, items }, layout_children)
+ }
+ 
++/// Adds `extra` px to a padding side. Percentage / calc paddings (rare on a table) are left alone.
++fn add_to_length_padding(side: &mut taffy::LengthPercentage, extra: f32) {
++    let raw = side.into_raw();
++    if raw.tag() == taffy::CompactLength::LENGTH_TAG {
++        *side = style_helpers::length(raw.value() + extra);
++    }
++}
++
+ pub(crate) fn collect_table_cells(
+     doc: &mut BaseDocument,
+     node_id: usize,

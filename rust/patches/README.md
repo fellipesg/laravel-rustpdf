@@ -2,6 +2,8 @@
 
 `fulgur-blitz/` carries four fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse` and `counter(page)` / `counter(pages)` in `position: fixed` blocks. `fulgur-blitz.diff` is the combined change.
 
+`blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap. Its diff is `blitz-dom.diff`; see the last section.
+
 ## fulgur-blitz: margin-box default alignment
 
 `fulgur-blitz` 0.41.0 draws the text of every `@page` margin box at the top-left of the box rectangle. The
@@ -110,3 +112,32 @@ Remove the patch when upgrading fulgur to a release that fixes all four issues: 
 section from `Cargo.toml`, delete `rust/patches/`, and refresh `Cargo.lock`. The regression test
 `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` then guards the behaviour on the
 upstream engine.
+
+## blitz-dom: `border-spacing`
+
+Added 2026-12-12. `blitz-dom` 0.2.4 (`src/layout/table.rs`, `build_table_context`) lays a `<table>` out as a Taffy
+grid and builds the grid style from `stylo_taffy::to_taffy_style`, which has no notion of `border-spacing`: `gap` stays 0.
+Stylo computes `border-spacing` and Blitz's own UA sheet (`assets/default.css`) even sets `table { border-spacing: 2px;
+border-collapse: separate }` like Chrome, but nothing read it, so every `border-collapse: separate` table (the default!)
+had cells edge to edge. No upstream issue is known (searched DioxusLabs/blitz for "border-spacing", "table gap").
+
+The fix is in `build_table_context`, a few lines, only when the computed `border-collapse` is `separate`: the horizontal /
+vertical `border-spacing` becomes the grid `gap` (column gap / row gap), and, because CSS also puts the spacing between the
+outer cells and the table's border edge (Taffy has no such thing), the same amounts are added to the table's padding on the
+four sides (percentage / calc padding on a table is left alone). With `border-collapse: collapse` nothing is added, so the
+spacing is ignored as CSS requires; `fulgur-blitz/src/table_collapse.rs` needs no change (it forces the table padding to 0
+and rewrites the borders, and the 2111 `fulgur-blitz` unit tests still pass against the patched `blitz-dom`).
+
+`blitz-dom/` is the pristine crates.io source (only `.cargo-ok` dropped) plus that change; its `Cargo.toml` is untouched
+(there are no path dependencies), and `rust/Cargo.toml` selects it with `blitz-dom = { path = "patches/blitz-dom" }` in
+`[patch.crates-io]`. `Cargo.lock` changes by dropping the registry `source` / `checksum` of `blitz-dom`. `blitz-dom.diff` is the
+change against the pristine release, `src/` only; apply it to a fresh `blitz-dom-0.2.4` with `patch -p1 < blitz-dom.diff`.
+Regenerate it as for `fulgur-blitz` (pristine source in `/tmp/orig/src`, the patched one in `rust/patches/blitz-dom/src`).
+
+Effect: a default table now has 2px between cells and 2px at its edges, like Chrome. Of the benchmark fixtures only
+`fonts-images` has such a table (`invoice`, `report-*` and `table-20k` use `border-collapse: collapse`; `breaks` has
+`border-spacing: 0`); there the table is 4px taller and the second image / the following paragraph move accordingly, matching
+Chrome. Tests: golden `border_spacing_separates_cells_and_insets_the_outer_edges` and
+`default_border_spacing_is_two_px_and_collapse_ignores_it`, which fail without the patch. Remove it with the same steps as
+above (delete the `blitz-dom` line from `[patch.crates-io]` and `rust/patches/blitz-dom*`, refresh `Cargo.lock`) when upstream
+Blitz maps `border-spacing`.

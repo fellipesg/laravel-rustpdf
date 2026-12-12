@@ -39,3 +39,6 @@ panic = "unwind"
 # patches/fulgur-blitz.diff; drop this once a fulgur release fixes it.
 [patch.crates-io]
 fulgur-blitz = { path = "patches/fulgur-blitz" }
+# blitz-dom 0.2.4 with `border-spacing` mapped to the table grid gap (Blitz never read it);
+# the diff is patches/blitz-dom.diff.
+blitz-dom = { path = "patches/blitz-dom" }
