@@ -491,7 +491,28 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
      pub props: ColumnStyleProps,
  }
  
-@@ -615,7 +618,9 @@
+@@ -550,6 +553,20 @@
+ /// Parse a CSS declaration block (no surrounding braces) into
+ /// [`ColumnStyleProps`]. Invalid declarations drop silently; valid ones fill
+ /// their field. Last-declaration-wins within a block.
++/// `parse_entirely` for a declaration value that may be followed by `!important`: cssparser hands
++/// `parse_value` the tokens up to the `;`, `!important` included, so `page-break-inside: avoid !important`
++/// (every rule of the real-world previews) failed the exhaustion check and was dropped.
++fn parse_entirely_with_important<'i, 't, T>(
++    input: &mut Parser<'i, 't>,
++    f: impl for<'a> FnOnce(&mut Parser<'i, 'a>) -> Result<T, ParseError<'i, ()>>,
++) -> Result<T, ParseError<'i, ()>> {
++    input.parse_entirely(|input| {
++        let v = f(input)?;
++        let _ = input.try_parse(cssparser::parse_important);
++        Ok(v)
++    })
++}
++
+ pub(crate) fn parse_declaration_block(css: &str) -> ColumnStyleProps {
+     let mut props = ColumnStyleProps::default();
+     let mut input = ParserInput::new(css);
+@@ -615,7 +632,9 @@
              if let Ok(fill) = input.parse_entirely(parse_column_fill_value) {
                  self.props.fill = Some(fill);
              }
@@ -502,7 +523,35 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
              // `break-inside` (CSS Fragmentation Level 3) maps
              // `avoid-page` / `avoid-column` / `avoid` all onto
              // [`BreakInside::Avoid`]: fulgur's fragmentation model only
-@@ -870,6 +875,33 @@
+@@ -623,23 +642,23 @@
+             // flavours collapse into a single lattice point. `auto` is the
+             // initial value; unknown idents drop the declaration silently
+             // so siblings keep applying.
+-            if let Ok(bi) = input.parse_entirely(parse_break_inside_value) {
++            if let Ok(bi) = parse_entirely_with_important(input, parse_break_inside_value) {
+                 self.props.break_inside = Some(bi);
+             }
+         } else if name.eq_ignore_ascii_case("break-after")
+             || name.eq_ignore_ascii_case("page-break-after")
+         {
+-            if let Ok(v) = input.parse_entirely(parse_break_after_value) {
++            if let Ok(v) = parse_entirely_with_important(input, parse_break_after_value) {
+                 self.props.break_after = Some(v);
+             }
+         } else if name.eq_ignore_ascii_case("break-before")
+             || name.eq_ignore_ascii_case("page-break-before")
+         {
+-            if let Ok(v) = input.parse_entirely(parse_break_before_value) {
++            if let Ok(v) = parse_entirely_with_important(input, parse_break_before_value) {
+                 self.props.break_before = Some(v);
+             }
+         } else if name.eq_ignore_ascii_case("page") {
+-            if let Ok(v) = input.parse_entirely(parse_page_value) {
++            if let Ok(v) = parse_entirely_with_important(input, parse_page_value) {
+                 self.props.page = Some(v);
+             }
+         } else {
+@@ -870,6 +889,33 @@
      })
  }
  
@@ -536,7 +585,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
  /// Match a complex selector against `node`, given `node`'s previous *element*
  /// sibling (the nearest preceding sibling that is an element, or `None` when
  /// there is none — text/comment siblings are skipped by the caller).
-@@ -973,7 +1005,7 @@
+@@ -973,7 +1019,7 @@
  }
  
  impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
@@ -545,7 +594,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
      type QualifiedRule = ();
      type Error = ();
  
-@@ -990,14 +1022,31 @@
+@@ -990,14 +1036,31 @@
          let raw = input.slice_from(start);
          let selectors = parse_selector_list(raw);
          if selectors.is_empty() {
@@ -580,7 +629,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
          _start: &cssparser::ParserState,
          input: &mut Parser<'i, 't>,
      ) -> Result<Self::QualifiedRule, ParseError<'i, ()>> {
-@@ -1008,7 +1057,7 @@
+@@ -1008,7 +1071,7 @@
              let _ = item;
          }
          if !props.is_empty() {
@@ -589,7 +638,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
          }
          Ok(())
      }
-@@ -1066,6 +1115,7 @@
+@@ -1066,6 +1129,7 @@
                  .selectors
                  .iter()
                  .any(|sel| matches_complex_with_prev(sel, node, previous_element_sibling))
@@ -597,7 +646,22 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
              {
                  props.merge(rule.props.clone());
              }
-@@ -2723,5 +2773,25 @@
+@@ -1165,6 +1229,14 @@
+     // -------- break-inside (fulgur-ftp) --------
+ 
+     #[test]
++    fn important_after_a_break_value_does_not_drop_the_declaration() {
++        let p = parse_declaration_block("page-break-inside: avoid !important; page-break-after: always ! important; break-before: page!important");
++        assert_eq!(p.break_inside, Some(BreakInside::Avoid));
++        assert_eq!(p.break_after, Some(BreakAfter::Page));
++        assert_eq!(p.break_before, Some(BreakBefore::Page));
++    }
++
++    #[test]
+     fn parse_break_inside_avoid_inline() {
+         let props = parse_declaration_block("break-inside: avoid;");
+         assert_eq!(props.break_inside, Some(BreakInside::Avoid));
+@@ -2723,5 +2795,25 @@
              1,
              "the selector before a trailing comma must be returned"
          );

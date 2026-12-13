@@ -6,6 +6,10 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ### Fixed
 
+- Tables with `width: 100%` in a padded container (the Bootstrap `.container`) are as wide as the container's content box; they were wider by its padding (30px past the right edge).
+- `max-width` on a table cell is ignored, as in browsers (`.notes-column { max-width: 50% }` made a 50% column half as wide).
+- A `table-layout: fixed` table whose column widths add up to less than its width shares the surplus like Chrome (two `40%` cells of a 100% table fill it; the `tr` bar was 80% wide).
+- `page-break-inside: avoid !important` (and the other break properties with `!important`) is honoured; it was dropped, so blocks written that way were cut at a page break.
 - A `<br>` that ends a block or a table cell no longer adds an empty line (`a<br>` is one line, `a<br><br>` two), as in browsers. Every address cell of the real-world invoices ended with one, so rows were a line too tall and documents ran onto extra pages. (A block holding only a `<br>` is still two lines; Chrome has one.)
 - `text-transform: uppercase | lowercase | capitalize` is applied (inherited by table cells from `tr` / `table`): the text drawn and the text layer of the PDF hold the transformed text, like Chrome.
 - An `inline-block` with text (a badge such as "BILLING TYPE:") sits on the baseline of its last line, so its margin box is inside the line and the next block no longer starts under it. It used to hang over the next block.

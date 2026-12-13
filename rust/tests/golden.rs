@@ -1393,3 +1393,87 @@ fn helvetica_and_arial_use_liberation_sans_with_helvetica_metrics() {
     assert!(base_font_names(&pdf).iter().all(|n| !n.contains("Liberation")), "{:?}", base_font_names(&pdf));
     assert!((text_runs(&pdf)[0].width - 153.0).abs() < 1.5);
 }
+
+/// `width: 100%` (or `width="100%"`) of a table is relative to the content box of its container, and
+/// `max-width` has no effect on a table cell. In the Bootstrap invoices the tables sit in a `.container`
+/// with `padding: 0 15px` and `box-sizing: border-box`: they were as wide as the container's border box
+/// (30px past the right edge) and `.notes-column { max-width: 50% }` made the 50% column half as wide.
+/// Chrome (getBoundingClientRect, container 725px, padding 15px): table x = 15, width 695; cells
+/// 243.3 / 104.2 / 347.5, the last at x = 362.5.
+#[test]
+fn a_full_width_table_fills_the_content_box_of_a_padded_container_and_cells_ignore_max_width() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } * { box-sizing: border-box } body { margin: 0 }
+        .c { padding: 0 15px; width: 725px } table { border-collapse: collapse } td { padding: 0; height: 20px }
+        td:nth-child(1){background:#f00} td:nth-child(2){background:#0f0} td:nth-child(3){background:#00f}
+        </style></head><body><div class="c">
+        <table width="100%"><tr><td width="35%"></td><td width="15%"></td><td width="50%" style="max-width:50%"></td></tr></table>
+        </div></body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    let cells = band(&rects, 0, 0);
+    widths_are(&cells, &[243.3, 104.2, 347.5]);
+    assert!((cells[0].0 - 15.0).abs() < 1.5, "table starts at the content edge: {cells:?}");
+}
+
+/// `table-layout: fixed` with columns that ask for less than the table (the real-world preview bar: two cells of
+/// 40% and 40% in a `width: 100%` table, so the green `tr` bar was 80% wide): the surplus goes to the fixed
+/// columns in proportion, percentages keep their share, or, with only percentages, to those in proportion.
+/// Chrome (800px table): 40% + 40% gives 400 / 400; 30% + 100px gives 240 / 560; 200px + 100px + auto gives
+/// 200 / 100 / 500; 20% + 50px + 50px gives 160 / 320 / 320.
+#[test]
+fn a_fixed_layout_table_shares_the_surplus_like_chrome() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 } table { table-layout: fixed; border-collapse: collapse; width: 800px; margin: 0 0 10px 0 }
+        td { padding: 0; height: 20px } td:nth-child(1){background:#f00} td:nth-child(2){background:#0f0} td:nth-child(3){background:#00f}
+        </style></head><body>
+        <table><tr><td style="width:40%"></td><td style="width:40%"></td></tr></table>
+        <table><tr><td style="width:30%"></td><td style="width:100px"></td></tr></table>
+        <table><tr><td style="width:200px"></td><td style="width:100px"></td><td></td></tr></table>
+        <table><tr><td style="width:20%"></td><td style="width:50px"></td><td style="width:50px"></td></tr></table>
+        </body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    widths_are(&band(&rects, 0, 0), &[400.0, 400.0]);
+    widths_are(&band(&rects, 1, 0), &[240.0, 560.0]);
+    widths_are(&band(&rects, 2, 0), &[200.0, 100.0, 500.0]);
+    widths_are(&band(&rects, 3, 0), &[160.0, 320.0, 320.0]);
+}
+
+/// A block that is split by a page break and whose last child ends on the new page keeps its own bottom
+/// padding and border, and its next sibling keeps the margin between them. The real-world service
+/// descriptions (`.service-description-item { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px
+/// solid }`) lost 7px + 8px at the break: "Winterizer" sat on the separator line of the item above.
+/// Chrome: boxes 49px tall (title 20 + 3 margin + 19 + 6 padding + 1 border) 57px apart.
+#[test]
+fn items_after_a_page_break_keep_their_padding_border_and_margin() {
+    // `page-break-inside: avoid !important` (the real-world spelling; `!important` made it be dropped) keeps
+    // every item whole; without it the item on the break is cut and the next one must still be 57px on.
+    for inside in ["page-break-inside: avoid !important", "color: #000"] {
+        let html = format!(
+            r#"<!DOCTYPE html><html><head><style>
+        @page {{ size: letter; margin: 0 }} body {{ margin: 0 }}
+        .item {{ margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #000; background: #0f0; {inside} }}
+        .t {{ height: 20px; margin-bottom: 3px }} .p {{ height: 19px }}
+        </style></head><body><div style="height:960px"></div>
+        <div class="section"><div class="item"><div class="t"></div><div class="p"></div></div>
+        <div class="item"><div class="t"></div><div class="p"></div></div>
+        <div class="item"><div class="t"></div><div class="p"></div></div>
+        <div class="item"><div class="t"></div><div class="p"></div></div></div></body></html>"#
+        );
+        let pdf = rendered(&html, &json!({"default_fonts": false}));
+        let mut ys: Vec<(f32, f32)> = filled_rects(&pdf, 2)
+            .into_iter()
+            .filter(|(_, c)| (c[1] - 1.0).abs() < 0.01 && c[0] < 0.01)
+            .map(|(r, _)| (r[1], r[3]))
+            .filter(|(_, h)| *h > 47.0)
+            .collect();
+        ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(ys.len() >= 2, "{inside}: whole items on page 2: {ys:?}");
+        // Chrome: each box is 49px (the border is stroked over the last px), 57px apart.
+        for w in ys.windows(2) {
+            assert!((w[1].0 - w[0].0 - 57.0).abs() < 1.5, "{inside}: 57px between the boxes: {ys:?}");
+        }
+        if inside.starts_with("page-break") {
+            assert!((ys[0].0 - 0.0).abs() < 1.0, "{inside}: the first item on page 2 starts at the top: {ys:?}");
+        }
+    }
+}

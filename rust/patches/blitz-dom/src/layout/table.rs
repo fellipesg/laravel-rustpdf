@@ -357,6 +357,10 @@ pub(crate) fn collect_table_cells(
                 end: style_helpers::span(rowspan),
             };
             style.size.width = style_helpers::auto();
+            // `max-width` has no defined meaning on a table cell and browsers ignore it; as a grid item
+            // it would cap the cell at that share of its column (`.notes-column { max-width: 50% }` made
+            // a 50% column half as wide as it should be).
+            style.max_size.width = style_helpers::auto();
             // CSS: a table cell's `height` is a minimum. As a fixed height it would also stop a
             // `rowspan` cell from stretching over the rows it spans (and clip content that needs more).
             if style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
@@ -558,6 +562,23 @@ fn fixed_columns(specs: &[ColumnSpec], avail: f32) -> Vec<f32> {
                 *w = share;
             }
         }
+    } else {
+        // The columns ask for less than the table: the surplus goes to the fixed (px) columns in
+        // proportion to their width, percentages keep their share; with only percentages, to those
+        // in proportion (Chrome: 40% + 40% of 800 is 400 + 400; 30% + 100px is 240 + 560).
+        let surplus = avail - widths.iter().sum::<f32>();
+        if surplus > 0.0 {
+            let fixed_total: f32 = widths.iter().zip(specs).filter(|(_, s)| matches!(s, ColumnSpec::Fixed(_))).map(|(w, _)| *w).sum();
+            let target = |s: &ColumnSpec| if fixed_total > 0.0 { matches!(s, ColumnSpec::Fixed(_)) } else { true };
+            let basis: f32 = widths.iter().zip(specs).filter(|(_, s)| target(s)).map(|(w, _)| *w).sum();
+            if basis > 0.0 {
+                for (w, s) in widths.iter_mut().zip(specs) {
+                    if target(s) {
+                        *w += surplus * *w / basis;
+                    }
+                }
+            }
+        }
     }
     widths
 }
@@ -577,7 +598,14 @@ pub(crate) fn compute_table_layout(
     let mut container = None;
     if n > 0 {
         let style = &ctx.style;
-        let parent_w = inputs.parent_size.width;
+        // Percentages (`width: 100%`) are relative to the containing block's content width. Taffy's
+        // block layout hands a child `parent_size` = the container's border box, but the definite
+        // available width is its content box: a `width: 100%` table in a padded `.container` was
+        // wider than the container by its padding (30px in the Bootstrap invoices).
+        let parent_w = match (inputs.parent_size.width, inputs.available_space.width) {
+            (Some(p), AvailableSpace::Definite(a)) if a < p => Some(a),
+            (p, _) => p,
+        };
         let padding = style.padding.resolve_or_zero(parent_w, resolve_calc_value);
         let border = style.border.resolve_or_zero(parent_w, resolve_calc_value);
         let pb = padding.left + padding.right + border.left + border.right;

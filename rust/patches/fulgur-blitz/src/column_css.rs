@@ -553,6 +553,20 @@ fn parse_page_value<'i>(input: &mut Parser<'i, '_>) -> Result<PageName, ParseErr
 /// Parse a CSS declaration block (no surrounding braces) into
 /// [`ColumnStyleProps`]. Invalid declarations drop silently; valid ones fill
 /// their field. Last-declaration-wins within a block.
+/// `parse_entirely` for a declaration value that may be followed by `!important`: cssparser hands
+/// `parse_value` the tokens up to the `;`, `!important` included, so `page-break-inside: avoid !important`
+/// (every rule of the real-world previews) failed the exhaustion check and was dropped.
+fn parse_entirely_with_important<'i, 't, T>(
+    input: &mut Parser<'i, 't>,
+    f: impl for<'a> FnOnce(&mut Parser<'i, 'a>) -> Result<T, ParseError<'i, ()>>,
+) -> Result<T, ParseError<'i, ()>> {
+    input.parse_entirely(|input| {
+        let v = f(input)?;
+        let _ = input.try_parse(cssparser::parse_important);
+        Ok(v)
+    })
+}
+
 pub(crate) fn parse_declaration_block(css: &str) -> ColumnStyleProps {
     let mut props = ColumnStyleProps::default();
     let mut input = ParserInput::new(css);
@@ -628,23 +642,23 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
             // flavours collapse into a single lattice point. `auto` is the
             // initial value; unknown idents drop the declaration silently
             // so siblings keep applying.
-            if let Ok(bi) = input.parse_entirely(parse_break_inside_value) {
+            if let Ok(bi) = parse_entirely_with_important(input, parse_break_inside_value) {
                 self.props.break_inside = Some(bi);
             }
         } else if name.eq_ignore_ascii_case("break-after")
             || name.eq_ignore_ascii_case("page-break-after")
         {
-            if let Ok(v) = input.parse_entirely(parse_break_after_value) {
+            if let Ok(v) = parse_entirely_with_important(input, parse_break_after_value) {
                 self.props.break_after = Some(v);
             }
         } else if name.eq_ignore_ascii_case("break-before")
             || name.eq_ignore_ascii_case("page-break-before")
         {
-            if let Ok(v) = input.parse_entirely(parse_break_before_value) {
+            if let Ok(v) = parse_entirely_with_important(input, parse_break_before_value) {
                 self.props.break_before = Some(v);
             }
         } else if name.eq_ignore_ascii_case("page") {
-            if let Ok(v) = input.parse_entirely(parse_page_value) {
+            if let Ok(v) = parse_entirely_with_important(input, parse_page_value) {
                 self.props.page = Some(v);
             }
         } else {
@@ -1213,6 +1227,14 @@ mod tests {
     }
 
     // -------- break-inside (fulgur-ftp) --------
+
+    #[test]
+    fn important_after_a_break_value_does_not_drop_the_declaration() {
+        let p = parse_declaration_block("page-break-inside: avoid !important; page-break-after: always ! important; break-before: page!important");
+        assert_eq!(p.break_inside, Some(BreakInside::Avoid));
+        assert_eq!(p.break_after, Some(BreakAfter::Page));
+        assert_eq!(p.break_before, Some(BreakBefore::Page));
+    }
 
     #[test]
     fn parse_break_inside_avoid_inline() {

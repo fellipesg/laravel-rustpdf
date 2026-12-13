@@ -119,6 +119,10 @@ An audit of the 18 real-world cases against wkhtmltopdf (text diff with `pdftote
 
 Five more differences from the audit of the real-world cases (details and Chrome numbers in `rust/patches/README.md`): a trailing `<br>` (every address cell) added an empty line, so rows were 12px too tall and invoices ran onto extra pages; `text-transform` was ignored (text layer too); an `inline-block` badge hung over the next block (its baseline was not the box's bottom, and Parley's line did not make room); the Good / Better / Best cards were laid out sideways (a `table-row-group` outside a table became a flex-like row); and `Helvetica` / `Arial` fell to DejaVu Sans, 12% wider. All five are fixed (the font one by embedding Liberation Sans, OFL). Cost: the binary is 1.6 MB larger; no measurable time change.
 
+## 2026-12-13 (4): table widths, `!important` breaks
+
+Real HTML again: tables were 30px too wide in a padded container, a `max-width: 50%` cell was half its column, a fixed-layout `tr` bar was 80% wide, and every `page-break-inside: avoid !important` was ignored (cssparser leaves `!important` in the value). All four fixed (`rust/patches/README.md`). Not changed: the blank pages that `page-break-before: always` + `page-break-after: always` on an empty div give (Chrome gives them too, wkhtmltopdf collapses them; see the CHANGELOG discussion and `rust/patches/README.md`), and the inline-block that sits in the middle of a paragraph (the next line of that paragraph still overlaps it).
+
 ## Limitations
 
 - One machine, one Docker VM (see the environment block). Absolute numbers are for comparison between engines in the same run only.
