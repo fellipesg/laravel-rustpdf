@@ -13,6 +13,7 @@ use style::{
     values::{
         computed::{Content, ContentItem, Display},
         specified::box_::{DisplayInside, DisplayOutside},
+        specified::text::TextTransformCase,
     },
 };
 
@@ -712,6 +713,108 @@ pub(crate) fn find_inline_layout_embedded_boxes(
     }
 }
 
+/// `text-transform: capitalize`: the first letter of every word in upper case (a word starts after
+/// anything that is not a letter, a digit or an apostrophe: "pre-emergent" is "Pre-Emergent",
+/// "don't" is "Don't").
+fn capitalize_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at_start = true;
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            if at_start {
+                out.extend(c.to_uppercase());
+            } else {
+                out.push(c);
+            }
+            at_start = false;
+        } else {
+            out.push(c);
+            if !matches!(c, '\'' | '\u{2019}') {
+                at_start = true;
+            }
+        }
+    }
+    out
+}
+
+thread_local! {
+    /// Node id of the `<br>` that ends the inline context being built, which must not break a line.
+    static SKIP_TRAILING_BR: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// The `<br>` that is the last content of the inline context rooted at `root_id`, when something
+/// else (text, an inline box or another `<br>`) comes before it. White space after it does not count.
+fn trailing_br_id(nodes: &Slab<Node>, root_id: usize) -> Option<usize> {
+    #[derive(Clone, Copy)]
+    enum Item {
+        Content,
+        Br(usize),
+    }
+    fn walk(nodes: &Slab<Node>, id: usize, out: &mut Vec<Item>, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        let node = &nodes[id];
+        match &node.data {
+            NodeData::Text(t) => {
+                if !t.content.chars().all(|c| c.is_ascii_whitespace()) {
+                    out.push(Item::Content);
+                }
+            }
+            NodeData::Element(el) | NodeData::AnonymousBlock(el) => {
+                let display = node.display_style().unwrap_or(Display::inline());
+                match (display.outside(), display.inside()) {
+                    (DisplayOutside::None, DisplayInside::None) => {}
+                    (DisplayOutside::None, DisplayInside::Contents) => {
+                        for &c in &node.children {
+                            walk(nodes, c, out, depth + 1);
+                        }
+                    }
+                    (DisplayOutside::Inline, DisplayInside::Flow) => {
+                        if el.name.local == local_name!("br") {
+                            out.push(Item::Br(id));
+                        } else if el.name.local == local_name!("img")
+                            || el.name.local == local_name!("svg")
+                            || el.name.local == local_name!("input")
+                            || el.name.local == local_name!("textarea")
+                            || el.name.local == local_name!("button")
+                        {
+                            out.push(Item::Content);
+                        } else {
+                            if let Some(b) = node.before {
+                                walk(nodes, b, out, depth + 1);
+                            }
+                            for &c in &node.children {
+                                walk(nodes, c, out, depth + 1);
+                            }
+                            if let Some(a) = node.after {
+                                walk(nodes, a, out, depth + 1);
+                            }
+                        }
+                    }
+                    _ => out.push(Item::Content),
+                }
+            }
+            _ => {}
+        }
+    }
+    let root = &nodes[root_id];
+    let mut items = Vec::new();
+    if let Some(b) = root.before {
+        walk(nodes, b, &mut items, 0);
+    }
+    for &c in &root.children {
+        walk(nodes, c, &mut items, 0);
+    }
+    if let Some(a) = root.after {
+        walk(nodes, a, &mut items, 0);
+    }
+    match items.as_slice() {
+        [.., _, Item::Br(id)] => Some(*id),
+        _ => None,
+    }
+}
+
 pub(crate) fn build_inline_layout_into(
     nodes: &Slab<Node>,
     layout_ctx: &mut LayoutContext<TextBrush>,
@@ -759,6 +862,11 @@ pub(crate) fn build_inline_layout_into(
         }
     };
 
+    // A `<br>` that ends the inline context (after some content) does not start a new line:
+    // `a<br>` is one line in a browser (`a<br><br>` two). Parley would add an empty line for the
+    // trailing "\n", so that one `<br>` is skipped.
+    SKIP_TRAILING_BR.with(|c| c.set(trailing_br_id(nodes, inline_context_root_node_id)));
+
     if let Some(before_id) = root_node.before {
         build_inline_layout_recursive(
             &mut builder,
@@ -790,6 +898,7 @@ pub(crate) fn build_inline_layout_into(
         );
     }
 
+    SKIP_TRAILING_BR.with(|c| c.set(None));
     text_layout.text = builder.build_into(&mut text_layout.layout);
     return;
 
@@ -860,6 +969,9 @@ pub(crate) fn build_inline_layout_into(
                                 height: 0.0,
                             });
                         } else if *tag_name == local_name!("br") {
+                            if SKIP_TRAILING_BR.with(|c| c.get()) == Some(node_id) {
+                                return;
+                            }
                             // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
                             // TODO: update span id for br spans
                             builder.push_style_modification_span(&[]);
@@ -941,7 +1053,18 @@ pub(crate) fn build_inline_layout_into(
             NodeData::Text(data) => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
                 // dbg!(&data.content);
-                builder.push_text(&data.content);
+                // `text-transform` (inherited): the text is transformed before shaping, so the glyphs
+                // and the extracted text are the transformed ones, as in a browser.
+                let case = nodes[parent_id]
+                    .primary_styles()
+                    .or_else(|| nodes[parent_id].parent.and_then(|p| nodes[p].primary_styles()))
+                    .map(|s| s.get_inherited_text().text_transform.case());
+                match case {
+                    Some(TextTransformCase::Uppercase) => builder.push_text(&data.content.to_uppercase()),
+                    Some(TextTransformCase::Lowercase) => builder.push_text(&data.content.to_lowercase()),
+                    Some(TextTransformCase::Capitalize) => builder.push_text(&capitalize_words(&data.content)),
+                    _ => builder.push_text(&data.content),
+                }
             }
             NodeData::Comment => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);

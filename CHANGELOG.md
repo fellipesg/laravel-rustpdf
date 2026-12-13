@@ -6,6 +6,10 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ### Fixed
 
+- A `<br>` that ends a block or a table cell no longer adds an empty line (`a<br>` is one line, `a<br><br>` two), as in browsers. Every address cell of the real-world invoices ended with one, so rows were a line too tall and documents ran onto extra pages. (A block holding only a `<br>` is still two lines; Chrome has one.)
+- `text-transform: uppercase | lowercase | capitalize` is applied (inherited by table cells from `tr` / `table`): the text drawn and the text layer of the PDF hold the transformed text, like Chrome.
+- An `inline-block` with text (a badge such as "BILLING TYPE:") sits on the baseline of its last line, so its margin box is inside the line and the next block no longer starts under it. It used to hang over the next block.
+- The children of a `display: table-row-group` / `table-header-group` / `table-footer-group` outside a real table stack in one anonymous cell (CSS 2.1 17.2.1) instead of being laid out side by side (the "Good / Better / Best" package cards).
 - `background` on `<tr>`, `<tbody>` / `<thead>` / `<tfoot>` and `<col>` / `<colgroup>` is now painted (behind the cells, not in `border-spacing`). Header bars written as `tr { background: #0be440; color: #fff }` were white on white.
 - Table column widths follow CSS: percentage and fixed `width`s of every row count (not only the first), a column is never narrower than its content, a `width: 100%` table is 100% wide and the surplus is shared like Chrome, and `table-layout: fixed` uses the first row. Text no longer overlaps in tables with percentage columns.
 - An element with `position: running(name)` is taken out of the normal flow: the content after it no longer moves down by its height (the margin box still shows it). It spans the whole width between the page margins when it is the only box on its edge.
@@ -18,6 +22,7 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ### Changed (may alter existing PDFs)
 
+- Text set in `Helvetica`, `Arial` or `Helvetica Neue` is drawn with the embedded Liberation Sans (Helvetica / Arial metrics, SIL OFL; the binary grows by 1.6 MB) instead of DejaVu Sans, which is about 12% wider; lines wrap and pages break accordingly. `sans-serif` and documents that do not name these families are unchanged.
 - Tables whose cells have a `width` (px or %) are laid out with the new column algorithm: a table that used to come out narrower than its `width` is now as wide as asked, and fixed cell widths include the cell's border and padding as in `content-box`.
 
 ## 0.2.0 — 2026-12-12

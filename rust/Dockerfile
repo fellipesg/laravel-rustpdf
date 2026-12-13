@@ -12,5 +12,5 @@ RUN cargo build --release --locked && strip target/release/htmlpdf
 
 FROM scratch
 COPY --from=build /src/target/release/htmlpdf /htmlpdf
-COPY LICENSE THIRD_PARTY_NOTICES.md assets/fonts/dejavu/LICENSE-DejaVu.txt /licenses/
+COPY LICENSE THIRD_PARTY_NOTICES.md assets/fonts/dejavu/LICENSE-DejaVu.txt assets/fonts/liberation/LICENSE-Liberation.txt /licenses/
 ENTRYPOINT ["/htmlpdf"]

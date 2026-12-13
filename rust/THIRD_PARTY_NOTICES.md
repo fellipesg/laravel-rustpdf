@@ -15,6 +15,12 @@ In short: the fonts are derived from Bitstream Vera (Copyright (c) 2003 Bitstrea
 
 The fonts are provided "as is", without warranty. The licence file is authoritative.
 
+## Fonts: Liberation Sans
+
+Liberation Sans 2.1.5 (Regular, Bold, Italic, Bold Italic; Copyright (c) 2012 Red Hat, Inc., with Reserved Font Name Liberation; digitized data (c) 2010 Google Corporation) is embedded unmodified and drawn for the named families `Helvetica`, `Arial` and `Helvetica Neue`, whose metrics it matches. It is licensed under the SIL Open Font License 1.1; the full text is in `assets/fonts/liberation/LICENSE-Liberation.txt` (shipped in the Docker image as `/licenses/LICENSE-Liberation.txt`).
+
+In short: the fonts may be used, embedded and redistributed with software (MIT included) as long as they are not sold by themselves, the copyright notice and licence are kept with them, and modified versions do not use the Reserved Font Name. htmlpdf does not modify the fonts. The licence does not apply to documents made with the fonts (the PDFs htmlpdf writes embed subsets of them). The licence file is authoritative.
+
 ## Rust crates
 
 All dependencies are compiled in statically. The exact set and versions are pinned in `Cargo.lock`. By declared licence, they are almost entirely MIT, Apache-2.0, BSD-2/3-Clause, Zlib, ISC, Unlicense, Unicode-3.0 or combinations of these ("MIT OR Apache-2.0" being the most common). Each crate's licence text is in its published source on crates.io.

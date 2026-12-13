@@ -1,3 +1,294 @@
+diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
+--- a/src/layout/construct.rs
++++ b/src/layout/construct.rs
+@@ -13,6 +13,7 @@
+     values::{
+         computed::{Content, ContentItem, Display},
+         specified::box_::{DisplayInside, DisplayOutside},
++        specified::text::TextTransformCase,
+     },
+ };
+ 
+@@ -712,6 +713,108 @@
+     }
+ }
+ 
++/// `text-transform: capitalize`: the first letter of every word in upper case (a word starts after
++/// anything that is not a letter, a digit or an apostrophe: "pre-emergent" is "Pre-Emergent",
++/// "don't" is "Don't").
++fn capitalize_words(text: &str) -> String {
++    let mut out = String::with_capacity(text.len());
++    let mut at_start = true;
++    for c in text.chars() {
++        if c.is_alphanumeric() {
++            if at_start {
++                out.extend(c.to_uppercase());
++            } else {
++                out.push(c);
++            }
++            at_start = false;
++        } else {
++            out.push(c);
++            if !matches!(c, '\'' | '\u{2019}') {
++                at_start = true;
++            }
++        }
++    }
++    out
++}
++
++thread_local! {
++    /// Node id of the `<br>` that ends the inline context being built, which must not break a line.
++    static SKIP_TRAILING_BR: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
++}
++
++/// The `<br>` that is the last content of the inline context rooted at `root_id`, when something
++/// else (text, an inline box or another `<br>`) comes before it. White space after it does not count.
++fn trailing_br_id(nodes: &Slab<Node>, root_id: usize) -> Option<usize> {
++    #[derive(Clone, Copy)]
++    enum Item {
++        Content,
++        Br(usize),
++    }
++    fn walk(nodes: &Slab<Node>, id: usize, out: &mut Vec<Item>, depth: usize) {
++        if depth > 64 {
++            return;
++        }
++        let node = &nodes[id];
++        match &node.data {
++            NodeData::Text(t) => {
++                if !t.content.chars().all(|c| c.is_ascii_whitespace()) {
++                    out.push(Item::Content);
++                }
++            }
++            NodeData::Element(el) | NodeData::AnonymousBlock(el) => {
++                let display = node.display_style().unwrap_or(Display::inline());
++                match (display.outside(), display.inside()) {
++                    (DisplayOutside::None, DisplayInside::None) => {}
++                    (DisplayOutside::None, DisplayInside::Contents) => {
++                        for &c in &node.children {
++                            walk(nodes, c, out, depth + 1);
++                        }
++                    }
++                    (DisplayOutside::Inline, DisplayInside::Flow) => {
++                        if el.name.local == local_name!("br") {
++                            out.push(Item::Br(id));
++                        } else if el.name.local == local_name!("img")
++                            || el.name.local == local_name!("svg")
++                            || el.name.local == local_name!("input")
++                            || el.name.local == local_name!("textarea")
++                            || el.name.local == local_name!("button")
++                        {
++                            out.push(Item::Content);
++                        } else {
++                            if let Some(b) = node.before {
++                                walk(nodes, b, out, depth + 1);
++                            }
++                            for &c in &node.children {
++                                walk(nodes, c, out, depth + 1);
++                            }
++                            if let Some(a) = node.after {
++                                walk(nodes, a, out, depth + 1);
++                            }
++                        }
++                    }
++                    _ => out.push(Item::Content),
++                }
++            }
++            _ => {}
++        }
++    }
++    let root = &nodes[root_id];
++    let mut items = Vec::new();
++    if let Some(b) = root.before {
++        walk(nodes, b, &mut items, 0);
++    }
++    for &c in &root.children {
++        walk(nodes, c, &mut items, 0);
++    }
++    if let Some(a) = root.after {
++        walk(nodes, a, &mut items, 0);
++    }
++    match items.as_slice() {
++        [.., _, Item::Br(id)] => Some(*id),
++        _ => None,
++    }
++}
++
+ pub(crate) fn build_inline_layout_into(
+     nodes: &Slab<Node>,
+     layout_ctx: &mut LayoutContext<TextBrush>,
+@@ -759,6 +862,11 @@
+         }
+     };
+ 
++    // A `<br>` that ends the inline context (after some content) does not start a new line:
++    // `a<br>` is one line in a browser (`a<br><br>` two). Parley would add an empty line for the
++    // trailing "\n", so that one `<br>` is skipped.
++    SKIP_TRAILING_BR.with(|c| c.set(trailing_br_id(nodes, inline_context_root_node_id)));
++
+     if let Some(before_id) = root_node.before {
+         build_inline_layout_recursive(
+             &mut builder,
+@@ -790,6 +898,7 @@
+         );
+     }
+ 
++    SKIP_TRAILING_BR.with(|c| c.set(None));
+     text_layout.text = builder.build_into(&mut text_layout.layout);
+     return;
+ 
+@@ -860,6 +969,9 @@
+                                 height: 0.0,
+                             });
+                         } else if *tag_name == local_name!("br") {
++                            if SKIP_TRAILING_BR.with(|c| c.get()) == Some(node_id) {
++                                return;
++                            }
+                             // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+                             // TODO: update span id for br spans
+                             builder.push_style_modification_span(&[]);
+@@ -941,7 +1053,18 @@
+             NodeData::Text(data) => {
+                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+                 // dbg!(&data.content);
+-                builder.push_text(&data.content);
++                // `text-transform` (inherited): the text is transformed before shaping, so the glyphs
++                // and the extracted text are the transformed ones, as in a browser.
++                let case = nodes[parent_id]
++                    .primary_styles()
++                    .or_else(|| nodes[parent_id].parent.and_then(|p| nodes[p].primary_styles()))
++                    .map(|s| s.get_inherited_text().text_transform.case());
++                match case {
++                    Some(TextTransformCase::Uppercase) => builder.push_text(&data.content.to_uppercase()),
++                    Some(TextTransformCase::Lowercase) => builder.push_text(&data.content.to_lowercase()),
++                    Some(TextTransformCase::Capitalize) => builder.push_text(&capitalize_words(&data.content)),
++                    _ => builder.push_text(&data.content),
++                }
+             }
+             NodeData::Comment => {
+                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+diff -ruN a/src/layout/damage.rs b/src/layout/damage.rs
+--- a/src/layout/damage.rs
++++ b/src/layout/damage.rs
+@@ -275,6 +275,20 @@
+ 
+             // if damage.intersects(RestyleDamage::RELAYOUT | CONSTRUCT_BOX) {
+             node.style = stylo_taffy::to_taffy_style(style);
++            // A row group (or row) whose children are not rows (or cells), or that is not inside
++            // a table at all, gets an anonymous row and ONE anonymous cell around its consecutive
++            // children (CSS 2.1 17.2.1): they stack like blocks in that cell. Taffy has no such
++            // display and its fallback laid the children out side by side, each as a column (the
++            // package cards of the real-world previews). The table builder (`build_table_context`)
++            // reads the real rows and groups from the stylo style, not from this one.
++            if matches!(
++                style.clone_display().inside(),
++                style::values::specified::box_::DisplayInside::TableRowGroup
++                    | style::values::specified::box_::DisplayInside::TableHeaderGroup
++                    | style::values::specified::box_::DisplayInside::TableFooterGroup
++            ) {
++                node.style.display = taffy::Display::Block;
++            }
+             node.display_constructed_as = style.clone_display();
+             // }
+ 
+diff -ruN a/src/layout/inline.rs b/src/layout/inline.rs
+--- a/src/layout/inline.rs
++++ b/src/layout/inline.rs
+@@ -43,6 +43,9 @@
+                     parent_size: available_space.into_options(),
+                     ..inputs
+                 };
++                // Full margin-box height of each inline box (scaled) and the part of it that lies
++                // below the baseline, for the boxes whose baseline is not their bottom edge.
++                let mut below_baseline: Vec<(u64, f32)> = Vec::new();
+                 for ibox in inline_layout.layout.inline_boxes_mut() {
+                     let style = &self.nodes[ibox.id as usize].style;
+                     let margin = style
+@@ -53,9 +56,36 @@
+                         ibox.width = 0.0;
+                         ibox.height = 0.0;
+                     } else {
++                        let overflow_visible = style.overflow.x == taffy::Overflow::Visible
++                            && style.overflow.y == taffy::Overflow::Visible;
++                        let top_inset = margin.top
++                            + style.padding.resolve_or_zero(inputs.parent_size, resolve_calc_value).top
++                            + style.border.resolve_or_zero(inputs.parent_size, resolve_calc_value).top;
+                         let output = self.compute_child_layout(NodeId::from(ibox.id), child_inputs);
+                         ibox.width = (margin.left + margin.right + output.size.width) * scale;
+                         ibox.height = (margin.top + margin.bottom + output.size.height) * scale;
++
++                        // CSS 2.1 10.8.1: the baseline of an `inline-block` is the baseline of its
++                        // last line box, not its bottom margin edge. Parley puts the whole box above
++                        // the baseline, so a box with text (a badge with padding and a margin) made
++                        // its line taller above and too short below, and the box, drawn with its
++                        // own baseline on the line's, hung over the next block. Hand Parley only
++                        // the part above the baseline and add the rest to the block height.
++                        let baseline = if overflow_visible {
++                            self.nodes[ibox.id as usize]
++                                .element_data()
++                                .and_then(|e| e.inline_layout_data.as_deref())
++                                .and_then(|l| l.layout.lines().last().map(|line| line.metrics().baseline))
++                        } else {
++                            None
++                        };
++                        if let Some(bo) = baseline.map(|b| b + top_inset * scale)
++                            && bo > 0.0
++                            && bo < ibox.height
++                        {
++                            below_baseline.push((ibox.id, ibox.height - bo));
++                            ibox.height = bo;
++                        }
+                     }
+                 }
+ 
+@@ -234,8 +264,13 @@
+                                 let layout = &mut node.unrounded_layout;
+                                 layout.size.width =
+                                     (ibox.width / scale) - margin.left - margin.right;
++                                let below = below_baseline
++                                    .iter()
++                                    .find(|(id, _)| *id == ibox.id)
++                                    .map(|(_, b)| *b)
++                                    .unwrap_or(0.0);
+                                 layout.size.height =
+-                                    (ibox.height / scale) - margin.top - margin.bottom;
++                                    ((ibox.height + below) / scale) - margin.top - margin.bottom;
+                                 layout.location.x =
+                                     (ibox.x / scale) + margin.left + container_pb.left;
+                                 layout.location.y =
+@@ -253,9 +288,24 @@
+                 // println!("known_dimensions: w: {:?} h: {:?}", inputs.known_dimensions.width, inputs.known_dimensions.height);
+                 // println!("\n");
+ 
++                // The part of an inline box below its baseline that the last line did not make room
++                // for (see above).
++                let mut extra_below = 0.0f32;
++                if let Some(last) = inline_layout.layout.lines().last() {
++                    let m = last.metrics();
++                    let line_below = m.max_coord - m.baseline;
++                    for item in last.items() {
++                        if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item
++                            && let Some((_, below)) = below_baseline.iter().find(|(id, _)| *id == ibox.id)
++                        {
++                            extra_below = extra_below.max(*below - line_below);
++                        }
++                    }
++                }
++
+                 inputs.known_dimensions.unwrap_or(taffy::Size {
+                     width: inline_layout.layout.width().ceil() / scale,
+-                    height: inline_layout.layout.height() / scale,
++                    height: (inline_layout.layout.height() + extra_below.max(0.0)) / scale,
+                 })
+             },
+         );
+@@ -270,3 +320,5 @@
+         output
+     }
+ }
++
++
 diff -ruN a/src/layout/mod.rs b/src/layout/mod.rs
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs

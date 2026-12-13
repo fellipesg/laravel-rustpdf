@@ -43,6 +43,9 @@ impl BaseDocument {
                     parent_size: available_space.into_options(),
                     ..inputs
                 };
+                // Full margin-box height of each inline box (scaled) and the part of it that lies
+                // below the baseline, for the boxes whose baseline is not their bottom edge.
+                let mut below_baseline: Vec<(u64, f32)> = Vec::new();
                 for ibox in inline_layout.layout.inline_boxes_mut() {
                     let style = &self.nodes[ibox.id as usize].style;
                     let margin = style
@@ -53,9 +56,36 @@ impl BaseDocument {
                         ibox.width = 0.0;
                         ibox.height = 0.0;
                     } else {
+                        let overflow_visible = style.overflow.x == taffy::Overflow::Visible
+                            && style.overflow.y == taffy::Overflow::Visible;
+                        let top_inset = margin.top
+                            + style.padding.resolve_or_zero(inputs.parent_size, resolve_calc_value).top
+                            + style.border.resolve_or_zero(inputs.parent_size, resolve_calc_value).top;
                         let output = self.compute_child_layout(NodeId::from(ibox.id), child_inputs);
                         ibox.width = (margin.left + margin.right + output.size.width) * scale;
                         ibox.height = (margin.top + margin.bottom + output.size.height) * scale;
+
+                        // CSS 2.1 10.8.1: the baseline of an `inline-block` is the baseline of its
+                        // last line box, not its bottom margin edge. Parley puts the whole box above
+                        // the baseline, so a box with text (a badge with padding and a margin) made
+                        // its line taller above and too short below, and the box, drawn with its
+                        // own baseline on the line's, hung over the next block. Hand Parley only
+                        // the part above the baseline and add the rest to the block height.
+                        let baseline = if overflow_visible {
+                            self.nodes[ibox.id as usize]
+                                .element_data()
+                                .and_then(|e| e.inline_layout_data.as_deref())
+                                .and_then(|l| l.layout.lines().last().map(|line| line.metrics().baseline))
+                        } else {
+                            None
+                        };
+                        if let Some(bo) = baseline.map(|b| b + top_inset * scale)
+                            && bo > 0.0
+                            && bo < ibox.height
+                        {
+                            below_baseline.push((ibox.id, ibox.height - bo));
+                            ibox.height = bo;
+                        }
                     }
                 }
 
@@ -234,8 +264,13 @@ impl BaseDocument {
                                 let layout = &mut node.unrounded_layout;
                                 layout.size.width =
                                     (ibox.width / scale) - margin.left - margin.right;
+                                let below = below_baseline
+                                    .iter()
+                                    .find(|(id, _)| *id == ibox.id)
+                                    .map(|(_, b)| *b)
+                                    .unwrap_or(0.0);
                                 layout.size.height =
-                                    (ibox.height / scale) - margin.top - margin.bottom;
+                                    ((ibox.height + below) / scale) - margin.top - margin.bottom;
                                 layout.location.x =
                                     (ibox.x / scale) + margin.left + container_pb.left;
                                 layout.location.y =
@@ -253,9 +288,24 @@ impl BaseDocument {
                 // println!("known_dimensions: w: {:?} h: {:?}", inputs.known_dimensions.width, inputs.known_dimensions.height);
                 // println!("\n");
 
+                // The part of an inline box below its baseline that the last line did not make room
+                // for (see above).
+                let mut extra_below = 0.0f32;
+                if let Some(last) = inline_layout.layout.lines().last() {
+                    let m = last.metrics();
+                    let line_below = m.max_coord - m.baseline;
+                    for item in last.items() {
+                        if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item
+                            && let Some((_, below)) = below_baseline.iter().find(|(id, _)| *id == ibox.id)
+                        {
+                            extra_below = extra_below.max(*below - line_below);
+                        }
+                    }
+                }
+
                 inputs.known_dimensions.unwrap_or(taffy::Size {
                     width: inline_layout.layout.width().ceil() / scale,
-                    height: inline_layout.layout.height() / scale,
+                    height: (inline_layout.layout.height() + extra_below.max(0.0)) / scale,
                 })
             },
         );
@@ -270,3 +320,5 @@ impl BaseDocument {
         output
     }
 }
+
+

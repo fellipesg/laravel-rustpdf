@@ -275,6 +275,20 @@ impl BaseDocument {
 
             // if damage.intersects(RestyleDamage::RELAYOUT | CONSTRUCT_BOX) {
             node.style = stylo_taffy::to_taffy_style(style);
+            // A row group (or row) whose children are not rows (or cells), or that is not inside
+            // a table at all, gets an anonymous row and ONE anonymous cell around its consecutive
+            // children (CSS 2.1 17.2.1): they stack like blocks in that cell. Taffy has no such
+            // display and its fallback laid the children out side by side, each as a column (the
+            // package cards of the real-world previews). The table builder (`build_table_context`)
+            // reads the real rows and groups from the stylo style, not from this one.
+            if matches!(
+                style.clone_display().inside(),
+                style::values::specified::box_::DisplayInside::TableRowGroup
+                    | style::values::specified::box_::DisplayInside::TableHeaderGroup
+                    | style::values::specified::box_::DisplayInside::TableFooterGroup
+            ) {
+                node.style.display = taffy::Display::Block;
+            }
             node.display_constructed_as = style.clone_display();
             // }
 

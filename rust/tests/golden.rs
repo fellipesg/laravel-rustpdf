@@ -1262,3 +1262,134 @@ fn an_avoid_row_that_does_not_fit_in_a_nested_table_is_never_lost() {
     }
     assert!(texts[0].contains("filler") && !texts[0].contains("Dolor"), "the block moves whole to the next page: {texts:?}");
 }
+
+/// A `<br>` that ends a block or a table cell does not start a new line (`a<br>` is one line, `a<br><br>`
+/// two). Every address cell of the real-world invoices ends with one, so each row was a line too tall and
+/// documents ran onto extra pages. Chrome (line-height 20px): the baselines of `a`, `b` and `c` are 20px = 15pt
+/// apart; `d` after `<br><br>` keeps its empty line. (A block that holds only a `<br>` still gets two lines, Chrome one; not changed.)
+#[test]
+fn a_trailing_br_does_not_add_an_empty_line() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { size: A5; margin: 0 } body { margin: 0; line-height: 20px }
+        </style></head><body>
+        <div>aaa<br>bbb<br></div><div>ccc<br><br></div><div>ddd</div><div>eee</div>
+        <table><tr><td>fff<br>ggg<br></td><td>xxx</td></tr></table><div>hhh</div>
+        </body></html>"#;
+    let pdf = rendered(html, &json!({}));
+    let runs = text_runs(&pdf);
+    let base: Vec<f32> = runs.iter().map(|r| r.baseline_from_top).collect();
+    // a b c d e f g h and the cell's x: 9 runs
+    assert!(base.len() >= 8, "{base:?}");
+    let gap = |i: usize, j: usize| ((base[j] - base[i]) / 0.75).round();
+    assert_eq!(gap(0, 1), 20.0, "a -> b: {base:?}");
+    assert_eq!(gap(1, 2), 20.0, "b -> c: the trailing br of `a<br>b<br>` adds no line: {base:?}");
+    assert_eq!(gap(2, 3), 40.0, "c -> d: `c<br><br>` keeps one empty line: {base:?}");
+}
+
+/// `text-transform` is applied to the shaped text, so the PDF text layer holds the transformed text like
+/// Chrome's (`pdftotext` of Chrome's PDF: "TR UPPERCASE CELL", "Pre-Emergent Fertilizer Don't (Grub)
+/// 2nd-Step", "shout mixed", "STRASSE"). The real-world invoices set it on `<tr>` (`style="text-transform:
+/// uppercase"`) and on the section headers; it is inherited by the cells.
+#[test]
+fn text_transform_changes_the_text_that_is_drawn_and_extracted() {
+    let html = r#"<!DOCTYPE html><html><body>
+        <table><tr style="text-transform:uppercase"><td>tr uppercase cell</td></tr></table>
+        <table style="text-transform:uppercase"><tr><td>table uppercase cell</td></tr></table>
+        <div style="text-transform:uppercase">div uppercase &amp; more</div>
+        <div style="text-transform:uppercase; border:1px solid"><strong>Fertilizer &amp; Pre-Emergent</strong></div>
+        <p style="text-transform:capitalize">pre-emergent fertilizer don't (grub) 2nd-step</p>
+        <p style="text-transform:lowercase">SHOUT Mixed</p>
+        <p style="text-transform:uppercase">straße</p>
+        <p>untouched Text</p></body></html>"#;
+    let text = page_texts(&rendered(html, &json!({}))).join("\n");
+    for want in [
+        "TR UPPERCASE CELL",
+        "TABLE UPPERCASE CELL",
+        "DIV UPPERCASE & MORE",
+        "FERTILIZER & PRE-EMERGENT",
+        "Pre-Emergent Fertilizer Don't (Grub) 2nd-Step",
+        "shout mixed",
+        "STRASSE",
+        "untouched Text",
+    ] {
+        assert!(text.contains(want), "{want:?} in {text:?}");
+    }
+}
+
+/// An `inline-block` with text sits on the baseline of its last line (CSS 2.1 10.8.1), so the line is as
+/// tall as its margin box and the next block starts below it. Parley put the whole box above the baseline
+/// while the painter moved it down to its own baseline: the badge ("BILLING TYPE:") hung over the next
+/// block. Chrome (16px DejaVu Sans, badge `padding: 10px 12px; line-height: 1.4`), distance in pt from the
+/// badge text to the text of the next block: plain 23.25, `margin-top: 20px` 24.0, `margin-bottom: 20px`
+/// 38.25, `margin: 20px 0 10px; vertical-align: middle` 31.5.
+#[test]
+fn an_inline_block_badge_makes_room_for_its_margin_box() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { size: A5; margin: 0 } body { margin: 0; font-size: 16px }
+        .sh { background: #0be440; color: #fff; padding: 10px 12px; font-weight: bold; display: inline-block; line-height: 1.4 }
+        </style></head><body>
+        <div class="sh">PLAIN</div><div>next1</div>
+        <div class="sh" style="margin-top:20px">MTOP</div><div>next2</div>
+        <div class="sh" style="margin-bottom:20px">MBOT</div><div>next3</div>
+        <div class="sh" style="margin:20px 0 10px;vertical-align:middle">MID</div><div>next4</div>
+        </body></html>"#;
+    let runs = text_runs(&rendered(html, &json!({})));
+    // Drawing order is text first, then the inline boxes: sort into reading order.
+    let mut b: Vec<f32> = runs.iter().map(|r| r.baseline_from_top).collect();
+    b.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    assert_eq!(b.len(), 8, "{b:?}");
+    for (i, want) in [(0, 23.25), (2, 24.0), (4, 38.25), (6, 31.5)] {
+        let got = b[i + 1] - b[i];
+        // Within 1.5pt: the badge and its text round to whole px.
+        assert!((got - want).abs() < 1.5, "badge {i}: next block {got}pt below the badge text, Chrome has {want}: {b:?}");
+    }
+}
+
+/// A `table-row-group` (or header / footer group) that is not inside a real table, or whose children are
+/// not rows, gets one anonymous row and ONE anonymous cell around its consecutive children (CSS 2.1
+/// 17.2.1): they stack. Taffy has no such display and laid them out side by side, each as a column: the
+/// "Good" / "Better" / "Best" package cards of the real-world previews (`.inner { display: table-row-group }`
+/// holding a header and a content block) had the header beside the list. Chrome: the header is above the
+/// content, both at the cell's left edge.
+#[test]
+fn children_of_a_table_row_group_outside_a_table_stack_in_one_cell() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { size: A5; margin: 10px } body { margin: 0 }
+        .cell { display: table-cell; width: 50%; border: 1px solid #888 }
+        .inner { display: table-row-group }
+        </style></head><body>
+        <div style="display:table;width:100%;table-layout:fixed">
+        <div class="cell"><div class="inner"><div>HEADERONE</div><div>CONTENTONE words</div></div></div>
+        <div class="cell"><div class="inner"><div>HEADERTWO</div><div>CONTENTTWO</div></div></div>
+        </div></body></html>"#;
+    let mut runs = text_runs(&rendered(html, &json!({})));
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    runs.sort_by(|a, b| (a.x.round(), a.baseline_from_top).partial_cmp(&(b.x.round(), b.baseline_from_top)).unwrap());
+    // Left column: header, then content, same x. Right column the same.
+    for col in [&runs[0..2], &runs[2..4]] {
+        assert!((col[0].x - col[1].x).abs() < 1.0, "header and content share the cell's left edge: {runs:?}");
+        assert!(col[1].baseline_from_top - col[0].baseline_from_top > 8.0, "content below the header: {runs:?}");
+    }
+    assert!(runs[2].x > runs[0].x + 100.0, "two cells side by side: {runs:?}");
+}
+
+/// `Helvetica`, `Arial` and `Helvetica Neue` are drawn with the embedded Liberation Sans (metric
+/// compatible with Helvetica / Arial, SIL OFL), so text takes about the width it has in wkhtmltopdf (Nimbus Sans)
+/// and Chrome on Linux (Liberation Sans). `sans-serif` alone is still DejaVu Sans. Width of
+/// "office.greenway@example.com" at 13px: 136.0pt in Liberation Sans, 153pt in DejaVu Sans (Nimbus Sans in
+/// wkhtmltopdf, which also rounds its zoom, measured 142pt).
+#[test]
+fn helvetica_and_arial_use_liberation_sans_with_helvetica_metrics() {
+    let text = "office.greenway@example.com";
+    let doc = |family: &str| format!(r#"<html><head><style>@page{{margin:0}}body{{margin:0}}p{{margin:0;font:13px {family}}}</style></head><body><p>{text}</p></body></html>"#);
+    for family in ["Helvetica", "Arial", "\"Helvetica Neue\", Helvetica, Arial, sans-serif", "Helvetica, Verdana, Arial, sans-serif"] {
+        let pdf = rendered(&doc(family), &json!({}));
+        let names = base_font_names(&pdf);
+        assert!(names.iter().any(|n| n.ends_with("LiberationSans")), "{family}: {names:?}");
+        let w = text_runs(&pdf)[0].width;
+        assert!((w - 136.0).abs() < 1.5, "{family}: width {w}pt, Liberation Sans has 136.0pt (DejaVu Sans 153)");
+    }
+    let pdf = rendered(&doc("sans-serif"), &json!({}));
+    assert!(base_font_names(&pdf).iter().all(|n| !n.contains("Liberation")), "{:?}", base_font_names(&pdf));
+    assert!((text_runs(&pdf)[0].width - 153.0).abs() < 1.5);
+}

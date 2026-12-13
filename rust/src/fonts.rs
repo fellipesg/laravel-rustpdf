@@ -14,6 +14,14 @@ macro_rules! dejavu {
     ($($f:literal),* $(,)?) => { &[$(include_bytes!(concat!("../assets/fonts/dejavu/", $f, ".ttf")) as &[u8]),*] };
 }
 
+macro_rules! liberation {
+    ($($f:literal),* $(,)?) => { &[$(include_bytes!(concat!("../assets/fonts/liberation/", $f, ".ttf")) as &[u8]),*] };
+}
+
+/// Liberation Sans (SIL OFL 1.1, `assets/fonts/liberation/LICENSE-Liberation.txt`): drawn for the named families
+/// Helvetica / Arial / Helvetica Neue, which it matches metric for metric.
+const LIBERATION_FACES: &[&[u8]] = liberation!["LiberationSans-Regular", "LiberationSans-Bold", "LiberationSans-Italic", "LiberationSans-BoldItalic"];
+
 const SANS_FACES: &[&[u8]] = dejavu!["DejaVuSans", "DejaVuSans-Bold", "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"];
 const SERIF_FACES: &[&[u8]] = dejavu!["DejaVuSerif", "DejaVuSerif-Bold", "DejaVuSerif-Italic", "DejaVuSerif-BoldItalic"];
 const MONO_FACES: &[&[u8]] = dejavu!["DejaVuSansMono", "DejaVuSansMono-Bold", "DejaVuSansMono-Oblique", "DejaVuSansMono-BoldOblique"];
@@ -40,6 +48,9 @@ pub fn register(bundle: &mut AssetBundle, html: &str, extra: &[&str]) -> usize {
         text.push_str(&e.to_ascii_lowercase());
     }
     let mut sets: Vec<&[&[u8]]> = vec![SANS_FACES];
+    if mentions(&text, &crate::css::LIBERATION_SANS.to_ascii_lowercase()) {
+        sets.push(LIBERATION_FACES);
+    }
     if mentions(&text, &SERIF.to_ascii_lowercase()) {
         sets.push(SERIF_FACES);
     }
@@ -87,5 +98,13 @@ mod tests {
     fn all_embedded_faces_decode() {
         let mut b = AssetBundle::new();
         assert_eq!(register(&mut b, "<pre style='font-family:\"DejaVu Serif\"'></pre>", &[]), 12);
+    }
+
+    #[test]
+    fn liberation_sans_is_registered_only_when_the_document_names_it() {
+        let mut b = AssetBundle::new();
+        assert_eq!(register(&mut b, "<p style='font-family:\"Liberation Sans\"'>x</p>", &[]), 8);
+        let mut b = AssetBundle::new();
+        assert_eq!(register(&mut b, "<p>x</p>", &[]), 4);
     }
 }

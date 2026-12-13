@@ -253,6 +253,15 @@ pub fn rewrite(src: &str, urls: &[UrlRef], mut f: impl FnMut(&UrlRef) -> Option<
 pub const SANS: &str = "DejaVu Sans";
 pub const SERIF: &str = "DejaVu Serif";
 pub const MONO: &str = "DejaVu Sans Mono";
+/// Metric-compatible with Helvetica and Arial (SIL OFL 1.1): the named families `Helvetica`,
+/// `Arial` and `Helvetica Neue` are drawn with it, so text wraps like the original. The generic
+/// `sans-serif` stays DejaVu Sans.
+pub const LIBERATION_SANS: &str = "Liberation Sans";
+
+/// Named families that Liberation Sans replaces in a `font-family` list.
+fn is_helvetica_like(unquoted_lower: &str) -> bool {
+    matches!(unquoted_lower, "helvetica" | "arial" | "helvetica neue" | "liberation sans" | "arimo")
+}
 
 fn generic_target(keyword: &str) -> Option<&'static str> {
     match keyword.to_ascii_lowercase().as_str() {
@@ -357,6 +366,8 @@ fn map_family_value(value: &str, prop: FamilyProp) -> String {
         if let Some(t) = generic_target(core) {
             text = format!("{lead}\"{t}\"{trail}");
             has_dejavu = true;
+        } else if is_helvetica_like(&unquote(core).to_ascii_lowercase()) {
+            text = format!("{lead}\"{LIBERATION_SANS}\"{trail}");
         } else if prop == FamilyProp::Shorthand && idx == 0 {
             // `12px/1.4 sans-serif`: the family is the last token, after a size.
             if let Some((head, last)) = core.rsplit_once(char::is_whitespace) {
@@ -365,6 +376,8 @@ fn map_family_value(value: &str, prop: FamilyProp) -> String {
                 if let (Some(t), true) = (generic_target(last), sized) {
                     text = format!("{lead}{head} \"{t}\"{trail}");
                     has_dejavu = true;
+                } else if sized && is_helvetica_like(&unquote(last).to_ascii_lowercase()) {
+                    text = format!("{lead}{head} \"{LIBERATION_SANS}\"{trail}");
                 }
             }
         }
@@ -384,6 +397,7 @@ fn map_family_value(value: &str, prop: FamilyProp) -> String {
     if prop == FamilyProp::Custom || has_dejavu || saw_var {
         return out;
     }
+
     let trimmed = out.trim();
     let lower = trimmed.to_ascii_lowercase();
     let css_wide = matches!(lower.as_str(), "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "");
@@ -579,14 +593,14 @@ mod tests {
 
     #[test]
     fn generic_families_map_to_dejavu() {
-        assert_eq!(fam("p{font-family: Arial, sans-serif}"), "p{font-family: Arial, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font-family: Arial, sans-serif}"), "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}");
         assert_eq!(fam("p{font-family:Georgia,serif;color:red}"), "p{font-family:Georgia,\"DejaVu Serif\";color:red}");
         assert_eq!(fam("code{font-family: monospace !important}"), "code{font-family: \"DejaVu Sans Mono\" !important}");
     }
 
     #[test]
     fn unknown_family_lists_get_a_dejavu_fallback_chosen_like_dompdf() {
-        assert_eq!(fam("p{font-family: Helvetica}"), "p{font-family: Helvetica, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font-family: Helvetica}"), "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}");
         assert_eq!(fam("p{font-family: 'Times New Roman'}"), "p{font-family: 'Times New Roman', \"DejaVu Serif\"}");
         assert_eq!(fam("p{font-family: Courier}"), "p{font-family: Courier, \"DejaVu Sans Mono\"}");
     }
@@ -610,7 +624,7 @@ mod tests {
     #[test]
     fn font_shorthand_and_custom_properties() {
         assert_eq!(fam("p{font: 12px/1.4 sans-serif}"), "p{font: 12px/1.4 \"DejaVu Sans\"}");
-        assert_eq!(fam("p{font: bold 12px Arial}"), "p{font: bold 12px Arial, \"DejaVu Sans\"}");
+        assert_eq!(fam("p{font: bold 12px Arial}"), "p{font: bold 12px \"Liberation Sans\", \"DejaVu Sans\"}");
         assert_eq!(fam("p{font: inherit}"), "p{font: inherit}");
         // Tailwind v4 theme variables: replaced, never appended to.
         assert_eq!(
@@ -632,5 +646,17 @@ mod tests {
     #[test]
     fn style_attribute_lists_work_too() {
         assert_eq!(fam("color:red; font-family: serif"), "color:red; font-family: \"DejaVu Serif\"");
+    }
+
+    #[test]
+    fn helvetica_and_arial_become_liberation_sans_but_sans_serif_stays_dejavu() {
+        let out = rewrite_font_families("p{font-family: Helvetica, Verdana, Arial, sans-serif}").unwrap();
+        assert_eq!(out, "p{font-family: \"Liberation Sans\", Verdana, \"Liberation Sans\", \"DejaVu Sans\"}");
+        let out = rewrite_font_families("p{font-family: \"Helvetica Neue\", Arial}").unwrap();
+        assert_eq!(out, "p{font-family: \"Liberation Sans\", \"Liberation Sans\", \"DejaVu Sans\"}");
+        let out = rewrite_font_families("p{font: 12px/1.4 Arial}").unwrap();
+        assert!(out.contains("\"Liberation Sans\"") && out.contains("\"DejaVu Sans\""), "{out}");
+        // Only the sans-serif keyword: unchanged behaviour.
+        assert_eq!(rewrite_font_families("p{font-family: sans-serif}").unwrap(), "p{font-family: \"DejaVu Sans\"}");
     }
 }
