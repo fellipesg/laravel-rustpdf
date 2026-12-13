@@ -126,6 +126,10 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
             bundle.add_css(fonts::MONO_ELEMENTS_CSS.to_string());
         }
     }
+    let html = if opts.collapse_adjacent_breaks { render::inject_collapse_marker(html) } else { html };
+    if render::is_quirks_mode(&html) {
+        bundle.add_css(render::QUIRKS_TABLE_CSS.to_string());
+    }
     match (&opts.default_font, opts.default_fonts) {
         (Some(family), true) => bundle.add_css(render::default_font_css_with_fallback(family, Some(fonts::default_family()))),
         (Some(family), false) => bundle.add_css(render::default_font_css(family)),

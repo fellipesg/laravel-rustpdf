@@ -134,6 +134,10 @@ pub struct ColumnStyleProps {
     /// resolution happens later in `compute_used_page_names`, this field
     /// stores only the author's declared value.
     pub page: Option<PageName>,
+    /// htmlpdf marker (`-htmlpdf-collapse-adjacent-breaks: 1` on the root element): a forced
+    /// `break-after` of an empty block does not start another page when nothing was placed on the
+    /// current one since the previous forced break (wkhtmltopdf's behaviour). Off when absent.
+    pub collapse_adjacent_breaks: Option<bool>,
 }
 
 impl ColumnStyleProps {
@@ -158,6 +162,9 @@ impl ColumnStyleProps {
         if other.page.is_some() {
             self.page = other.page;
         }
+        if other.collapse_adjacent_breaks.is_some() {
+            self.collapse_adjacent_breaks = other.collapse_adjacent_breaks;
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -167,6 +174,7 @@ impl ColumnStyleProps {
             && self.break_after.is_none()
             && self.break_before.is_none()
             && self.page.is_none()
+            && self.collapse_adjacent_breaks.is_none()
     }
 }
 
@@ -660,6 +668,13 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
         } else if name.eq_ignore_ascii_case("page") {
             if let Ok(v) = parse_entirely_with_important(input, parse_page_value) {
                 self.props.page = Some(v);
+            }
+        } else if name.eq_ignore_ascii_case("-htmlpdf-collapse-adjacent-breaks") {
+            if let Ok(v) = input.parse_entirely(|input| {
+                let n = input.expect_integer()?;
+                Ok::<_, ParseError<'i, ()>>(n != 0)
+            }) {
+                self.props.collapse_adjacent_breaks = Some(v);
             }
         } else {
             // Unknown property — discard its value tokens silently.
@@ -1234,6 +1249,16 @@ mod tests {
         assert_eq!(p.break_inside, Some(BreakInside::Avoid));
         assert_eq!(p.break_after, Some(BreakAfter::Page));
         assert_eq!(p.break_before, Some(BreakBefore::Page));
+    }
+
+    #[test]
+    fn htmlpdf_collapse_marker_is_parsed() {
+        let on = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 1");
+        assert_eq!(on.collapse_adjacent_breaks, Some(true));
+        let off = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 0");
+        assert_eq!(off.collapse_adjacent_breaks, Some(false));
+        assert_eq!(parse_declaration_block("color: red").collapse_adjacent_breaks, None);
+        assert_eq!(parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: yes").collapse_adjacent_breaks, None);
     }
 
     #[test]

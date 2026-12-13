@@ -61,9 +61,13 @@ foreach ($pdf->getWarnings() as $warning) {
 
 The codes are listed in [`rust/README.md`](rust/README.md#diagnostics-stderr-is-json-lines).
 
+### wkhtmltopdf-compatible page breaks
+
+Documents written for wkhtmltopdf often have an empty `<div style="page-break-before: always; page-break-after: always">` between sections. wkhtmltopdf collapses the two breaks into one; Chrome and htmlpdf leave a blank page. `Pdf::loadView(...)->collapseAdjacentBreaks()`, `setOption('collapse_adjacent_breaks', true)`, `options.collapse_adjacent_breaks` in the config or `RUSTPDF_COLLAPSE_ADJACENT_BREAKS=true` in `.env` turn on the wkhtmltopdf behaviour: forced breaks with no content between them are one break. Off by default.
+
 ## Configuration
 
-`config/rustpdf.php`: `binary`, `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options` (`paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled`). Paper, orientation and margin left at `null` let the document's `@page` rule decide. All options are described in [`rust/README.md`](rust/README.md#options-json).
+`config/rustpdf.php`: `binary`, `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options` (`paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled`, `collapse_adjacent_breaks`). Paper, orientation and margin left at `null` let the document's `@page` rule decide. All options are described in [`rust/README.md`](rust/README.md#options-json).
 
 ## Repository layout
 

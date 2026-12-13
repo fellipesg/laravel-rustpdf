@@ -69,6 +69,12 @@ return [
 
         // Remote URLs are never fetched; true only produces a warning.
         'remote_enabled' => false,
+
+        // wkhtmltopdf-compatible page breaks: a forced break that would only add a
+        // blank page (nothing placed since the previous forced break, e.g. an empty
+        // div with both page-break-before and page-break-after: always) collapses
+        // into one. Off by default, like Chrome.
+        'collapse_adjacent_breaks' => env('RUSTPDF_COLLAPSE_ADJACENT_BREAKS', false),
     ],
 
 ];

@@ -200,14 +200,22 @@ impl DocumentMutator<'_> {
     pub fn set_attribute(&mut self, node_id: usize, name: QualName, value: &str) {
         self.doc.snapshot_node(node_id);
 
+        // A `style` attribute is not matched by any selector, so only the element's own cascade
+        // is redone (Stylo recascades the descendants when an inherited value changes). Treating
+        // it like a class or id change restyled the whole subtree of the element and its parent.
+        let style_only = name.local == local_name!("style");
         let node = &mut self.doc.nodes[node_id];
         if let Some(data) = &mut *node.stylo_element_data.borrow_mut() {
-            data.hint |= RestyleHint::restyle_subtree();
+            data.hint |= if style_only {
+                RestyleHint::RESTYLE_STYLE_ATTRIBUTE
+            } else {
+                RestyleHint::restyle_subtree()
+            };
             data.damage.insert(ALL_DAMAGE);
         }
 
         // TODO: make this fine grained / conditional based on ElementSelectorFlags
-        let parent = node.parent;
+        let parent = if style_only { None } else { node.parent };
         if let Some(parent_id) = parent {
             let parent = &mut self.doc.nodes[parent_id];
             if let Some(data) = &mut *parent.stylo_element_data.borrow_mut() {

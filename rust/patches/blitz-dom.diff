@@ -1404,6 +1404,34 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
      }
  
      fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
+diff -ruN a/src/mutator.rs b/src/mutator.rs
+--- a/src/mutator.rs
++++ b/src/mutator.rs
+@@ -200,14 +200,22 @@
+     pub fn set_attribute(&mut self, node_id: usize, name: QualName, value: &str) {
+         self.doc.snapshot_node(node_id);
+ 
++        // A `style` attribute is not matched by any selector, so only the element's own cascade
++        // is redone (Stylo recascades the descendants when an inherited value changes). Treating
++        // it like a class or id change restyled the whole subtree of the element and its parent.
++        let style_only = name.local == local_name!("style");
+         let node = &mut self.doc.nodes[node_id];
+         if let Some(data) = &mut *node.stylo_element_data.borrow_mut() {
+-            data.hint |= RestyleHint::restyle_subtree();
++            data.hint |= if style_only {
++                RestyleHint::RESTYLE_STYLE_ATTRIBUTE
++            } else {
++                RestyleHint::restyle_subtree()
++            };
+             data.damage.insert(ALL_DAMAGE);
+         }
+ 
+         // TODO: make this fine grained / conditional based on ElementSelectorFlags
+-        let parent = node.parent;
++        let parent = if style_only { None } else { node.parent };
+         if let Some(parent_id) = parent {
+             let parent = &mut self.doc.nodes[parent_id];
+             if let Some(data) = &mut *parent.stylo_element_data.borrow_mut() {
 diff -ruN a/src/node/node.rs b/src/node/node.rs
 --- a/src/node/node.rs
 +++ b/src/node/node.rs
@@ -1438,3 +1466,26 @@ diff -ruN a/src/node/node.rs b/src/node/node.rs
      }
  }
  
+diff -ruN a/src/stylo.rs b/src/stylo.rs
+--- a/src/stylo.rs
++++ b/src/stylo.rs
+@@ -404,7 +404,18 @@
+             NonTSPseudoClass::Checked => self
+                 .data
+                 .downcast_element()
+-                .and_then(|elem| elem.checkbox_input_checked())
++                .map(|elem| {
++                    // The checked state is only stored once layout construction has run, which is after
++                    // the first style pass: read the attribute until then, so a checked radio or checkbox
++                    // is styled as checked on the very first resolve.
++                    elem.checkbox_input_checked().unwrap_or_else(|| {
++                        elem.name.local == local_name!("input")
++                            && elem.has_attr(local_name!("checked"))
++                            && elem.attr(local_name!("type")).is_some_and(|t| {
++                                t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio")
++                            })
++                    })
++                })
+                 .unwrap_or(false),
+             NonTSPseudoClass::Valid => false,
+             NonTSPseudoClass::Invalid => false,

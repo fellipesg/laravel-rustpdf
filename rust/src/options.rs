@@ -29,6 +29,8 @@ pub struct Options {
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub lang: Option<String>,
+    /// Collapse adjacent forced page breaks like wkhtmltopdf (default false).
+    pub collapse_adjacent_breaks: bool,
     pub warnings: Vec<OptionWarning>,
 }
 
@@ -113,6 +115,7 @@ const KNOWN_KEYS: &[&str] = &[
     "title",
     "author",
     "lang",
+    "collapse_adjacent_breaks",
 ];
 
 impl Options {
@@ -211,6 +214,10 @@ impl Options {
         if let Some(v) = non_null(&map, "lang") {
             o.lang = Some(string_opt("lang", v)?.to_string());
         }
+        o.collapse_adjacent_breaks = match non_null(&map, "collapse_adjacent_breaks") {
+            Some(v) => bool_opt("collapse_adjacent_breaks", v)?,
+            None => false,
+        };
         Ok(o)
     }
 }
@@ -471,6 +478,15 @@ mod tests {
         for j in [r#"{"title":1}"#, r#"{"title":""}"#, r#"{"author":1}"#, r#"{"lang":[]}"#] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
+    }
+
+    #[test]
+    fn collapse_adjacent_breaks() {
+        assert!(!ok("{}").collapse_adjacent_breaks);
+        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).collapse_adjacent_breaks);
+        assert!(!ok(r#"{"collapse_adjacent_breaks":null}"#).collapse_adjacent_breaks);
+        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).warnings.is_empty());
+        assert_eq!(bad(r#"{"collapse_adjacent_breaks":"yes"}"#).exit, 2);
     }
 
     #[test]

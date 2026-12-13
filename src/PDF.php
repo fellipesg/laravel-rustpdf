@@ -82,6 +82,16 @@ class PDF
         return $this;
     }
 
+    /**
+     * wkhtmltopdf-compatible page breaks: adjacent forced breaks with nothing placed between them
+     * collapse into one (an empty div with page-break-before and page-break-after: always no
+     * longer leaves a blank page). Off by default.
+     */
+    public function collapseAdjacentBreaks(bool $collapse = true): static
+    {
+        return $this->setOptions(['collapse_adjacent_breaks' => $collapse]);
+    }
+
     public function loadHTML(string $string, ?string $encoding = null): static
     {
         if ($encoding !== null && strcasecmp($encoding, 'UTF-8') !== 0) {

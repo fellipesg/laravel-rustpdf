@@ -1604,3 +1604,101 @@ fn floats_that_do_not_fit_one_row_or_that_clear_stay_stacked() {
     let last = runs.last().unwrap();
     assert!(runs.iter().all(|r| r.baseline_from_top <= last.baseline_from_top + 0.5), "{runs:?}");
 }
+
+/// `<p>` blocks around the real-world `page-break-pdf` div: an empty block with a forced break both
+/// before and after. `nested` puts everything inside a wrapper `<div>`, which takes the fragmenter
+/// through its nested walk instead of the body-level one.
+fn break_pdf_html(between: &str, nested: bool) -> String {
+    let (open, close) = if nested { ("<div>", "</div>") } else { ("", "") };
+    format!(
+        r#"<!DOCTYPE html><html><head><style>
+        @page {{ size: letter; margin: 0 }} body {{ margin: 0 }}
+        .brk {{ page-break-before: always; page-break-after: always }}
+        </style></head><body>{open}<p>FIRST</p>{between}<p>SECOND</p>{close}</body></html>"#
+    )
+}
+
+fn break_opts(collapse: Option<bool>) -> serde_json::Value {
+    let mut o = base_options();
+    if let Some(c) = collapse {
+        o["collapse_adjacent_breaks"] = json!(c);
+    }
+    o
+}
+
+#[test]
+fn collapse_adjacent_breaks_is_off_by_default_and_keeps_the_blank_page() {
+    for opts in [break_opts(None), break_opts(Some(false))] {
+        for nested in [false, true] {
+            let pdf = rendered(&break_pdf_html(r#"<div class="brk"></div>"#, nested), &opts);
+            assert_eq!(page_count(&pdf), 3, "before and after each start a page: FIRST, blank, SECOND (nested: {nested})");
+        }
+    }
+}
+
+#[test]
+fn collapse_adjacent_breaks_merges_the_two_breaks_of_an_empty_block() {
+    for nested in [false, true] {
+        let pdf = rendered(&break_pdf_html(r#"<div class="brk"></div>"#, nested), &break_opts(Some(true)));
+        assert_eq!(page_count(&pdf), 2, "nested: {nested}");
+        let texts = page_texts(&pdf);
+        assert!(texts[0].contains("FIRST") && !texts[0].contains("SECOND"), "{texts:?}");
+        assert!(texts[1].contains("SECOND"), "{texts:?}");
+    }
+}
+
+#[test]
+fn collapse_adjacent_breaks_collapses_a_run_of_empty_breaking_blocks() {
+    for nested in [false, true] {
+        let html = break_pdf_html(r#"<div class="brk"></div><div class="brk"></div><div class="brk"></div>"#, nested);
+        assert_eq!(page_count(&rendered(&html, &break_opts(Some(true)))), 2, "nested: {nested}");
+        assert_eq!(page_count(&rendered(&html, &break_opts(None))), 5, "off keeps every blank page (nested: {nested})");
+    }
+}
+
+#[test]
+fn collapse_adjacent_breaks_keeps_a_break_that_has_content_in_between() {
+    for nested in [false, true] {
+        let html = break_pdf_html(r#"<div class="brk"></div><p>MIDDLE</p><div class="brk"></div>"#, nested);
+        let pdf = rendered(&html, &break_opts(Some(true)));
+        assert_eq!(page_count(&pdf), 3, "FIRST, MIDDLE, SECOND (nested: {nested})");
+        let texts = page_texts(&pdf);
+        assert!(texts[1].contains("MIDDLE"), "{texts:?}");
+    }
+}
+
+/// Baseline distances between the rows of a three-row table.
+fn row_steps(doctype: &str, table_rule: &str) -> Vec<f32> {
+    let html = format!(
+        r#"{doctype}<html><head><style>@page {{ size: letter; margin: 0 }} body {{ margin: 0; font-size: 14px; line-height: 2 }}
+        table {{ font-size: 13px; {table_rule} }}</style></head><body>
+        <table><tr><td>T1</td></tr><tr><td>T2</td></tr><tr><td>T3</td></tr></table></body></html>"#
+    );
+    let pdf = rendered(&html, &base_options());
+    let ys: Vec<f32> = text_runs(&pdf).iter().map(|r| r.baseline_from_top).collect();
+    ys.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+#[test]
+fn tables_of_a_document_without_a_doctype_do_not_inherit_the_line_height() {
+    // Chrome (quirks mode): the rows are 14.2pt apart with `body { line-height: 2 }`, i.e. `line-height: normal`
+    // inside the table; with a doctype the table inherits the 2.
+    let quirks = row_steps("", "");
+    let standards = row_steps("<!DOCTYPE html>", "");
+    let normal = row_steps("<!DOCTYPE html>", "line-height: normal");
+    assert_eq!(quirks.len(), 2);
+    assert!(quirks.iter().zip(&normal).all(|(a, b)| (a - b).abs() < 0.05), "quirks {quirks:?} == normal {normal:?}");
+    assert!(quirks[0] + 3.0 < standards[0], "quirks {quirks:?} standards {standards:?}");
+    // The author's own rule still wins in quirks mode.
+    let own = row_steps("", "line-height: 2");
+    assert!((own[0] - standards[0]).abs() < 0.05, "{own:?} {standards:?}");
+}
+
+#[test]
+fn collapse_adjacent_breaks_drops_the_empty_page_a_trailing_break_opens() {
+    let html = r#"<!DOCTYPE html><html><head><style>@page { size: letter; margin: 0 } body { margin: 0 }
+        .brk { page-break-before: always; page-break-after: always }</style></head><body><p>FIRST</p><div class="brk"></div></body></html>"#;
+    // Chrome prints the empty page (2 pages); wkhtmltopdf does not.
+    assert_eq!(page_count(&rendered(html, &break_opts(None))), 2);
+    assert_eq!(page_count(&rendered(html, &break_opts(Some(true)))), 1);
+}

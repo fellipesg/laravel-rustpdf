@@ -404,7 +404,18 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Checked => self
                 .data
                 .downcast_element()
-                .and_then(|elem| elem.checkbox_input_checked())
+                .map(|elem| {
+                    // The checked state is only stored once layout construction has run, which is after
+                    // the first style pass: read the attribute until then, so a checked radio or checkbox
+                    // is styled as checked on the very first resolve.
+                    elem.checkbox_input_checked().unwrap_or_else(|| {
+                        elem.name.local == local_name!("input")
+                            && elem.has_attr(local_name!("checked"))
+                            && elem.attr(local_name!("type")).is_some_and(|t| {
+                                t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio")
+                            })
+                    })
+                })
                 .unwrap_or(false),
             NonTSPseudoClass::Valid => false,
             NonTSPseudoClass::Invalid => false,

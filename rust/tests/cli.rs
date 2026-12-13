@@ -119,6 +119,7 @@ fn exit_2_for_invalid_options_json_and_values() {
         json!({"dpi":0}),
         json!({"remote_enabled":"no"}),
         json!({"title":5}),
+        json!({"collapse_adjacent_breaks":"yes"}),
     ] {
         let o = render_html(HELLO, &bad);
         assert_usage_error(&o, "invalid_option");

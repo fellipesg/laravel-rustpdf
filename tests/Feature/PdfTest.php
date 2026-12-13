@@ -83,6 +83,24 @@ class PdfTest extends TestCase
         $this->assertArrayNotHasKey('chroot', $options);
     }
 
+    public function test_collapse_adjacent_breaks_is_an_option_and_off_by_default(): void
+    {
+        $this->assertFalse(Pdf::loadHTML('<p>x</p>')->getOptions()['collapse_adjacent_breaks'] ?? false);
+
+        $doc = Pdf::loadHTML('<p>x</p>')->collapseAdjacentBreaks();
+        $doc->output();
+        $this->assertTrue($doc->getOptions()['collapse_adjacent_breaks']);
+        $this->assertTrue($this->lastCall()['options']['collapse_adjacent_breaks']);
+
+        $this->assertFalse(Pdf::loadHTML('<p>x</p>')->collapseAdjacentBreaks()->collapseAdjacentBreaks(false)->getOptions()['collapse_adjacent_breaks']);
+        $this->assertTrue(Pdf::loadHTML('<p>x</p>')->setOption('collapse_adjacent_breaks', true)->getOptions()['collapse_adjacent_breaks']);
+    }
+
+    public function test_collapse_adjacent_breaks_config_default_is_false(): void
+    {
+        $this->assertFalse(config('rustpdf.options.collapse_adjacent_breaks'));
+    }
+
     public function test_each_facade_call_is_a_new_document(): void
     {
         $a = Pdf::loadHTML('<p>a</p>')->setPaper('a5');

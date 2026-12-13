@@ -481,14 +481,22 @@ pub fn apply_single_pass<P: DomPass + ?Sized>(
 /// Resolve styles (Stylo) and compute layout (Taffy).
 pub fn resolve(doc: &mut HtmlDocument) {
     sanitize_inline_svgs(doc);
-    doc.resolve(0.0);
-    // `border-collapse: collapse` changes the borders, so those tables are laid out again.
-    // Row / row group / column backgrounds are copied onto their cells the same way.
-    let collapsed = crate::table_collapse::apply(doc);
-    let backgrounds = crate::table_background::apply(doc);
-    if collapsed || backgrounds {
-        doc.resolve(0.0);
+    // `border-collapse: collapse` changes the borders, and row / row group / column backgrounds are
+    // copied onto their cells. Both only read computed styles (not the layout), so the styles are
+    // resolved first, the cells are rewritten, and the document is laid out once. Laying it out
+    // before and after the rewrite doubled the construct and layout time of table-heavy documents.
+    let has_root_element = doc.get_node(0).is_some_and(|document| {
+        document
+            .children
+            .iter()
+            .any(|&c| doc.get_node(c).is_some_and(|n| n.element_data().is_some()))
+    });
+    if has_root_element {
+        doc.resolve_stylist(0.0);
+        crate::table_collapse::apply(doc);
+        crate::table_background::apply(doc);
     }
+    doc.resolve(0.0);
 }
 
 /// Keep Blitz's inline `<svg>` parse from reading local files.

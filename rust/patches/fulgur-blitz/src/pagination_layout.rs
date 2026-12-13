@@ -656,10 +656,15 @@ impl<'a> PaginationLayoutTree<'a> {
                 if !zero_is_float {
                     prev_used_page = Some(zero_used_end);
                 }
+                // htmlpdf `collapse_adjacent_breaks`: on a fresh page (nothing placed since
+                // the previous forced break) this break-after would only add a blank page.
                 if matches!(
                     zero_break_props.break_after,
                     Some(crate::draw_primitives::BreakAfter::Page)
-                ) {
+                ) && !(cursor_y <= 0.0
+                    && page_index > 0
+                    && collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles))
+                {
                     page_index += 1;
                     cursor_y = 0.0;
                 }
@@ -1177,7 +1182,35 @@ impl<'a> PaginationLayoutTree<'a> {
             }
         }
 
+        // htmlpdf `collapse_adjacent_breaks`: wkhtmltopdf does not print the page a trailing forced break
+        // opens when only zero-height boxes were placed on it (Chrome does print it).
+        if collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles) {
+            drop_trailing_empty_page(&mut self.geometry);
+        }
+
         emitted
+    }
+}
+
+/// Moves the zero-height fragments of the last page onto the previous one when nothing else is on it.
+fn drop_trailing_empty_page(geometry: &mut PaginationGeometryTable) {
+    let last = geometry
+        .values()
+        .flat_map(|g| g.fragments.iter().map(|f| f.page_index))
+        .max()
+        .unwrap_or(0);
+    if last == 0
+        || geometry
+            .values()
+            .flat_map(|g| g.fragments.iter())
+            .any(|f| f.page_index == last && f.height > crate::units::Px::ZERO)
+    {
+        return;
+    }
+    for g in geometry.values_mut() {
+        for f in g.fragments.iter_mut().filter(|f| f.page_index == last) {
+            f.page_index = last - 1;
+        }
     }
 }
 
@@ -1441,6 +1474,18 @@ fn would_split_block_subtree(
 /// `column_styles`. Walks the entire DOM subtree, bails at
 /// [`crate::MAX_DOM_DEPTH`].
 ///
+/// Whether htmlpdf's `collapse_adjacent_breaks` marker (`-htmlpdf-collapse-adjacent-breaks: 1`
+/// on the root element, injected by the CLI) is set.
+fn collapse_adjacent_breaks_enabled(
+    doc: &BaseDocument,
+    column_styles: Option<&crate::column_css::ColumnStyleTable>,
+) -> bool {
+    column_styles
+        .and_then(|t| t.get(&doc.root_element().id))
+        .and_then(|p| p.collapse_adjacent_breaks)
+        .unwrap_or(false)
+}
+
 /// Detects forced page breaks anywhere below `node_id`, working on
 /// Blitz nodes via the column-style side-table. Used by
 /// `fragment_pagination_root` and `fragment_block_subtree` to decide
@@ -2872,7 +2917,11 @@ fn fragment_block_subtree_inner(
             // Honour `break-after: page` for zero-height elements
             // too — same fulgur-p3uf (Phase 3.1.5a) fix as
             // `fragment_pagination_root`'s zero-height branch.
-            if break_after_page {
+            if break_after_page
+                && !(cursor_y <= page_start_y
+                    && page_index > 0
+                    && collapse_adjacent_breaks_enabled(doc, column_styles))
+            {
                 geometry
                     .entry(parent_id)
                     .or_default()

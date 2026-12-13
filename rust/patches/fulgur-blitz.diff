@@ -1,21 +1,29 @@
 diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 --- a/src/blitz_adapter.rs
 +++ b/src/blitz_adapter.rs
-@@ -482,6 +482,13 @@
+@@ -481,6 +481,21 @@
+ /// Resolve styles (Stylo) and compute layout (Taffy).
  pub fn resolve(doc: &mut HtmlDocument) {
      sanitize_inline_svgs(doc);
-     doc.resolve(0.0);
-+    // `border-collapse: collapse` changes the borders, so those tables are laid out again.
-+    // Row / row group / column backgrounds are copied onto their cells the same way.
-+    let collapsed = crate::table_collapse::apply(doc);
-+    let backgrounds = crate::table_background::apply(doc);
-+    if collapsed || backgrounds {
-+        doc.resolve(0.0);
++    // `border-collapse: collapse` changes the borders, and row / row group / column backgrounds are
++    // copied onto their cells. Both only read computed styles (not the layout), so the styles are
++    // resolved first, the cells are rewritten, and the document is laid out once. Laying it out
++    // before and after the rewrite doubled the construct and layout time of table-heavy documents.
++    let has_root_element = doc.get_node(0).is_some_and(|document| {
++        document
++            .children
++            .iter()
++            .any(|&c| doc.get_node(c).is_some_and(|n| n.element_data().is_some()))
++    });
++    if has_root_element {
++        doc.resolve_stylist(0.0);
++        crate::table_collapse::apply(doc);
++        crate::table_background::apply(doc);
 +    }
+     doc.resolve(0.0);
  }
  
- /// Keep Blitz's inline `<svg>` parse from reading local files.
-@@ -1729,6 +1736,16 @@
+@@ -1729,6 +1744,16 @@
  /// containers are flex / grid items, which the spec excludes from
  /// class A break points — the `page` property does not apply to them
  /// and implicit page-name forced breaks should not fire among them.
@@ -32,7 +40,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
  pub fn is_flex_or_grid_container_node(node: &Node) -> bool {
      use ::style::values::specified::box_::DisplayInside;
      node.primary_styles().is_some_and(|s| {
-@@ -2777,10 +2794,231 @@
+@@ -2777,10 +2802,231 @@
      }
  }
  
@@ -264,7 +272,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
  }
  
  impl RunningElementPass {
-@@ -2788,6 +3026,7 @@
+@@ -2788,6 +3034,7 @@
          Self {
              mappings,
              store: RefCell::new(RunningElementStore::new()),
@@ -272,7 +280,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
          }
      }
  
-@@ -2804,6 +3043,17 @@
+@@ -2804,6 +3051,17 @@
          let root = doc.root_element();
          let root_id = root.id;
          self.walk_tree(doc, root_id, 0);
@@ -290,7 +298,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
      }
  }
  
-@@ -2825,6 +3075,7 @@
+@@ -2825,6 +3083,7 @@
                  self.store
                      .borrow_mut()
                      .register(node_id, running_name, html);
@@ -298,7 +306,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
                  // Running elements are removed from flow — don't recurse.
                  return;
              }
-@@ -3242,11 +3493,19 @@
+@@ -3242,11 +3501,19 @@
              // after counter state is updated in phase 2)
              let mut matched_content_indices: Vec<usize> = Vec::new();
              for (i, mapping) in self.content_mappings.iter().enumerate() {
@@ -319,7 +327,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              // Reconstruct the element's own compound (`tag#id.class`) so
              // an injected `::before` / `::after` rule out-specifies any
              // author rule that survives in the DOM and targets the same
-@@ -3262,14 +3521,28 @@
+@@ -3262,14 +3529,28 @@
                  element_specificity_prefix(Some(elem))
              };
  
@@ -350,7 +358,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
          // Phase 2: Apply counter state changes (no doc borrow needed).
          // CSS Lists 3 §4.5: a counter instance created by `counter-reset`
          // is scoped to the originating element + its descendants +
-@@ -6329,6 +6602,7 @@
+@@ -6329,6 +6610,7 @@
          ];
  
          let content_mappings = vec![ContentCounterMapping {
@@ -358,7 +366,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: crate::gcpm::ParsedSelector::Tag("h2".into()),
              pseudo: PseudoElement::Before,
              content: vec![
-@@ -6637,6 +6911,7 @@
+@@ -6637,6 +6919,7 @@
              },
          ];
          let content_mappings = vec![ContentCounterMapping {
@@ -366,7 +374,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("li".into()),
              pseudo: PseudoElement::Before,
              content: vec![
-@@ -6714,6 +6989,7 @@
+@@ -6714,6 +6997,7 @@
              });
          }
          let content_mappings = vec![ContentCounterMapping {
@@ -374,7 +382,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("t".into()),
              pseudo: PseudoElement::Before,
              content,
-@@ -6770,6 +7046,7 @@
+@@ -6770,6 +7054,7 @@
          }];
          let separator = "x".repeat(4096); // attacker-controlled, ≥ chain cap
          let content_mappings = vec![ContentCounterMapping {
@@ -382,7 +390,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("div".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::Counters {
-@@ -6822,6 +7099,7 @@
+@@ -6822,6 +7107,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -390,7 +398,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6865,6 +7143,7 @@
+@@ -6865,6 +7151,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -398,7 +406,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6910,6 +7189,7 @@
+@@ -6910,6 +7197,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -406,7 +414,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6941,6 +7221,7 @@
+@@ -6941,6 +7229,7 @@
              kind: TargetTextKind::Content,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -414,7 +422,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6985,6 +7266,7 @@
+@@ -6985,6 +7274,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -422,7 +430,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7030,6 +7312,7 @@
+@@ -7030,6 +7320,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -430,7 +438,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7057,6 +7340,7 @@
+@@ -7057,6 +7348,7 @@
              kind: TargetTextKind::Content,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -438,7 +446,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7096,6 +7380,7 @@
+@@ -7096,6 +7388,7 @@
              },
          ];
          let mappings = vec![ContentCounterMapping {
@@ -446,7 +454,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7148,6 +7433,7 @@
+@@ -7148,6 +7441,7 @@
              },
          ];
          let mappings = vec![ContentCounterMapping {
@@ -454,7 +462,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -8085,6 +8371,7 @@
+@@ -8085,6 +8379,7 @@
          let html = r#"<html><body><h2 id="s" class="a b">Two</h2></body></html>"#;
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -462,7 +470,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Id("s".into()),
              pseudo: PseudoElement::After,
              content: vec![ContentItem::String("[x]".into())],
-@@ -8110,6 +8397,7 @@
+@@ -8110,6 +8405,7 @@
          let html = r#"<html><body><div>x</div></body></html>"#;
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -470,7 +478,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("div".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::String("[x]".into())],
-@@ -8150,6 +8438,7 @@
+@@ -8150,6 +8446,7 @@
          );
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -481,7 +489,36 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 diff -ruN a/src/column_css.rs b/src/column_css.rs
 --- a/src/column_css.rs
 +++ b/src/column_css.rs
-@@ -181,6 +181,9 @@
+@@ -134,6 +134,10 @@
+     /// resolution happens later in `compute_used_page_names`, this field
+     /// stores only the author's declared value.
+     pub page: Option<PageName>,
++    /// htmlpdf marker (`-htmlpdf-collapse-adjacent-breaks: 1` on the root element): a forced
++    /// `break-after` of an empty block does not start another page when nothing was placed on the
++    /// current one since the previous forced break (wkhtmltopdf's behaviour). Off when absent.
++    pub collapse_adjacent_breaks: Option<bool>,
+ }
+ 
+ impl ColumnStyleProps {
+@@ -158,6 +162,9 @@
+         if other.page.is_some() {
+             self.page = other.page;
+         }
++        if other.collapse_adjacent_breaks.is_some() {
++            self.collapse_adjacent_breaks = other.collapse_adjacent_breaks;
++        }
+     }
+ 
+     fn is_empty(&self) -> bool {
+@@ -167,6 +174,7 @@
+             && self.break_after.is_none()
+             && self.break_before.is_none()
+             && self.page.is_none()
++            && self.collapse_adjacent_breaks.is_none()
+     }
+ }
+ 
+@@ -181,6 +189,9 @@
  #[derive(Clone, Debug)]
  pub(crate) struct StyleRule {
      pub selectors: Vec<ComplexSelector>,
@@ -491,7 +528,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
      pub props: ColumnStyleProps,
  }
  
-@@ -550,6 +553,20 @@
+@@ -550,6 +561,20 @@
  /// Parse a CSS declaration block (no surrounding braces) into
  /// [`ColumnStyleProps`]. Invalid declarations drop silently; valid ones fill
  /// their field. Last-declaration-wins within a block.
@@ -512,7 +549,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
  pub(crate) fn parse_declaration_block(css: &str) -> ColumnStyleProps {
      let mut props = ColumnStyleProps::default();
      let mut input = ParserInput::new(css);
-@@ -615,7 +632,9 @@
+@@ -615,7 +640,9 @@
              if let Ok(fill) = input.parse_entirely(parse_column_fill_value) {
                  self.props.fill = Some(fill);
              }
@@ -523,7 +560,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
              // `break-inside` (CSS Fragmentation Level 3) maps
              // `avoid-page` / `avoid-column` / `avoid` all onto
              // [`BreakInside::Avoid`]: fulgur's fragmentation model only
-@@ -623,23 +642,23 @@
+@@ -623,25 +650,32 @@
              // flavours collapse into a single lattice point. `auto` is the
              // initial value; unknown idents drop the declaration silently
              // so siblings keep applying.
@@ -550,8 +587,17 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
 +            if let Ok(v) = parse_entirely_with_important(input, parse_page_value) {
                  self.props.page = Some(v);
              }
++        } else if name.eq_ignore_ascii_case("-htmlpdf-collapse-adjacent-breaks") {
++            if let Ok(v) = input.parse_entirely(|input| {
++                let n = input.expect_integer()?;
++                Ok::<_, ParseError<'i, ()>>(n != 0)
++            }) {
++                self.props.collapse_adjacent_breaks = Some(v);
++            }
          } else {
-@@ -870,6 +889,33 @@
+             // Unknown property — discard its value tokens silently.
+             while input.next().is_ok() {}
+@@ -870,6 +904,33 @@
      })
  }
  
@@ -585,7 +631,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
  /// Match a complex selector against `node`, given `node`'s previous *element*
  /// sibling (the nearest preceding sibling that is an element, or `None` when
  /// there is none — text/comment siblings are skipped by the caller).
-@@ -973,7 +1019,7 @@
+@@ -973,7 +1034,7 @@
  }
  
  impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
@@ -594,7 +640,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
      type QualifiedRule = ();
      type Error = ();
  
-@@ -990,14 +1036,31 @@
+@@ -990,14 +1051,31 @@
          let raw = input.slice_from(start);
          let selectors = parse_selector_list(raw);
          if selectors.is_empty() {
@@ -629,7 +675,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
          _start: &cssparser::ParserState,
          input: &mut Parser<'i, 't>,
      ) -> Result<Self::QualifiedRule, ParseError<'i, ()>> {
-@@ -1008,7 +1071,7 @@
+@@ -1008,7 +1086,7 @@
              let _ = item;
          }
          if !props.is_empty() {
@@ -638,7 +684,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
          }
          Ok(())
      }
-@@ -1066,6 +1129,7 @@
+@@ -1066,6 +1144,7 @@
                  .selectors
                  .iter()
                  .any(|sel| matches_complex_with_prev(sel, node, previous_element_sibling))
@@ -646,7 +692,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
              {
                  props.merge(rule.props.clone());
              }
-@@ -1165,6 +1229,14 @@
+@@ -1165,6 +1244,24 @@
      // -------- break-inside (fulgur-ftp) --------
  
      #[test]
@@ -658,14 +704,23 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
 +    }
 +
 +    #[test]
++    fn htmlpdf_collapse_marker_is_parsed() {
++        let on = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 1");
++        assert_eq!(on.collapse_adjacent_breaks, Some(true));
++        let off = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 0");
++        assert_eq!(off.collapse_adjacent_breaks, Some(false));
++        assert_eq!(parse_declaration_block("color: red").collapse_adjacent_breaks, None);
++        assert_eq!(parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: yes").collapse_adjacent_breaks, None);
++    }
++
++    #[test]
      fn parse_break_inside_avoid_inline() {
          let props = parse_declaration_block("break-inside: avoid;");
          assert_eq!(props.break_inside, Some(BreakInside::Avoid));
-@@ -2723,5 +2795,25 @@
-             1,
+@@ -2724,4 +2821,24 @@
              "the selector before a trailing comma must be returned"
          );
-+    }
+     }
 +
 +    #[test]
 +    fn descendant_chain_rule_applies_break_inside_to_the_row() {
@@ -685,7 +740,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
 +        };
 +        assert_eq!(with("a"), Some(crate::draw_primitives::BreakInside::Avoid));
 +        assert_eq!(with("b"), None);
-     }
++    }
  }
 diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
 --- a/src/convert/inline_root.rs
@@ -741,11 +796,10 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
  
                  let mut glyphs = Vec::new();
                  for g in glyph_run.glyphs() {
-@@ -2290,4 +2284,37 @@
-             bad_block_ids.len()
+@@ -2291,3 +2285,36 @@
          );
      }
-+}
+ }
 +
 +/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
 +///
@@ -778,7 +832,7 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
 +        }
 +    }
 +    out
- }
++}
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
 --- a/src/convert/style/border.rs
 +++ b/src/convert/style/border.rs
@@ -899,25 +953,23 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
 diff -ruN a/src/engine.rs b/src/engine.rs
 --- a/src/engine.rs
 +++ b/src/engine.rs
-@@ -70,8 +70,18 @@
+@@ -70,6 +70,16 @@
      implicit_href_map: BTreeMap<usize, String>,
      collected_anchor_map: AnchorMap,
      needs_pass_two: bool,
 +    /// What the second pass needs to copy fixed blocks per page.
 +    page_copies: PageCopies,
- }
- 
++}
++
 +/// Pass-1 findings about `position: fixed` blocks that print the page counters.
 +struct PageCopies {
 +    /// Pages in the document.
 +    page_count: u32,
 +    /// Node ids of those blocks.
 +    roots: Vec<usize>,
-+}
-+
+ }
+ 
  impl Engine {
-     pub fn builder() -> EngineBuilder {
-         EngineBuilder {
 @@ -130,7 +140,7 @@
          // Pass 1 does NOT invoke `render_v2` — its PDF output would be
          // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
@@ -1048,7 +1100,7 @@ diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
 diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 --- a/src/gcpm/parser.rs
 +++ b/src/gcpm/parser.rs
-@@ -118,8 +118,29 @@
+@@ -118,6 +118,27 @@
  struct QualifiedPrelude {
      selector: ParsedSelector,
      pseudo: Option<PseudoElement>,
@@ -1056,8 +1108,8 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +    /// accepted together with a `::before` / `::after` pseudo-element, and
 +    /// only `content` declarations are read from such a rule.
 +    ancestors: Vec<ParsedSelector>,
- }
- 
++}
++
 +/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
 +/// token.
 +fn simple_selector_from_token<'i, 't>(
@@ -1073,11 +1125,9 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
 +        _ => None,
 +    })
-+}
-+
+ }
+ 
  impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
-     type Prelude = Option<QualifiedPrelude>;
-     type QualifiedRule = TopLevelItem;
 @@ -137,44 +158,86 @@
              }
          };
@@ -1271,13 +1321,10 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
                  // Static multi-item string list. Flatten by concatenation and
                  // record it for a single selector-level injection
                  // (`StaticContentMapping`). Routing it through CounterPass
-@@ -2517,6 +2599,56 @@
-         let ctx = parse_gcpm(css);
-         assert!(!ctx.cleaned_css.contains("counter(chapter)"));
-         assert!(ctx.cleaned_css.contains("font-weight: bold"));
-+    }
-+
-+    #[test]
+@@ -2520,6 +2602,56 @@
+     }
+ 
+     #[test]
 +    fn test_parse_single_colon_pseudo_is_accepted() {
 +        // dompdf documents `:before`; it means the same as `::before`.
 +        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
@@ -1325,9 +1372,12 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        assert!(ctx.static_content_mappings.is_empty());
 +        assert!(ctx.content_counter_mappings.is_empty());
 +        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
-     }
- 
-     #[test]
++    }
++
++    #[test]
+     fn test_parse_pseudo_content_without_counter_kept_in_cleaned_css() {
+         // Plain string content (no counter()) must remain in cleaned CSS so
+         // Blitz can render it directly. Stripping it would break authors who
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
@@ -1343,7 +1393,24 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 --- a/src/pagination_layout.rs
 +++ b/src/pagination_layout.rs
-@@ -865,7 +865,21 @@
+@@ -656,10 +656,15 @@
+                 if !zero_is_float {
+                     prev_used_page = Some(zero_used_end);
+                 }
++                // htmlpdf `collapse_adjacent_breaks`: on a fresh page (nothing placed since
++                // the previous forced break) this break-after would only add a blank page.
+                 if matches!(
+                     zero_break_props.break_after,
+                     Some(crate::draw_primitives::BreakAfter::Page)
+-                ) {
++                ) && !(cursor_y <= 0.0
++                    && page_index > 0
++                    && collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles))
++                {
+                     page_index += 1;
+                     cursor_y = 0.0;
+                 }
+@@ -865,7 +870,21 @@
                  });
              let available_strip = (self.page_height_px - cursor_y).max(0.0);
              let avoid_fits_whole_page = avoid_inside && child_h <= self.page_height_px + 1.0;
@@ -1365,7 +1432,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  && (!is_multicol || multicol_has_span_all)
                  && (has_forced_break_below(self.doc, child_id, self.column_styles, 0)
                      || has_page_name_change_below(
-@@ -896,7 +910,13 @@
+@@ -896,7 +915,13 @@
                      cursor_y,
                      self.page_height_px,
                      0,
@@ -1380,7 +1447,65 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                      &mut remaining_repeat_budget,
                  );
                  page_index = new_page;
-@@ -1447,7 +1467,7 @@
+@@ -1157,10 +1182,38 @@
+             }
+         }
+ 
++        // htmlpdf `collapse_adjacent_breaks`: wkhtmltopdf does not print the page a trailing forced break
++        // opens when only zero-height boxes were placed on it (Chrome does print it).
++        if collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles) {
++            drop_trailing_empty_page(&mut self.geometry);
++        }
++
+         emitted
+     }
+ }
+ 
++/// Moves the zero-height fragments of the last page onto the previous one when nothing else is on it.
++fn drop_trailing_empty_page(geometry: &mut PaginationGeometryTable) {
++    let last = geometry
++        .values()
++        .flat_map(|g| g.fragments.iter().map(|f| f.page_index))
++        .max()
++        .unwrap_or(0);
++    if last == 0
++        || geometry
++            .values()
++            .flat_map(|g| g.fragments.iter())
++            .any(|f| f.page_index == last && f.height > crate::units::Px::ZERO)
++    {
++        return;
++    }
++    for g in geometry.values_mut() {
++        for f in g.fragments.iter_mut().filter(|f| f.page_index == last) {
++            f.page_index = last - 1;
++        }
++    }
++}
++
+ /// fulgur-ezst: true if `parent_id`'s subtree renders any VISIBLE box (a
+ /// descendant with positive area — both width and height > 0). Used to
+ /// classify a pathologically tall block as "childless" (collapsible): the
+@@ -1421,6 +1474,18 @@
+ /// `column_styles`. Walks the entire DOM subtree, bails at
+ /// [`crate::MAX_DOM_DEPTH`].
+ ///
++/// Whether htmlpdf's `collapse_adjacent_breaks` marker (`-htmlpdf-collapse-adjacent-breaks: 1`
++/// on the root element, injected by the CLI) is set.
++fn collapse_adjacent_breaks_enabled(
++    doc: &BaseDocument,
++    column_styles: Option<&crate::column_css::ColumnStyleTable>,
++) -> bool {
++    column_styles
++        .and_then(|t| t.get(&doc.root_element().id))
++        .and_then(|p| p.collapse_adjacent_breaks)
++        .unwrap_or(false)
++}
++
+ /// Detects forced page breaks anywhere below `node_id`, working on
+ /// Blitz nodes via the column-style side-table. Used by
+ /// `fragment_pagination_root` and `fragment_block_subtree` to decide
+@@ -1447,7 +1512,7 @@
      used_page_names: Option<&crate::blitz_adapter::UsedPageNameTable>,
      depth: usize,
  ) -> bool {
@@ -1389,7 +1514,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          // The break may sit on the header cell itself as well as below it.
          if let Some(props) = column_styles.and_then(|t| t.get(&cell_id))
              && (matches!(
-@@ -1725,11 +1745,40 @@
+@@ -1725,11 +1790,40 @@
      crossed_by_recursion: bool,
  }
  
@@ -1430,7 +1555,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      body_origin_px: f32,
      band_height_px: f32,
      /// Smallest leading fragmentable unit of the first body row. The band
-@@ -1746,6 +1795,9 @@
+@@ -1746,6 +1840,9 @@
      header_claimed: &mut bool,
      header_cell_ids: &mut Vec<usize>,
      body_cell_ids: &mut Vec<usize>,
@@ -1440,7 +1565,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
  ) {
      if depth >= crate::MAX_DOM_DEPTH {
          return;
-@@ -1781,6 +1833,8 @@
+@@ -1781,6 +1878,8 @@
          DisplayInside::TableCell => {
              if in_header {
                  header_cell_ids.push(node_id);
@@ -1449,7 +1574,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              } else {
                  body_cell_ids.push(node_id);
              }
-@@ -1789,6 +1843,19 @@
+@@ -1789,6 +1888,19 @@
          DisplayInside::Table => return,
          _ => return,
      };
@@ -1469,7 +1594,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      for &child_id in &node.children {
          collect_repeating_table_cells(
              doc,
-@@ -1798,6 +1865,9 @@
+@@ -1798,6 +1910,9 @@
              header_claimed,
              header_cell_ids,
              body_cell_ids,
@@ -1479,7 +1604,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          );
      }
  }
-@@ -1821,6 +1891,8 @@
+@@ -1821,6 +1936,8 @@
      // Threaded across siblings so only the first `table-header-group` in
      // document order becomes the header — see `collect_repeating_table_cells`.
      let mut header_claimed = false;
@@ -1488,7 +1613,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      for &child_id in &table.children {
          collect_repeating_table_cells(
              doc,
-@@ -1830,23 +1902,59 @@
+@@ -1830,23 +1947,59 @@
              &mut header_claimed,
              &mut header_cell_ids,
              &mut body_cell_ids,
@@ -1523,8 +1648,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        sort_cells_by_position(doc, &mut body_cell_ids);
 +    }
 +    if (header_cell_ids.is_empty() && footer_cell_ids.is_empty()) || body_cell_ids.is_empty() {
-         return None;
-     }
++        return None;
++    }
 +    let (footer_top_px, footer_gap_px, footer_band_px) = match (
 +        top_of(&footer_cell_ids),
 +        bottom_of(&footer_cell_ids),
@@ -1541,8 +1666,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        }
 +    };
 +    if header_cell_ids.is_empty() && footer_cell_ids.is_empty() {
-+        return None;
-+    }
+         return None;
+     }
  
 -    let header_top_px = header_cell_ids
 -        .iter()
@@ -1560,7 +1685,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      let body_origin_px = body_cell_ids
          .iter()
          .filter_map(|&id| doc.get_node(id).map(|n| n.final_layout.location.y))
-@@ -1874,8 +1982,10 @@
+@@ -1874,8 +2027,10 @@
          return None;
      }
  
@@ -1572,7 +1697,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          return None;
      }
  
-@@ -1933,12 +2043,37 @@
+@@ -1933,12 +2088,37 @@
          table_id,
          header_cell_ids,
          body_cell_ids,
@@ -1610,7 +1735,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
  #[allow(clippy::too_many_arguments)]
  fn fragment_block_subtree(
      geometry: &mut PaginationGeometryTable,
-@@ -1956,7 +2091,12 @@
+@@ -1956,7 +2136,12 @@
      remaining_repeat_budget: &mut usize,
  ) -> (u32, f32) {
      if depth < crate::MAX_DOM_DEPTH
@@ -1624,7 +1749,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          && header_band_is_repeatable(doc, &header, column_styles, used_page_names, depth + 1)
      {
          return fragment_repeating_table(
-@@ -2114,6 +2254,72 @@
+@@ -2114,6 +2299,72 @@
      }
  }
  
@@ -1697,7 +1822,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
  #[allow(clippy::too_many_arguments)]
  fn fragment_repeating_table(
      geometry: &mut PaginationGeometryTable,
-@@ -2130,10 +2336,13 @@
+@@ -2130,10 +2381,13 @@
      initial_page_occupied: bool,
      remaining_repeat_budget: &mut usize,
  ) -> (u32, f32) {
@@ -1714,7 +1839,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          );
          return fragment_block_subtree_inner(
              geometry,
-@@ -2162,7 +2371,8 @@
+@@ -2162,7 +2416,8 @@
      // both rows on page 1). An orphaned header row is never useful output, and
      // css-tables-3 likewise bounds repetition to cases where it does not eat
      // the page.
@@ -1724,7 +1849,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      let band_overflows = cursor_in + header.band_height_px > page_height_px;
      // The band fits but its first body row does not: starting here would emit
      // a header with nothing under it. Only worth moving if the pair actually
-@@ -2187,7 +2397,7 @@
+@@ -2187,7 +2442,7 @@
          depth,
      );
  
@@ -1733,7 +1858,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      let mut body_geometry = PaginationGeometryTable::new();
      let (body_end_page, body_end_cursor) = fragment_block_subtree_inner(
          &mut body_geometry,
-@@ -2241,6 +2451,14 @@
+@@ -2241,6 +2496,14 @@
          .collect();
  
      let mut table_pages = BTreeMap::<u32, f32>::new();
@@ -1748,7 +1873,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      for (node_id, mut source) in body_geometry {
          source.fragments.sort_by_key(|fragment| fragment.page_index);
          if node_id == header.table_id {
-@@ -2252,7 +2470,10 @@
+@@ -2252,7 +2515,10 @@
                      || body_content_pages.contains(&fragment.page_index)
              });
              for fragment in &mut source.fragments {
@@ -1760,7 +1885,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  let table_top = fragment.y.to_f32();
                  table_pages
                      .entry(fragment.page_index)
-@@ -2270,6 +2491,15 @@
+@@ -2270,6 +2536,15 @@
                  .retain(|fragment| body_content_pages.contains(&fragment.page_index));
              for fragment in &mut source.fragments {
                  fragment.y = (fragment.y.to_f32() + header.band_height_px).as_px();
@@ -1776,7 +1901,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              }
          }
          let target = geometry.entry(node_id).or_default();
-@@ -2307,9 +2537,19 @@
+@@ -2307,9 +2582,19 @@
      // trailing forced break can leave the end page with none (see the `retain`
      // above), and adding the band here would push the table's next sibling down
      // by a header that was never drawn.
@@ -1797,7 +1922,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      } else {
          body_end_cursor
      };
-@@ -2401,7 +2641,12 @@
+@@ -2401,7 +2686,12 @@
          .and_then(|gp_id| doc.get_node(gp_id))
          .is_some_and(|gp| crate::blitz_adapter::is_orthogonal_to_parent(gp, parent));
      let allow_same_row_rebase =
@@ -1811,7 +1936,20 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      let suppress_page_check = allow_same_row_rebase
          || crate::blitz_adapter::is_atomic_inline_container_node(parent)
          || parent_is_orthogonal;
-@@ -2723,10 +2968,26 @@
+@@ -2627,7 +2917,11 @@
+             // Honour `break-after: page` for zero-height elements
+             // too — same fulgur-p3uf (Phase 3.1.5a) fix as
+             // `fragment_pagination_root`'s zero-height branch.
+-            if break_after_page {
++            if break_after_page
++                && !(cursor_y <= page_start_y
++                    && page_index > 0
++                    && collapse_adjacent_breaks_enabled(doc, column_styles))
++            {
+                 geometry
+                     .entry(parent_id)
+                     .or_default()
+@@ -2723,10 +3017,26 @@
          // fragment, because `child_page_y > page_start_y` is false for
          // it and `would_split_block_subtree` only sees zero-height text
          // nodes as this node's DOM children).
@@ -1842,7 +1980,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          // A transformed subtree paints as a single atomic box (CSS
          // Transforms §6.1) — same exclusion as the oversized-child
          // atomic path (`has_transform` above in
-@@ -2746,7 +3007,17 @@
+@@ -2746,7 +3056,17 @@
          } else {
              collect_inline_line_metrics(child)
          };
@@ -1861,7 +1999,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              // Split-before fallback (CSS Fragmentation §4.2, class A
              // break point): if the paragraph doesn't fit the remaining
              // strip but something is already on this page, push to a
-@@ -2779,7 +3050,7 @@
+@@ -2779,7 +3099,7 @@
              // "is there real content already on this page" (the
              // fulgur-2s7p.1 first-child exemption), which `cursor_y`
              // correctly proxies for regardless of row position.
@@ -1870,7 +2008,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  let should_emit = row_state
                      .as_mut()
                      .map(|rs| rs.emitted_parent_pages.insert(page_index))
-@@ -2841,16 +3112,29 @@
+@@ -2841,16 +3161,29 @@
              // previous sibling's row bottom while `child_page_y` is
              // this cell's row-local start (fulgur-u0p0, mirrored from
              // the recursion branch below).
@@ -1910,7 +2048,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              // Same shape as the recursion branch's fulgur-oc51 fix
              // below: without a parent fragment per page the split
              // crossed, the parent's own background / border would
-@@ -3073,7 +3357,20 @@
+@@ -3073,7 +3406,20 @@
                  child_page_y,
                  page_height_px,
                  depth + 1,
@@ -1932,7 +2070,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  remaining_repeat_budget,
              );
              let occupied_page_extent = if occupied_before_recursion || row_started_on_occupied_strip
-@@ -3257,10 +3554,22 @@
+@@ -3257,10 +3603,22 @@
          if (child_page_y > page_start_y || (initial_page_occupied && page_index == page_in))
              && child_page_y + child_h > page_height_px
          {
@@ -1959,7 +2097,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              if should_emit {
                  geometry
                      .entry(parent_id)
-@@ -3382,6 +3691,77 @@
+@@ -3382,6 +3740,77 @@
      (page_index, cursor_y)
  }
  
@@ -2037,7 +2175,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
  /// fulgur-p55h: read per-line `(min_coord, max_coord)` pairs from a
  /// node's Parley `inline_layout_data`, if any.
  ///
-@@ -3838,6 +4218,10 @@
+@@ -3838,6 +4267,10 @@
          // div's margin-top.
          let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
  
@@ -2048,7 +2186,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          let entry = geometry.entry(id).or_default();
          // Replace any prior placements (e.g. if the fixed element was
          // also walked by `fragment_pagination_root` and emitted as a
-@@ -3846,6 +4230,9 @@
+@@ -3846,6 +4279,9 @@
          entry.fragments.clear();
          entry.is_repeat = true;
          for page_index in 0..pages {
@@ -2058,7 +2196,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              if emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                  break;
              }
-@@ -3874,7 +4261,7 @@
+@@ -3874,7 +4310,7 @@
          // fixed pass runs a second time after the absolute pass and must not
          // leave stale fragments from the first pass behind (Codex review). The
          // per-node push is itself bounded by the `emitted` budget.
@@ -2067,7 +2205,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      }
  
      // Don't allocate empty entries for nodes without fragments.
-@@ -3904,6 +4291,7 @@
+@@ -3904,6 +4340,7 @@
      fixed_root_id: usize,
      root_stored_xy: (f32, f32),
      pages: u32,
@@ -2075,7 +2213,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      emitted: &mut usize,
  ) {
      use ::style::properties::longhands::position::computed_value::T as Pos;
-@@ -3916,6 +4304,7 @@
+@@ -3916,6 +4353,7 @@
          offset_in_subtree: (f32, f32),
          root_stored_xy: (f32, f32),
          pages: u32,
@@ -2083,7 +2221,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          depth: usize,
          emitted: &mut usize,
      ) {
-@@ -3942,6 +4331,9 @@
+@@ -3942,6 +4380,9 @@
          // transform / opacity dispatch, which reads the wrapper's geometry
          // (Codex review).
          for page_index in 0..pages.max(1) {
@@ -2093,7 +2231,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              if *emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                  break;
              }
-@@ -3989,6 +4381,7 @@
+@@ -3989,6 +4430,7 @@
                  child_offset,
                  root_stored_xy,
                  pages,
@@ -2101,7 +2239,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  depth + 1,
                  emitted,
              );
-@@ -4029,6 +4422,7 @@
+@@ -4029,6 +4471,7 @@
              child_offset,
              root_stored_xy,
              pages,
@@ -2109,7 +2247,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              1,
              emitted,
          );
-@@ -5274,7 +5668,9 @@
+@@ -5274,7 +5717,9 @@
          assert_eq!(metadata.header_cell_ids, vec![h1, h1b]);
          assert!(metadata.body_cell_ids.contains(&h2));
          assert!(metadata.body_cell_ids.contains(&b1));
@@ -2238,11 +2376,10 @@ diff -ruN a/src/render.rs b/src/render.rs
  /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
  /// When `use_width` is true, returns max-content width; otherwise returns height.
  ///
-@@ -4220,6 +4303,46 @@
- #[cfg(test)]
+@@ -4221,6 +4304,46 @@
  mod tests {
      use super::*;
-+
+ 
 +    // --- margin box default alignment ---
 +
 +    #[test]
@@ -2282,9 +2419,10 @@ diff -ruN a/src/render.rs b/src/render.rs
 +        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
 +        assert!(h.contains("justify-content:flex-start"), "{h}");
 +    }
- 
++
      // --- escape_attr ---
  
+     #[test]
 diff -ruN a/src/table_background.rs b/src/table_background.rs
 --- a/src/table_background.rs
 +++ b/src/table_background.rs

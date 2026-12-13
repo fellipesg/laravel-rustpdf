@@ -135,6 +135,50 @@ pub fn default_font_css_with_fallback(family: &str, fallback: Option<&str>) -> S
     }
 }
 
+/// A document with no doctype is in quirks mode. One of the quirks (HTML spec, "Quirks mode" rendering
+/// rules) matters for tables: they do not inherit the text properties of their container. Bootstrap pages
+/// written for wkhtmltopdf have no doctype and `body { line-height: 1.43 }`, but Chrome and wkhtmltopdf draw
+/// their tables with `line-height: normal`.
+pub fn is_quirks_mode(html: &str) -> bool {
+    let mut rest = html.trim_start_matches('\u{feff}').trim_start();
+    // Skip leading comments.
+    while let Some(r) = rest.strip_prefix("<!--") {
+        match r.find("-->") {
+            Some(e) => rest = r[e + 3..].trim_start(),
+            None => return true,
+        }
+    }
+    !rest.get(..9).is_some_and(|p| p.eq_ignore_ascii_case("<!doctype"))
+}
+
+/// The quirks-mode table reset, with zero specificity so any rule of the document wins.
+pub const QUIRKS_TABLE_CSS: &str = ":where(table){font-weight:normal;font-style:normal;font-variant:normal;font-size:medium;line-height:normal;white-space:normal;text-align:start}";
+
+/// The marker rule the engine reads for `collapse_adjacent_breaks` (see rust/patches/README.md).
+const COLLAPSE_MARKER: &str = "<style>html{-htmlpdf-collapse-adjacent-breaks:1}</style>";
+
+/// Insert the marker `<style>` before `</head>`, else after the `<body ...>` tag, else after the
+/// doctype (or at the very start), without ever putting anything ahead of the doctype.
+pub fn inject_collapse_marker(html: String) -> String {
+    let lower = html.to_ascii_lowercase();
+    let at = lower
+        .find("</head")
+        .or_else(|| {
+            let b = lower.find("<body")?;
+            lower[b..].find('>').map(|e| b + e + 1)
+        })
+        .or_else(|| {
+            let d = lower.find("<!doctype")?;
+            lower[d..].find('>').map(|e| d + e + 1)
+        })
+        .unwrap_or(0);
+    let mut out = String::with_capacity(html.len() + COLLAPSE_MARKER.len());
+    out.push_str(&html[..at]);
+    out.push_str(COLLAPSE_MARKER);
+    out.push_str(&html[at..]);
+    out
+}
+
 /// Render `html`, capturing the engine's stdout noise. Panics inside the engine become errors.
 pub fn render(engine: &Engine, html: &str) -> Result<Vec<u8>, CliError> {
     #[cfg(unix)]
@@ -166,6 +210,24 @@ pub fn render(engine: &Engine, html: &str) -> Result<Vec<u8>, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quirks_mode_is_a_missing_doctype() {
+        assert!(is_quirks_mode("<html><body>x"));
+        assert!(is_quirks_mode("  <!-- c --><head></head>"));
+        assert!(!is_quirks_mode("<!DOCTYPE html><html>"));
+        assert!(!is_quirks_mode("\n<!-- c -->\n<!doctype html>"));
+        assert!(!is_quirks_mode("\u{feff}<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">"));
+    }
+
+    #[test]
+    fn collapse_marker_never_precedes_the_doctype() {
+        let m = COLLAPSE_MARKER;
+        assert_eq!(inject_collapse_marker("<!DOCTYPE html><html><head></head><body>x</body></html>".into()), format!("<!DOCTYPE html><html><head>{m}</head><body>x</body></html>"));
+        assert_eq!(inject_collapse_marker("<!DOCTYPE html><BODY class=a>x".into()), format!("<!DOCTYPE html><BODY class=a>{m}x"));
+        assert_eq!(inject_collapse_marker("<!doctype html><p>x".into()), format!("<!doctype html>{m}<p>x"));
+        assert_eq!(inject_collapse_marker("<p>é</p>".into()), format!("{m}<p>é</p>"));
+    }
 
     #[test]
     fn default_font_css_escapes_quotes() {
