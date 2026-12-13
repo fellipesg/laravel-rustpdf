@@ -1668,7 +1668,7 @@
             ]
         },
         "htmlpdf": {
-            "passed": 7,
+            "passed": 8,
             "total": 9,
             "has_pdf": true,
             "items": [
@@ -1684,8 +1684,8 @@
                     "id": "texts",
                     "criterion": "content",
                     "label": "key texts present",
-                    "pass": false,
-                    "detail": "missing: Oficina Aurora Serviços Técnicos Ltda.",
+                    "pass": true,
+                    "detail": "all present",
                     "chrome_exempt": false
                 },
                 {
@@ -1841,7 +1841,7 @@
             ]
         },
         "htmlpdf": {
-            "passed": 1,
+            "passed": 2,
             "total": 2,
             "has_pdf": true,
             "items": [
@@ -1857,8 +1857,8 @@
                     "id": "page-2",
                     "criterion": "breaks",
                     "label": "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom)",
-                    "pass": false,
-                    "detail": "not on page 2",
+                    "pass": true,
+                    "detail": "on page 2",
                     "chrome_exempt": true
                 }
             ]
@@ -2744,7 +2744,7 @@
             ]
         },
         "htmlpdf": {
-            "passed": 11,
+            "passed": 12,
             "total": 13,
             "has_pdf": true,
             "items": [
@@ -2768,8 +2768,8 @@
                     "id": "ligatures",
                     "criterion": "content",
                     "label": "text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.)",
-                    "pass": false,
-                    "detail": "not found",
+                    "pass": true,
+                    "detail": "on page 1",
                     "chrome_exempt": false
                 },
                 {

@@ -1,0 +1,21 @@
+{
+    "fixture": "breaks",
+    "engine": "htmlpdf",
+    "engine_label": "htmlpdf (our CLI on fulgur 0.41)",
+    "engine_version": "htmlpdf 0.1.2 / fulgur 0.41.0",
+    "measured_at": "2026-12-13 01:03 UTC",
+    "run": 2,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.03,
+    "inprocess_seconds": null,
+    "rss_kb": 22384,
+    "php_peak_bytes": null,
+    "pdf_bytes": 215934,
+    "pages": 17,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.03 rss=22384"
+}
