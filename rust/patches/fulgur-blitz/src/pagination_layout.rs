@@ -865,7 +865,21 @@ impl<'a> PaginationLayoutTree<'a> {
                 });
             let available_strip = (self.page_height_px - cursor_y).max(0.0);
             let avoid_fits_whole_page = avoid_inside && child_h <= self.page_height_px + 1.0;
+            // A body-level single-line inline root that holds an `inline-block` (the anonymous
+            // block Stylo wraps around a badge) cannot be split: its atomic child is painted by
+            // the root's own paragraph. Recursing into it cut the line box at the page end and
+            // moved the atomic child to the next page, so the badge text was drawn nowhere; the
+            // plain "does not fit" path below moves the whole box instead.
+            let is_unsplittable_inline_line = collect_inline_line_metrics(child).len() == 1
+                && child_node.is_some_and(|n| {
+                    n.children.iter().any(|&c| {
+                        self.doc
+                            .get_node(c)
+                            .is_some_and(crate::blitz_adapter::is_atomic_inline_container_node)
+                    })
+                });
             let needs_recursion = has_splittable_children
+                && !is_unsplittable_inline_line
                 && (!is_multicol || multicol_has_span_all)
                 && (has_forced_break_below(self.doc, child_id, self.column_styles, 0)
                     || has_page_name_change_below(
@@ -896,7 +910,13 @@ impl<'a> PaginationLayoutTree<'a> {
                     cursor_y,
                     self.page_height_px,
                     0,
-                    false,
+                    // Something is already on this page strip: the wrapper's first
+                    // in-flow child that does not fit must move to the next page
+                    // (together with the wrapper), not overflow the page end.
+                    // (A flex / grid row is cut by its cells instead: they co-split.)
+                    cursor_y > 0.0
+                        && !child_node
+                            .is_some_and(crate::blitz_adapter::is_flex_or_grid_container_node),
                     &mut remaining_repeat_budget,
                 );
                 page_index = new_page;
@@ -2621,7 +2641,12 @@ fn fragment_block_subtree_inner(
         .and_then(|gp_id| doc.get_node(gp_id))
         .is_some_and(|gp| crate::blitz_adapter::is_orthogonal_to_parent(gp, parent));
     let allow_same_row_rebase =
-        co_split_rows || crate::blitz_adapter::is_flex_or_grid_container_node(parent);
+        co_split_rows
+            || crate::blitz_adapter::is_flex_or_grid_container_node(parent)
+            // The cells of a table row sit side by side: a plain table (no repeated header or
+            // footer, which already pass `co_split_rows`) needs the same row bookkeeping, or a
+            // cell that is cut by the page end moves the cursor away from its row siblings.
+            || crate::blitz_adapter::is_table_container_node(parent);
     let suppress_page_check = allow_same_row_rebase
         || crate::blitz_adapter::is_atomic_inline_container_node(parent)
         || parent_is_orthogonal;
@@ -2982,7 +3007,17 @@ fn fragment_block_subtree_inner(
         } else {
             collect_inline_line_metrics(child)
         };
-        if line_metrics.len() > 1 {
+        // A single-line (or empty) table cell whose box is cut by the page end while another cell
+        // of its row is split: its box is cut too, so the whole row stays on this page and the
+        // next one (see `fragment_cell_box`).
+        let cell_box_split = !avoid_inside
+            && !has_transform
+            && allow_same_row_rebase
+            && child_page_y + child_h > page_height_px
+            && single_line_cell_first_content_px(doc, child)
+                .is_some_and(|first| child_page_y + first <= page_height_px)
+            && row_has_content_that_splits(doc, &walk_children, child_id);
+        if line_metrics.len() > 1 || cell_box_split {
             // Split-before fallback (CSS Fragmentation §4.2, class A
             // break point): if the paragraph doesn't fit the remaining
             // strip but something is already on this page, push to a
@@ -3015,7 +3050,7 @@ fn fragment_block_subtree_inner(
             // "is there real content already on this page" (the
             // fulgur-2s7p.1 first-child exemption), which `cursor_y`
             // correctly proxies for regardless of row position.
-            if cursor_y > page_start_y && child_page_y + para_total_h > page_height_px {
+            if !cell_box_split && cursor_y > page_start_y && child_page_y + para_total_h > page_height_px {
                 let should_emit = row_state
                     .as_mut()
                     .map(|rs| rs.emitted_parent_pages.insert(page_index))
@@ -3077,16 +3112,29 @@ fn fragment_block_subtree_inner(
             // previous sibling's row bottom while `child_page_y` is
             // this cell's row-local start (fulgur-u0p0, mirrored from
             // the recursion branch below).
-            let (new_page_index, new_cursor_y, _emitted) = fragment_inline_root(
-                geometry,
-                child_id,
-                child_x_in_body,
-                child_w,
-                child_page_y,
-                page_index,
-                page_height_px,
-                &line_metrics,
-            );
+            let (new_page_index, new_cursor_y, _emitted) = if cell_box_split {
+                fragment_cell_box(
+                    geometry,
+                    child_id,
+                    child_x_in_body,
+                    child_w,
+                    child_page_y,
+                    child_h,
+                    page_index,
+                    page_height_px,
+                )
+            } else {
+                fragment_inline_root(
+                    geometry,
+                    child_id,
+                    child_x_in_body,
+                    child_w,
+                    child_page_y,
+                    page_index,
+                    page_height_px,
+                    &line_metrics,
+                )
+            };
             // Same shape as the recursion branch's fulgur-oc51 fix
             // below: without a parent fragment per page the split
             // crossed, the parent's own background / border would
@@ -3309,7 +3357,20 @@ fn fragment_block_subtree_inner(
                 child_page_y,
                 page_height_px,
                 depth + 1,
-                initial_page_occupied,
+                // An earlier sibling already has a fragment on this page: the recursion's first
+                // in-flow child may move to the next page (a flex / grid / table row co-splits
+                // instead). Without it a `tr { page-break-inside: avoid }` row that does not fit
+                // stayed where it was, below the page end, and its content was lost.
+                initial_page_occupied
+                    || (!allow_same_row_rebase
+                        && !crate::blitz_adapter::is_flex_or_grid_container_node(child)
+                        && walk_children.iter().take_while(|&&id| id != child_id).any(|id| {
+                            geometry.get(id).is_some_and(|g| {
+                                g.fragments
+                                    .iter()
+                                    .any(|f| f.page_index == page_index && f.height.to_f32() > 0.0)
+                            })
+                        })),
                 remaining_repeat_budget,
             );
             let occupied_page_extent = if occupied_before_recursion || row_started_on_occupied_strip
@@ -3493,10 +3554,22 @@ fn fragment_block_subtree_inner(
         if (child_page_y > page_start_y || (initial_page_occupied && page_index == page_in))
             && child_page_y + child_h > page_height_px
         {
-            let should_emit = row_state
-                .as_mut()
-                .map(|rs| rs.emitted_parent_pages.insert(page_index))
-                .unwrap_or(true);
+            // When this child is the parent's first in-flow child on the page the parent has
+            // no content here at all: emitting a zero-height fragment would paint its top
+            // border (and its bottom one) as a stray line at the end of the previous content.
+            let parent_has_content_here = walk_children
+                .iter()
+                .take_while(|&&id| id != child_id)
+                .any(|id| {
+                    geometry
+                        .get(id)
+                        .is_some_and(|g| g.fragments.iter().any(|f| f.page_index == page_index))
+                });
+            let should_emit = parent_has_content_here
+                && row_state
+                    .as_mut()
+                    .map(|rs| rs.emitted_parent_pages.insert(page_index))
+                    .unwrap_or(true);
             if should_emit {
                 geometry
                     .entry(parent_id)
@@ -3616,6 +3689,77 @@ fn fragment_block_subtree_inner(
         });
 
     (page_index, cursor_y)
+}
+
+/// Height of the content a table cell must have on a page before its box may be cut by the page end:
+/// the inset above the content (border + padding) plus its single line of text, or just the inset
+/// when the cell is empty. `None` for any other cell (several lines, element children, not a cell),
+/// which keeps the engine's other paths (line split, recursion).
+fn single_line_cell_first_content_px(doc: &BaseDocument, node: &blitz_dom::Node) -> Option<f32> {
+    use ::style::values::specified::box_::DisplayInside;
+    if !node
+        .primary_styles()
+        .is_some_and(|st| st.clone_display().inside() == DisplayInside::TableCell)
+    {
+        return None;
+    }
+    let inset = node.final_layout.border.top + node.final_layout.padding.top;
+    let lines = collect_inline_line_metrics(node);
+    match lines.len() {
+        // Empty cell; anything with children but no lines (nested blocks, images) is not covered.
+        0 => node.children.is_empty().then_some(inset),
+        // Plain text only: an inline box inside the line would need its own geometry.
+        1 if node
+            .children
+            .iter()
+            .all(|&c| doc.get_node(c).is_some_and(|n| n.element_data().is_none())) =>
+        {
+            Some(inset + (lines[0].1 - lines[0].0))
+        }
+        _ => None,
+    }
+}
+
+/// True when another cell of `child`'s row (a sibling with the same top) is not a single line or an
+/// empty cell: its text is cut at line edges (or its blocks recurse), so the row crosses the page end.
+fn row_has_content_that_splits(doc: &BaseDocument, siblings: &[usize], child_id: usize) -> bool {
+    let top = match doc.get_node(child_id) {
+        Some(n) => n.final_layout.location.y,
+        None => return false,
+    };
+    siblings.iter().any(|&id| {
+        id != child_id
+            && doc.get_node(id).is_some_and(|n| {
+                (n.final_layout.location.y - top).abs() < 0.5
+                    && n.element_data().is_some()
+                    && (collect_inline_line_metrics(n).len() > 1
+                        || n.children.iter().any(|&c| {
+                            doc.get_node(c).is_some_and(|cn| cn.element_data().is_some())
+                        }))
+            })
+    })
+}
+
+/// Cut a table cell's box at the page end: the part up to the end on `initial_page_index`, the rest on
+/// the next page from y = 0. Returns `(page_index, cursor_y, fragments)` like [`fragment_inline_root`].
+/// Chrome fragments every cell of a straddling row like this, so the cells of one row stay together
+/// (a single-line cell next to a tall one keeps its text on the first page).
+fn fragment_cell_box(
+    geometry: &mut PaginationGeometryTable,
+    child_id: usize,
+    x: f32,
+    width: f32,
+    top: f32,
+    height: f32,
+    page_index: u32,
+    page_height_px: f32,
+) -> (u32, f32, usize) {
+    let first_h = (page_height_px - top).clamp(0.0, height);
+    let rest_h = (height - first_h).max(0.0);
+    let frags = &mut geometry.entry(child_id).or_default().fragments;
+    frags.push(Fragment { page_index, x: x.as_px(), y: top.as_px(), width: width.as_px(), height: first_h.as_px() });
+    frags.push(Fragment { page_index: page_index + 1, x: x.as_px(), y: 0.0_f32.as_px(), width: width.as_px(), height: rest_h.as_px() });
+    (page_index + 1, rest_h, 2)
 }
 
 /// fulgur-p55h: read per-line `(min_coord, max_coord)` pairs from a

@@ -508,6 +508,8 @@ impl Preparer<'_> {
 
     fn handle_img(&mut self, node: &Handle) {
         let Some(src) = attr(node, "src") else { return };
+        // Only the bundle knows a `data:` image: the engine reads a file's size itself.
+        let from_data = matches!(classify(&src), Url::Data);
         let bytes = match classify(&src) {
             Url::Skip => return,
             Url::Remote => {
@@ -534,15 +536,31 @@ impl Preparer<'_> {
                 None => return,
             },
         };
-        self.fix_jpeg(node, &bytes);
+        self.fix_intrinsic_size(node, &bytes, from_data);
     }
 
-    /// Workaround for fulgur 0.41: a JPEG `<img>` whose height depends on its intrinsic size
-    /// collapses to zero height and is not drawn. PNG and GIF are fine. Adding an `aspect-ratio`
-    /// (and the intrinsic `width`/`height` when the author gave neither) fixes it; author-given
-    /// values are never touched.
-    fn fix_jpeg(&mut self, node: &Handle, bytes: &[u8]) {
-        if !matches!(imagesize::image_type(bytes), Ok(imagesize::ImageType::Jpeg)) {
+    /// Workaround for fulgur 0.41: an `<img>` whose height depends on its intrinsic size collapses
+    /// to zero height and is not drawn when the engine does not know that size. That is every JPEG
+    /// and every image that only exists in the asset bundle, a `data:` URI (logos and stamps
+    /// in the real-world invoices have `width: 150px; height: auto`, or no size at all). Adding an
+    /// `aspect-ratio` fixes the "width only" case (height follows the ratio, as in Chrome); when the
+    /// author gave neither a `width` nor a `height` attribute the intrinsic `width` is added as well
+    /// (a presentational hint, so any CSS `width` still wins and `max-width` still shrinks the
+    /// image in proportion). Author-given values are never touched.
+    fn fix_intrinsic_size(&mut self, node: &Handle, bytes: &[u8], from_data: bool) {
+        // Rasters only: `imagesize` does not read SVG, whose size the engine takes from the file.
+        // A file that is not a JPEG is read by the engine itself; a `data:` image never is.
+        if !from_data && !matches!(imagesize::image_type(bytes), Ok(imagesize::ImageType::Jpeg)) {
+            return;
+        }
+        if !matches!(
+            imagesize::image_type(bytes),
+            Ok(imagesize::ImageType::Jpeg
+                | imagesize::ImageType::Png
+                | imagesize::ImageType::Gif
+                | imagesize::ImageType::Webp
+                | imagesize::ImageType::Bmp)
+        ) {
             return;
         }
         let Ok(size) = imagesize::blob_size(bytes) else { return };
@@ -557,7 +575,6 @@ impl Preparer<'_> {
         }
         if attr(node, "width").is_none() && attr(node, "height").is_none() {
             set_attr(node, "width", size.width.to_string());
-            set_attr(node, "height", size.height.to_string());
             self.dirty = true;
         }
     }
@@ -1209,15 +1226,16 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_gets_aspect_ratio_and_intrinsic_attributes_only_when_missing() {
+    fn jpeg_gets_aspect_ratio_and_intrinsic_width_only_when_missing() {
         let (_d, base, _) = setup();
         fs::write(base.join("p.jpg"), jpeg(640, 400)).unwrap();
         let p = Policy::new(Some(&base), &[]);
 
         let (out, _) = run(r#"<img src="p.jpg">"#, &p);
-        assert!(out.contains("aspect-ratio:640/400") && out.contains(r#"width="640""#) && out.contains(r#"height="400""#), "{out}");
+        // Only the width is added (a hint, so `max-width` still scales the height in proportion).
+        assert!(out.contains("aspect-ratio:640/400") && out.contains(r#"width="640""#) && !out.contains(r#"height=""#), "{out}");
 
-        // CSS width only: aspect-ratio is the part that fixes it; attributes are added because both are missing.
+        // CSS width only: aspect-ratio is the part that fixes it; the width attribute is added because both are missing.
         let (out, _) = run(r#"<img src="p.jpg" style="width:300px">"#, &p);
         assert!(out.contains("width:300px;aspect-ratio:640/400"), "{out}");
 

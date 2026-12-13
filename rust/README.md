@@ -85,7 +85,7 @@ Checked experimentally against fulgur 0.41.0 (library, `Engine::builder().base_p
 | `<img src>` | **Not resolved.** The image is registered by name in an asset bundle and looked up by the exact `src` string. No warning if missing. | Reads the file (chroot enforced) and registers it under the exact `src` string. |
 | CSS `url()` images (`<style>`, `style=""`, linked sheets) | Not resolved (same bundle lookup). | Same as `<img>`. Also registered under the name the engine derives from the resolved URL, so `./`, `../` and absolute forms work. |
 | `@font-face` | **Not implemented.** The `src` is ignored. Fonts must be registered up front and are matched by the family name stored *inside* the font file. | Loads the first usable `src` of each block and registers it. Warns `font_family_mismatch` when the declared family differs from the file's name. |
-| `data:` URIs | Not supported for `<img>` or CSS images. | Decoded and registered under a generated name; `<img src>` / `url()` are rewritten to it. `data:` fonts in `@font-face` work too. |
+| `data:` URIs | Not supported for `<img>` or CSS images. | Decoded and registered under a generated name; `<img src>` / `url()` are rewritten to it. `data:` fonts in `@font-face` work too. Since 2026-12-13 a `data:` `<img>` with no size, or only a width / `height: auto`, gets its intrinsic size (see below). |
 | Discovery | n/a | html5ever (the parser fulgur uses) for the HTML; a small tokenizer for CSS `url()` (comments, strings, escapes, `@font-face` and `@import` aware). Documents with no `<img`, `url(` or `<link` are not parsed at all. |
 
 The HTML is re-serialized only when something had to change (a `<link>` inlined, a `data:` URI swapped, a JPEG fixed). Otherwise the original text goes to the engine untouched.
@@ -139,6 +139,10 @@ Remove it with the same steps as the other patches when upstream fulgur-blitz ho
 
 Added 2026-12-12. The dompdf header/footer idiom (`position: fixed` blocks in the page margin, `footer .pagenum:before { content: "Página " counter(page) " de " counter(pages) }`) printed only "Página": the rule was not recognised (single-colon `:before`, descendant selector) and `counter(page)` / `counter(pages)` only resolved inside `@page` margin boxes. The patch accepts those selectors and, when a fixed block prints the page counters, lays the document out a second time with one copy of that block per page, each with its own `page` and `pages`. Result on `report-50-fixed`: `Página 1 de 50` ... `Página 50 de 50` (dompdf prints `Página N de 0`). Cost: such a document is laid out twice (`report-50-fixed`: about 180 ms -> 300 ms). Details and limits: [`patches/README.md`](patches/README.md).
 
+### `data:` images with no intrinsic-size layout (since 2026-12-13)
+
+The engine reads the size of a local image from the file, but a `data:` image lives only in the asset bundle, so an `<img>` whose height depends on its own size (`width: 150px; height: auto`, `width="240"` alone, no size) had zero height and was not drawn (logos and the PAID stamp of the real-world invoices). The same workaround as for JPEG below now covers every `data:` raster (PNG, GIF, WebP, BMP): `aspect-ratio` plus, when the author gave neither attribute, `width="<w>"` only (the height follows the ratio, so `max-width` still scales proportionally). Test: `tests/golden.rs::data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio`, with Chrome's numbers. Details: [`patches/README.md`](patches/README.md).
+
 ### JPEG images with no intrinsic-size layout
 
 Observed ([benchmarks/NOTES.md](../benchmarks/NOTES.md), item 2) and confirmed by `tests/golden.rs::fulgur_still_collapses_a_jpeg_that_only_has_a_css_width`, which drives the engine directly: an `<img>` of a JPEG whose height depends on the image's own size (`style="width:300px"`, `width="300"` alone, or no size at all) is laid out with zero height and not drawn. PNG and GIF size fine. With both a width and a height known from the author, it renders.
@@ -146,9 +150,9 @@ Observed ([benchmarks/NOTES.md](../benchmarks/NOTES.md), item 2) and confirmed b
 For every JPEG `<img>` found (local file or `data:`), htmlpdf reads the dimensions from the file header (`imagesize` crate) and:
 
 1. adds `aspect-ratio: <w>/<h>` to the element's inline `style`, unless the style already has an `aspect-ratio`;
-2. adds `width="<w>" height="<h>"` attributes **only when the element has neither**.
+2. adds a `width="<w>"` attribute **only when the element has neither a `width` nor a `height`** (before 2026-12-13 it added `height` too, which distorted a `max-width: 100%` image).
 
-Author values are never changed. Step 2 alone is not enough: with both attributes present, a CSS `width` still collapses the image (tested), which is the common case (`img.photo { width: 300px }`); the `aspect-ratio` is what fixes it, including `max-width`, `height`-only, percentage widths and class-based sizes. Nothing is reported. If fulgur fixes this upstream the regression test above fails, which is the signal to delete `fix_jpeg` in `src/assets.rs`.
+Author values are never changed. Step 2 alone is not enough: with both attributes present, a CSS `width` still collapses the image (tested), which is the common case (`img.photo { width: 300px }`); the `aspect-ratio` is what fixes it, including `max-width`, `height`-only, percentage widths and class-based sizes. Nothing is reported. If fulgur fixes this upstream the regression test above fails, which is the signal to delete the JPEG part of `fix_intrinsic_size` in `src/assets.rs`.
 
 ### Patched blitz-dom: `border-spacing`
 

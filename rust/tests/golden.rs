@@ -1111,3 +1111,154 @@ fn a_table_row_with_page_break_inside_avoid_keeps_all_its_cells_on_one_page() {
     }
     assert_eq!(seen, 9, "every row is printed exactly once: {texts:?}");
 }
+
+/// A single-line `inline-block` (the "SERVICE DESCRIPTIONS" badge of the real-world previews) that does not fit
+/// the rest of the page used to vanish: its line box was cut at the page end and its atomic child moved
+/// to the next page, so the text was drawn nowhere. Chrome moves the badge, green box included, to page 2.
+/// Also covers the same badge as the first child of a wrapper (the wrapper moves as a whole, and leaves no
+/// border sliver at the end of page 1), and `page-break-inside: avoid` on that wrapper.
+#[test]
+fn an_inline_block_that_does_not_fit_moves_to_the_next_page_instead_of_vanishing() {
+    let page = |body: &str| {
+        format!(
+            r#"<!DOCTYPE html><html><head><style>
+            @page {{ size: letter; margin: 12mm }}
+            .sh {{ background: #0be440; color: #fff; padding: 10px 12px; margin: 20px 0 10px; display: inline-block; line-height: 1.4 }}
+            </style></head><body><div style="height:950px;background:#eee">filler</div>{body}</body></html>"#
+        )
+    };
+    let green = [0.043, 0.894, 0.251];
+    for body in [
+        r#"<div class="sh">BADGE TEXT</div><div>after badge</div>"#,
+        r#"<div style="border:2px solid red"><div class="sh">BADGE TEXT</div><div>after badge</div></div>"#,
+        r#"<div style="page-break-inside:avoid"><div class="sh">BADGE TEXT</div><div>after badge</div></div>"#,
+    ] {
+        let pdf = rendered(&page(body), &json!({}));
+        let texts = page_texts(&pdf);
+        assert_eq!(texts.len(), 2, "{body}: {texts:?}");
+        assert!(!texts[0].contains("BADGE"), "{body}: the badge is not left in the margin of page 1: {texts:?}");
+        assert!(texts[1].contains("BADGE TEXT") && texts[1].contains("after badge"), "{body}: {texts:?}");
+        let rects = filled_rects(&pdf, 2);
+        assert!(
+            rects.iter().any(|(r, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01) && r[1] < 100.0 && r[2] > 100.0),
+            "{body}: the green badge box is on page 2: {rects:?}"
+        );
+        assert!(!filled_rects(&pdf, 1).iter().any(|(_, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01)), "{body}");
+    }
+}
+
+/// A raster that only exists in the asset bundle (every `data:` URI) has no intrinsic size for the engine,
+/// so an `<img>` that depends on it collapsed to zero height and was not drawn: the real-world invoices lost the
+/// PAID stamp and the logos (`.logo { width: 150px; height: auto !important; max-height: 100px !important }`,
+/// or no size at all). Chrome uses the intrinsic size, or the ratio when only one side is given.
+/// `logo.png` is 480 x 160 px.
+#[test]
+fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() {
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture("assets/logo.png")).unwrap());
+    let jpg = base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture("assets/photo.jpg")).unwrap());
+    let page = |css: &str, img: &str| {
+        format!(r#"<!DOCTYPE html><html><head><style>@page {{ margin: 12mm }} {css}</style></head><body><p>before</p>{img}</body></html>"#)
+    };
+    let pngsrc = format!("data:image/png;base64,{png}");
+    // (css, <img> markup, expected drawn width pt, expected drawn height pt) - 1 CSS px = 0.75pt.
+    let cases: Vec<(&str, String, f32, f32)> = vec![
+        ("", format!(r#"<img src="{pngsrc}">"#), 360.0, 120.0),
+        (".logo{width:150px;height:auto!important;max-height:100px!important}", format!(r#"<img class="logo" src="{pngsrc}">"#), 112.5, 37.5),
+        ("", format!(r#"<img src="{pngsrc}" style="width:240px">"#), 180.0, 60.0),
+        ("", format!(r#"<img src="{pngsrc}" width="240">"#), 180.0, 60.0),
+        ("", format!(r#"<img src="{pngsrc}" height="60">"#), 135.0, 45.0),
+        ("img{max-width:100px}", format!(r#"<img src="{pngsrc}">"#), 75.0, 25.0),
+        ("", format!(r#"<img src="{pngsrc}" width="100" height="100">"#), 75.0, 75.0),
+        ("", format!(r#"<img src="data:image/jpeg;base64,{jpg}" style="width:100px">"#), 75.0, f32::NAN),
+    ];
+    for (css, img, w, h) in cases {
+        let pdf = rendered(&page(css, &img), &json!({}));
+        let sizes = drawn_image_sizes(&pdf);
+        assert_eq!(sizes.len(), 1, "{img:.80}: drawn once: {sizes:?}");
+        let (dw, dh) = (sizes[0].0.abs(), sizes[0].1.abs());
+        if w.is_finite() {
+            assert!((dw - w).abs() < 1.0, "{css} {img:.60}: width {dw}, Chrome has {w}");
+        }
+        if h.is_finite() {
+            assert!((dh - h).abs() < 1.0, "{css} {img:.60}: height {dh}, Chrome has {h}");
+        } else {
+            assert!(dh > 10.0, "{css} {img:.60}: has a height, {dh}");
+        }
+    }
+    // A file with only a CSS width behaves the same.
+    let pdf = rendered(
+        r#"<html><body><img src="assets/logo.png" style="width:240px"></body></html>"#,
+        &json!({"base_path": fixtures().to_str().unwrap()}),
+    );
+    let s = drawn_image_sizes(&pdf);
+    assert!(s.len() == 1 && (s[0].0 - 180.0).abs() < 1.0 && (s[0].1.abs() - 60.0).abs() < 1.0, "{s:?}");
+}
+
+/// A row that straddles the page end must keep its cells together. The tall cell is cut at a line edge; a
+/// single-line (or empty) cell next to it used to be pushed whole to the next page, below the tall cell's
+/// remainder, and the last line of the cut cell was dropped. Chrome (letter, 12mm margins, 880px filler)
+/// has "A line1-4", "B single" and "C single" on page 1 and "A line5-6" with the next row on page 2.
+#[test]
+fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
+    let page = |row: &str| {
+        format!(
+            r#"<!DOCTYPE html><html><head><style>
+            @page {{ size: letter; margin: 12mm }} body {{ margin: 0 }}
+            table {{ border-collapse: collapse; width: 100% }} td {{ border: 1px solid #888; padding: 4px; vertical-align: top }}
+            </style></head><body><div style="height:880px;background:#eee">filler</div>
+            <table>{row}<tr><td>next row</td><td>x</td><td>y</td></tr></table></body></html>"#
+        )
+    };
+    let tall = "<td>A line1<br>A line2<br>A line3<br>A line4<br>A line5<br>A line6</td>";
+    for (name, row) in [
+        ("tall cell first", format!("<tr>{tall}<td>B single</td><td>C single</td></tr>")),
+        ("tall cell last", format!("<tr><td>B single</td><td>C single</td>{tall}</tr>")),
+        ("empty cell", format!("<tr>{tall}<td>B single</td><td></td></tr>")),
+    ] {
+        let pdf = rendered(&page(&row), &json!({"paper": "letter", "margin": 12}));
+        let texts = page_texts(&pdf);
+        assert_eq!(texts.len(), 2, "{name}: {texts:?}");
+        for w in ["A line1", "A line2", "A line3", "A line4", "filler"] {
+            assert!(texts[0].contains(w), "{name}: {w} on page 1: {texts:?}");
+        }
+        for w in ["A line5", "A line6", "next row"] {
+            assert!(texts[1].contains(w), "{name}: {w} on page 2: {texts:?}");
+        }
+        assert!(texts[0].contains("B single"), "{name}: the short cell stays with the row on page 1: {texts:?}");
+        assert!(!texts[1].contains("B single") && !texts[1].contains("C single"), "{name}: {texts:?}");
+        if !name.contains("empty") {
+            assert!(texts[0].contains("C single"), "{name}: {texts:?}");
+        }
+    }
+}
+
+/// Text must never fall off the page. With the global `tr { page-break-inside: avoid }` of the real-world
+/// invoices, the totals block (an outer table row holding a nested table whose last row has an
+/// inline-block "Pay Online" button) that did not fit the end of page 1 stayed there, with its lower rows
+/// below the page end where nothing is drawn: "Dolor at saepe ..." and "Pay Online" were missing from
+/// the PDF (batch 1 of 2026-12-13; v0.2.0 printed them). Chrome moves the block to page 2.
+#[test]
+fn an_avoid_row_that_does_not_fit_in_a_nested_table_is_never_lost() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { size: letter; margin: 12mm } body { margin: 0 }
+        table { border-collapse: collapse; width: 100% } td { padding: 5px; vertical-align: top }
+        tr { page-break-inside: avoid }
+        </style></head><body><div class="container"><div style="height:800px;background:#eee">filler</div>
+        <table><tr><td style="width:33%">PAIDSTAMP</td><td style="width:67%">
+          <table><tr><td>SUBTOTAL</td><td>$ 3,175.13</td></tr>
+          <tr><td style="height:60px">PAYMENT ( Check ) - Payment info1</td><td>- $ 3,175.13</td></tr>
+          <tr><td>Due Upon Receipt</td><td>$ 0.00</td></tr>
+          <tr><td>Dolor at saepe quisquam dolore.</td><td><a style="display:inline-block;padding:6px 12px;background:#47a447;color:#fff">Pay Online</a></td></tr></table>
+        </td></tr></table></div></body></html>"#;
+    let pdf = rendered(html, &json!({"paper": "letter", "margin": 12}));
+    let texts = page_texts(&pdf);
+    // Nothing is drawn below the bottom margin (12mm = 34pt of 792pt) of page 1.
+    let low: Vec<_> = text_runs(&pdf).into_iter().filter(|r| r.baseline_from_top > 758.0).collect();
+    assert!(low.is_empty(), "text below the page end: {low:?}");
+    let all = texts.join(" ");
+    for w in ["PAIDSTAMP", "SUBTOTAL", "PAYMENT", "Due Upon Receipt", "Dolor at saepe", "Pay Online"] {
+        assert!(all.contains(w), "{w} is lost: {texts:?}");
+    }
+    assert!(texts[0].contains("filler") && !texts[0].contains("Dolor"), "the block moves whole to the next page: {texts:?}");
+}

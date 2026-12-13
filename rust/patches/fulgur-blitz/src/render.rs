@@ -3488,9 +3488,13 @@ fn paragraph_lines_for_page(
 
     let mut end_idx = start_idx;
     let mut accum = crate::units::Pt::ZERO;
+    // The last fragment of a node owns every line that is left: its height comes from the rounded
+    // layout metrics (`fragment_inline_root`), so a fractional line pitch could otherwise push the
+    // final line over the budget and drop it (the last line of a split table cell was lost).
+    let is_last_fragment = target_pos + 1 == fragments.len();
     while end_idx < all_lines.len() {
         let line_h = all_lines[end_idx].height;
-        if accum + line_h > target_h + eps {
+        if !is_last_fragment && accum + line_h > target_h + eps {
             break;
         }
         accum += line_h;

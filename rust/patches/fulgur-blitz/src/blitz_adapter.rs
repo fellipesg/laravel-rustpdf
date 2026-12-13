@@ -1736,6 +1736,16 @@ fn is_flex_or_grid_container(node: &Node) -> bool {
 /// containers are flex / grid items, which the spec excludes from
 /// class A break points — the `page` property does not apply to them
 /// and implicit page-name forced breaks should not fire among them.
+pub fn is_table_container_node(node: &Node) -> bool {
+    use ::style::values::specified::box_::DisplayInside;
+    node.primary_styles().is_some_and(|s| {
+        matches!(
+            s.clone_display().inside(),
+            DisplayInside::Table | DisplayInside::TableRowGroup | DisplayInside::TableRow
+        )
+    })
+}
+
 pub fn is_flex_or_grid_container_node(node: &Node) -> bool {
     use ::style::values::specified::box_::DisplayInside;
     node.primary_styles().is_some_and(|s| {
