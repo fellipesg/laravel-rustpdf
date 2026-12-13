@@ -20,7 +20,7 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. The package runs the `htmlpdf` binary, which it finds on the `PATH` (or at `RUSTPDF_BINARY`). Add it to your app's image:
 
 ```dockerfile
-COPY --from=ghcr.io/fellipesg/htmlpdf:0.1 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=ghcr.io/fellipesg/htmlpdf:0.2 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
 It is a single static file (about 21 MB, DejaVu fonts included) with no runtime dependencies, so it works on Debian, Ubuntu and Alpine based images, amd64 and arm64. The image is built from `rust/Dockerfile` and published by `.github/workflows/htmlpdf-image.yml` when a `htmlpdf-v*` tag is pushed. Without Docker, `docker build -t htmlpdf rust/` and copy `/htmlpdf` out of it, or `scripts/rust.sh build` for `bin/htmlpdf-linux-<arch>`.
@@ -82,6 +82,10 @@ vendor/bin/phpunit          # package tests; the real-binary suite is skipped on
 scripts/php-test.sh         # everything, in Linux, against bin/htmlpdf-linux-<arch>
 scripts/rust.sh test        # htmlpdf's own tests
 ```
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## License
 
