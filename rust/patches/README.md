@@ -1,8 +1,8 @@
 # Patches
 
-`fulgur-blitz/` carries five fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse`, `counter(page)` / `counter(pages)` in `position: fixed` blocks and ligature text extraction. `fulgur-blitz.diff` is the combined change.
+`fulgur-blitz/` carries eight fixes, all in `src/`: margin-box default alignment, per-side border colours, `border-collapse: collapse`, `counter(page)` / `counter(pages)` in `position: fixed` blocks, ligature text extraction, the repeated `tfoot`, row / row group / column backgrounds and running elements out of the flow and `page-break-inside: avoid` on table rows. `fulgur-blitz.diff` is the combined change.
 
-`blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap and `rowspan` implemented. Its diff is `blitz-dom.diff`; see the last two sections.
+`blitz-dom/` is a second vendored crate (added 2026-12-12): the crates.io `blitz-dom` 0.2.4 with `border-spacing` mapped to the table grid gap, `rowspan` implemented and the table column widths computed (percentages, min-content, table width, `table-layout: fixed`). Its diff is `blitz-dom.diff`; see the sections about `blitz-dom` below.
 
 ## fulgur-blitz: margin-box default alignment
 
@@ -124,7 +124,7 @@ cp -R /tmp/orig/src a/src && cp -R <repo>/rust/patches/fulgur-blitz/src b/src
 diff -ruN a/src b/src | perl -pe 's/^((---|\+\+\+) [^\t]+)\t.*/$1/' > <repo>/rust/patches/fulgur-blitz.diff
 ```
 
-Remove the patch when upgrading fulgur to a release that fixes all five issues: delete the `[patch.crates-io]`
+Remove the patch when upgrading fulgur to a release that fixes all these issues: delete the `[patch.crates-io]`
 section from `Cargo.toml`, delete `rust/patches/`, and refresh `Cargo.lock`. The regression test
 `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` then guards the behaviour on the
 upstream engine.
@@ -225,3 +225,101 @@ The existing unit test `repeating_table_metadata_uses_only_the_first_header_grou
 `a_tfoot_before_the_tbody_stays_in_place` pin what must not change. Not covered: the table's own bottom padding / border and the
 `border-spacing` below the footer are not part of a table fragment (as for the header, only cells are measured); a footer that
 itself would have to split across pages. Remove it with the same steps as above when upstream repeats `tfoot`.
+
+## fulgur-blitz: row, row group and column backgrounds
+
+Added 2026-12-13. `<tr style="background-color: #0be440; color: #fff">` painted nothing, so white text sat on a white page (the real-world
+invoices colour every header bar this way, `.first_tr { background-color: #0be440 !important }`). A background on a `<td>` worked.
+Cause: Blitz lays a table out as one grid of cells; the `<tr>` is a leaf grid item that gets a 0 x 0 box at the origin
+(`blitz-dom/src/layout/table.rs`, `TableItemKind::Row`, measured with `compute_leaf_layout(..., ZERO)`), row groups (`tbody` / `thead` /
+`tfoot`) and `<col>` get no layout at all, and `fulgur-blitz/src/convert/table.rs::collect_table_cells` skips a child whose width and
+height are 0 and just walks into its children, so no `BlockStyle` is ever built for a row, a group or a column (2026-12-13, no upstream issue
+known). Painting them from their own boxes is not an option: there is none, and the repeated `thead` / `tfoot` and the page breaks work
+on cells.
+
+The fix is a new module, `src/table_background.rs`, called from `blitz_adapter::resolve` next to `table_collapse::apply` (they share the
+second `doc.resolve()`). CSS 2.1 section 17.5.1 paints column groups, columns, row groups, rows and cells in that order, and a row's
+background shows only under its cells (not in `border-spacing`). So for every cell it reads the computed `background-color` of its column
+group and column (by `span` and the cell's first column, from the HTML occupied-slot matrix, `rowspan` clamped to the row group),
+row group and row, flattens them with source-over alpha compositing under the cell's own colour and, when the cell's own colour is not
+opaque, writes the result into the cell's `style` attribute as `background-color: rgba(...) !important` (the cell then overrides author
+`!important` rules of its own, which are already part of the flattening). Pagination (repeated `thead`, `tfoot`), `border-collapse` and
+rowspan need nothing extra because the cell is what is drawn. The table is marked `data-fulgur-rowbg` so it is done once; a table
+whose rows, groups and columns have no background is untouched and costs only the scan.
+
+Not covered: only the colour is propagated, a `background-image` / gradient on a row or a group is not (its positioning area would be
+the row, not the cell); a `colspan` cell takes the layers of its first column; `bgcolor` on `<tr>` depends on Stylo's presentational hints.
+Tests: golden `row_group_and_column_backgrounds_are_painted_behind_their_cells` (fails without the pass: only the cell with its own
+colour is painted; Chrome's `getBoundingClientRect`: cells at x = 30 / 80, y = 26 / 52, 40 x 20 with `border-spacing: 10px 6px`, nothing in the
+gap), `translucent_row_colours_are_composited_over_their_group`, and unit tests in `table_background.rs`. Remove it when upstream Blitz /
+fulgur-blitz paints row, row group and column backgrounds.
+
+## blitz-dom: table column widths
+
+Added 2026-12-13. `build_table_context` built the grid's column tracks from the first row only, `Length` for a cell with a fixed `width`
+(plus its padding), `Percent` for a percentage and `auto` otherwise, and a later row could only raise a `Length` column. A Taffy track
+sized `30%` is exactly 30%, so: a table with `width="100%"` whose columns were `10% / 5% / 20%` in the `thead` was 35% filled (the rest
+of the 100% stayed empty); a column narrower than its content (a long unbreakable text, `12/01/2026` in 5%) overlapped the next one; the
+cells of other rows never counted; a `colspan` cell in the first row made too many columns (`columns.push` once per cell) (2026-12-13, no
+upstream issue known; Blitz has the TODO "account for padding/border/margin" in that code). The real case is the property table of
+`invoice_single_small.html` (real-world): `<table width="100%">`, `thead` cells 10% / 5% / 20%, `tbody` cells 30% / 10% / 10%; "12/01/2026"
+printed over "$ 0.00".
+
+Taffy cannot express "at least min-content, at least N%, then share what is left", so the widths are now computed in
+`compute_table_layout` (`blitz-dom/src/layout/table.rs`, called instead of `compute_grid_layout` from `layout/mod.rs`) and handed to the
+grid as fixed tracks (a clone of the container style for that pass, `TableTreeWrapper::container`). `collect_table_cells` now records a
+`ColumnSpec` per column (`Auto`, `Fixed` = width + padding + border for `content-box`, `Percent`) from every row of the table (only the
+first row with `table-layout: fixed`), `colspan > 1` cells do not size a single column, percent beats fixed, the widest fixed value wins. At
+layout time:
+
+- every cell is measured with `compute_child_layout` at `MinContent` and `MaxContent` (border-box, `SizingMode::ContentSize`); a column's min /
+  max is the widest of its single-column cells; a spanning cell widens the columns it covers equally when they are too narrow together;
+- the table width is the definite `known_dimensions` / `width` (clamped by `min-width` / `max-width`), or, for `width: auto`, the available
+  width clamped between the sum of the min-content widths and what the columns ask for (a percentage column asks for `max / percent` of the whole,
+  like Chrome); a table never gets narrower than the sum of the min-content widths (it grows);
+- `distribute_columns`: every column gets its min-content width; percentage and fixed columns get what they ask for first (percentages in column order,
+  capped at 100% in total: 60% + 70% is 60% + 40%); auto columns then grow toward max-content; the surplus goes to the auto columns in proportion
+  to their width, else to the percentage columns in proportion to their percentage, else to the fixed ones;
+- `table-layout: fixed` with a definite width: no measuring, the first row decides (fixed / percentage widths, the rest in equal parts); with `width: auto` the auto algorithm is
+  used, as CSS 2.1 says.
+
+`table_collapse.rs` needs no change (collapsing only changes the borders, and the second layout recomputes the columns). Column widths now
+include the cell's border for `content-box` cells (they used to ignore it, which made such tables a few px narrower than Chrome's). Not covered:
+`<col width>` / `<colgroup>`, percentage padding, `colspan` cells with their own `width`. Measured against Chrome (`getBoundingClientRect`, `@page` and body margin 0, `border-spacing: 0`, `td` padding 0;
+blocks of fixed width stand in for text): `width=800` with 30% / 10% (150px content) / 20%: Chrome 365 / 191.7 / 243.3, htmlpdf 365 / 192 / 243
+(unpatched 240 / 80 / 160, the middle one overlapping); auto width with 100px / 60px / 40px: 100 / 60 / 40; `width: 200px` with a 190px and a 20px column: the table grows to 210 in both; `table-layout: fixed`
+400px: 100 / 150 / 150; 60% + 70%: 480 / 320; auto columns 64 / 400 / 15 in 800: 106.9 / 668 / 25.1 (htmlpdf within 1px, Blitz rounds boxes to whole px); `colspan=2` over 100 + 100: 333.3 / 333.3 / 133.3. With real text the
+percent-column surplus follows the same rule; the text of the real-world property table no longer overlaps. Cost: the two measurements per cell are cached by Taffy and the grid no longer has to size
+auto columns, so there is no measurable change (`table-20k` 10.3 s before, 10.6 s after, 385 pages; `invoice` 60 -> 75 ms, `report-50-fixed` 365 -> 383 ms, release, aarch64, in Docker). Tests: golden
+`table_column_widths_follow_percentages_min_content_and_the_table_width` (fails on the previous patch). Remove it with the same steps as above when upstream Blitz sizes table columns by the CSS
+table algorithm; `blitz-dom.diff` is regenerated as described above.
+
+## fulgur-blitz: running elements leave the flow
+
+Added 2026-12-13. `position: running(name)` content is meant for a margin box (`content: element(name)`) and is not part of the page
+body. `RunningElementPass` already serialized the element for the margin box and the pagination pass already ignored its height when it
+advanced its cursor (`pagination_layout.rs`, around line 552: a zero-height fragment is recorded so the page of its source position is
+known), but the element itself stayed in the Blitz layout, so every sibling after it had been laid out below it and the fragmenter
+picked the shift up as "inter-child gap" (`gap = this_top_in_body - prev_bottom_y_in_body`, same file, around line 679). The first body line moved down by the running
+element's height (72.9pt against 48.1pt in the minimal case; the real-world 98mm tear-off stub pushed a whole invoice down by about 290pt, to a second page).
+
+The fix (`blitz_adapter.rs`, `RunningElementPass::apply`) sets `display: none` on every registered running element once its HTML is in the
+store. The margin boxes are rendered from the stored HTML, so they are unchanged, the node still enters the pagination geometry (zero
+height fragment) and the siblings are laid out as if it were not there; nested and mixed inline content behave the same. Chrome has no
+`position: running`, so the reference for the first line is the same document without the element: both put it at 48.1pt (letter, 12mm margins). Golden test
+`running_element_takes_no_room_in_the_flow_and_its_margin_box_spans_the_width` fails on the previous code (first line at 82.0px against 57.3px).
+
+Margin box width, checked against css-page-3 5.3.2.2: with only `@bottom-center` generated (left and right boxes empty) the box is B with A and C of width 0, the
+rules give B its max-content plus all the flex space, i.e. the whole available width (page width minus the left and right page margins, 725.3 CSS px / 544pt for letter with 12mm). That is what
+`gcpm/margin_box.rs::distribute_sizes` already does ("one position defined: gets the full available space"), so a 100%-wide table in it fills the area between the page margins (verified: table at x = 45.35px, width 725.0px); nothing to fix. It is the margin area of the page, not the paper edge to edge. With
+left / right boxes that also have content, the centre box gets its flex share as the spec says. A centered `text-align` from the margin box default is inherited by the cells of a table in it, as in Chrome.
+Remove the change when upstream hides running elements from the flow.
+
+## fulgur-blitz: `page-break-inside: avoid` on table rows
+
+Added 2026-12-13. Found by review of the real dompdf app (`benchmarks/fixtures/real/vehicle-maintenance.html`, page 5): the last row of "Itens da manutenção" showed only its first cell, the Quantidade / Preço / Total cells were on the next page, under the repeated header. Two causes, one old and one new:
+
+1. `column_css.rs` parsed `break-inside` but not the legacy `page-break-inside` (dompdf's spelling), and it dropped every rule with a descendant selector, such as the fixture's `.items-table tr { page-break-inside: avoid }`, so rows were never kept whole. Fixed: `page-break-inside` is an alias of `break-inside`, and a rule whose selector is a comma-separated list of descendant chains of compound selectors (`.a tr`, `.a .b td`) is now kept (`StyleRule::descendants`, matched against the ancestors in `walk`; `>` and `~` and pseudo-classes are still dropped). Both apply to every element, not only rows.
+2. The table fragmenter places the cells of a row one after the other. When a row ends a little below the page bottom (all its cells are stretched to the row height) the first cell, a multi-line text block, was split at line edges and its lines fit on the page, while the single-line cells of the same row went through the "child does not fit" gate and were pushed to the next page: cells of one row on two pages. v0.2.0 had this too (it needs a row straddling the page end; the new column widths of 2026-12-13 only moved the break in this fixture). In `fragment_block_subtree_inner` a table cell whose row has `break-inside: avoid` now counts as `avoid_inside` (`row_avoids`; also for tables without a repeated header, such as the fixture's photo grid, whose first photo used to be drawn on one page and its caption and second photo on the next), so the whole row moves to the next page, as in Chrome. Rows without the property still split cell by cell as before (known gap: a straddling row without `avoid` can still separate its cells).
+
+Test: golden `a_table_row_with_page_break_inside_avoid_keeps_all_its_cells_on_one_page` (fails without the alias: row 4 has its first cell on page 1 and the rest on page 2). 

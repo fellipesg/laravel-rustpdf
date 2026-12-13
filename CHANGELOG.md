@@ -2,6 +2,20 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Fixed
+
+- `background` on `<tr>`, `<tbody>` / `<thead>` / `<tfoot>` and `<col>` / `<colgroup>` is now painted (behind the cells, not in `border-spacing`). Header bars written as `tr { background: #0be440; color: #fff }` were white on white.
+- Table column widths follow CSS: percentage and fixed `width`s of every row count (not only the first), a column is never narrower than its content, a `width: 100%` table is 100% wide and the surplus is shared like Chrome, and `table-layout: fixed` uses the first row. Text no longer overlaps in tables with percentage columns.
+- An element with `position: running(name)` is taken out of the normal flow: the content after it no longer moves down by its height (the margin box still shows it). It spans the whole width between the page margins when it is the only box on its edge.
+
+- `tr { page-break-inside: avoid }` (the legacy spelling, as dompdf documents it) keeps the row whole: a row crossing the page end no longer leaves its single-line cells on the next page. `page-break-inside` now works as an alias of `break-inside` everywhere.
+
+### Changed (may alter existing PDFs)
+
+- Tables whose cells have a `width` (px or %) are laid out with the new column algorithm: a table that used to come out narrower than its `width` is now as wide as asked, and fixed cell widths include the cell's border and padding as in `content-box`.
+
 ## 0.2.0 — 2026-12-12
 
 Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.2 /htmlpdf /usr/local/bin/htmlpdf`

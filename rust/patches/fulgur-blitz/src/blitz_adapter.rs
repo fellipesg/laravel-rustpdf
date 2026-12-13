@@ -483,7 +483,10 @@ pub fn resolve(doc: &mut HtmlDocument) {
     sanitize_inline_svgs(doc);
     doc.resolve(0.0);
     // `border-collapse: collapse` changes the borders, so those tables are laid out again.
-    if crate::table_collapse::apply(doc) {
+    // Row / row group / column backgrounds are copied onto their cells the same way.
+    let collapsed = crate::table_collapse::apply(doc);
+    let backgrounds = crate::table_background::apply(doc);
+    if collapsed || backgrounds {
         doc.resolve(0.0);
     }
 }
@@ -3004,6 +3007,8 @@ pub fn clone_fixed_blocks_per_page(
 pub struct RunningElementPass {
     mappings: Vec<RunningMapping>,
     store: RefCell<RunningElementStore>,
+    /// DOM nodes registered as running elements; hidden once the walk is done (see `apply`).
+    running_nodes: RefCell<Vec<usize>>,
 }
 
 impl RunningElementPass {
@@ -3011,6 +3016,7 @@ impl RunningElementPass {
         Self {
             mappings,
             store: RefCell::new(RunningElementStore::new()),
+            running_nodes: RefCell::new(Vec::new()),
         }
     }
 
@@ -3027,6 +3033,17 @@ impl DomPass for RunningElementPass {
         let root = doc.root_element();
         let root_id = root.id;
         self.walk_tree(doc, root_id, 0);
+        // CSS GCPM: an element with `position: running()` is taken out of the flow (it is shown only
+        // where `element()` puts it). Its HTML is already serialized into the store, so the copy in the
+        // document is hidden: it then takes no room, and the content after it does not move down by
+        // its height (the page margin boxes are laid out from the stored HTML).
+        let nodes = self.running_nodes.take();
+        if !nodes.is_empty() {
+            let mut mutator = doc.mutate();
+            for id in nodes {
+                mutator.set_style_property(id, "display", "none");
+            }
+        }
     }
 }
 
@@ -3048,6 +3065,7 @@ impl RunningElementPass {
                 self.store
                     .borrow_mut()
                     .register(node_id, running_name, html);
+                self.running_nodes.borrow_mut().push(node_id);
                 // Running elements are removed from flow — don't recurse.
                 return;
             }

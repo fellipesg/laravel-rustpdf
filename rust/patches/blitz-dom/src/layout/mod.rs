@@ -26,7 +26,7 @@ pub(crate) mod replaced;
 pub(crate) mod table;
 
 use self::replaced::{ReplacedContext, replaced_measure_function};
-use self::table::TableTreeWrapper;
+use self::table::compute_table_layout;
 
 pub(crate) fn resolve_calc_value(calc_ptr: *const (), parent_size: f32) -> f32 {
     let calc = unsafe { &*(calc_ptr as *const CalcLengthPercentage) };
@@ -289,11 +289,7 @@ impl LayoutPartialTree for BaseDocument {
                         };
                         let context = Arc::clone(context);
 
-                        let mut table_wrapper = TableTreeWrapper {
-                            doc: tree,
-                            ctx: context,
-                        };
-                        return compute_grid_layout(&mut table_wrapper, node_id, inputs);
+                        return compute_table_layout(tree, node_id, context, inputs);
                     }
 
                     if node.flags.is_inline_root() {

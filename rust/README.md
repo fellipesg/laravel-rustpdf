@@ -104,7 +104,7 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-There are five workarounds: the JPEG fix below (done in htmlpdf's own code) and four fixes in a patched copy of fulgur-blitz (border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched copies of fulgur-blitz and blitz-dom (border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks, `border-spacing`, `rowspan`, repeated `tfoot`, and since 2026-12-13 row / group / column backgrounds, table column widths and running elements out of the flow). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
 
 ### Patched fulgur-blitz: per-side border colours
 
@@ -161,6 +161,18 @@ Added 2026-12-12. Blitz read `colspan` but gave every cell one row, so `rowspan`
 ### Patched fulgur-blitz: repeated `tfoot`
 
 Added 2026-12-12. fulgur repeated a `thead` on every page a table spans but printed the `tfoot` once, after the last row; Chrome repeats it at the bottom of every page. `pagination_layout.rs` now reserves the footer's height on each page and paints the footer under that page's last body row (on the last page that is its natural place, so one-page tables are unchanged). Like Chrome it repeats only while the footer is at most a quarter of the page's content height and sits after every body row in the layout; otherwise the `tfoot` stays an ordinary group, printed once at the end. Rows per page and the footer's distance under the last row match Chrome (invoice fixture: R001-R033 / R034-R055, 19.5pt). Details and tests: [`patches/README.md`](patches/README.md).
+
+### Patched fulgur-blitz: row, row group and column backgrounds
+
+Added 2026-12-13. A `background` on `<tr>`, `<tbody>` / `<thead>` / `<tfoot>`, `<col>` or `<colgroup>` painted nothing, because Blitz gives those boxes no size. `src/table_background.rs` flattens their colours under each cell's own colour (CSS 2.1 17.5.1 order; translucent colours are composited) and writes it into the cell, so repeated headers, page breaks and collapsed borders keep working. Only colours are propagated, not images or gradients. Details and tests: [`patches/README.md`](patches/README.md).
+
+### Patched blitz-dom: table column widths
+
+Added 2026-12-13. Column widths came from the first row's percentages only, so tables with percentage columns were not as wide as their `width`, and columns narrower than their content overlapped the next. The vendored `blitz-dom` now computes them (`compute_table_layout`): min-content of every cell, percentage / fixed `width` of every row, the table's width (or shrink-to-fit for `width: auto`), the surplus shared like Chrome, and `table-layout: fixed` from the first row. Within 1px of Chrome's `getBoundingClientRect` in the cases tested. Not covered: `<col width>`, percentage padding. Details and numbers: [`patches/README.md`](patches/README.md).
+
+### Patched fulgur-blitz: running elements leave the flow
+
+Added 2026-12-13. An element with `position: running(name)` stayed in the Blitz layout, so everything after it was laid out below it and the first body line moved down by its height (a 98mm stub in `@page { @bottom-center { content: element(stub) } }` pushed a whole invoice down 290pt). It is now hidden from the body after its HTML is stored for the margin box. With only `@bottom-center` generated its box spans the whole width between the page margins (css-page-3 5.3.2.2), which the margin-box code already did. Details: [`patches/README.md`](patches/README.md).
 
 ## Building and testing
 

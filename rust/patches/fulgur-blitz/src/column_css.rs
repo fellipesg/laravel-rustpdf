@@ -181,6 +181,9 @@ pub(crate) type ColumnStyleTable = BTreeMap<usize, ColumnStyleProps>;
 #[derive(Clone, Debug)]
 pub(crate) struct StyleRule {
     pub selectors: Vec<ComplexSelector>,
+    /// Descendant chains (`.a tr`, outermost first, the subject last) that `selectors` cannot
+    /// express. Only plain whitespace combinators between compound selectors.
+    pub descendants: Vec<Vec<CompoundSelector>>,
     pub props: ColumnStyleProps,
 }
 
@@ -615,7 +618,9 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
             if let Ok(fill) = input.parse_entirely(parse_column_fill_value) {
                 self.props.fill = Some(fill);
             }
-        } else if name.eq_ignore_ascii_case("break-inside") {
+        } else if name.eq_ignore_ascii_case("break-inside")
+            || name.eq_ignore_ascii_case("page-break-inside")
+        {
             // `break-inside` (CSS Fragmentation Level 3) maps
             // `avoid-page` / `avoid-column` / `avoid` all onto
             // [`BreakInside::Avoid`]: fulgur's fragmentation model only
@@ -870,6 +875,33 @@ fn matches_compound(sel: &CompoundSelector, node: &blitz_dom::Node) -> bool {
     })
 }
 
+/// `A B C`: `node` matches `C` and has an ancestor matching `B` that itself has one matching `A`.
+fn matches_descendant_chain(
+    doc: &blitz_html::HtmlDocument,
+    node: &blitz_dom::Node,
+    chain: &[CompoundSelector],
+) -> bool {
+    let Some((subject, ancestors)) = chain.split_last() else {
+        return false;
+    };
+    if !matches_compound(subject, node) {
+        return false;
+    }
+    let mut parent = node.parent;
+    for want in ancestors.iter().rev() {
+        loop {
+            let Some(p) = parent.and_then(|id| doc.get_node(id)) else {
+                return false;
+            };
+            parent = p.parent;
+            if matches_compound(want, p) {
+                break;
+            }
+        }
+    }
+    true
+}
+
 /// Match a complex selector against `node`, given `node`'s previous *element*
 /// sibling (the nearest preceding sibling that is an element, or `None` when
 /// there is none — text/comment siblings are skipped by the caller).
@@ -973,7 +1005,7 @@ impl<'i, 'a> AtRuleParser<'i> for SheetParser<'a> {
 }
 
 impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
-    type Prelude = Vec<ComplexSelector>;
+    type Prelude = (Vec<ComplexSelector>, Vec<Vec<CompoundSelector>>);
     type QualifiedRule = ();
     type Error = ();
 
@@ -990,14 +1022,31 @@ impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
         let raw = input.slice_from(start);
         let selectors = parse_selector_list(raw);
         if selectors.is_empty() {
-            return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid));
+            // Not a list of compounds: accept comma-separated descendant chains (`.items tr`).
+            let chains: Vec<Vec<CompoundSelector>> = raw
+                .split(',')
+                .map(|part| {
+                    part.split_whitespace()
+                        .map(|c| {
+                            let mut v = parse_selector_list(c);
+                            (v.len() == 1 && v[0].prev_sibling.is_none())
+                                .then(|| v.remove(0).subject)
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .unwrap_or_default()
+                })
+                .collect();
+            if chains.iter().any(|c| c.len() < 2) {
+                return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid));
+            }
+            return Ok((Vec::new(), chains));
         }
-        Ok(selectors)
+        Ok((selectors, Vec::new()))
     }
 
     fn parse_block<'t>(
         &mut self,
-        selectors: Self::Prelude,
+        (selectors, descendants): Self::Prelude,
         _start: &cssparser::ParserState,
         input: &mut Parser<'i, 't>,
     ) -> Result<Self::QualifiedRule, ParseError<'i, ()>> {
@@ -1008,7 +1057,7 @@ impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
             let _ = item;
         }
         if !props.is_empty() {
-            self.rules.push(StyleRule { selectors, props });
+            self.rules.push(StyleRule { selectors, descendants, props });
         }
         Ok(())
     }
@@ -1066,6 +1115,7 @@ fn walk(
                 .selectors
                 .iter()
                 .any(|sel| matches_complex_with_prev(sel, node, previous_element_sibling))
+                || rule.descendants.iter().any(|chain| matches_descendant_chain(doc, node, chain))
             {
                 props.merge(rule.props.clone());
             }
@@ -2723,5 +2773,25 @@ mod tests {
             1,
             "the selector before a trailing comma must be returned"
         );
+    }
+
+    #[test]
+    fn descendant_chain_rule_applies_break_inside_to_the_row() {
+        let rules = parse_stylesheet(".items tr { page-break-inside: avoid }");
+        assert_eq!(rules.len(), 1, "a descendant chain is kept");
+        let doc = crate::blitz_adapter::parse_and_layout(
+            "<table class='items'><tr id='a'><td>x</td></tr></table><table><tr id='b'><td>y</td></tr></table>",
+            600.0_f32.as_px(),
+            800.0_f32.as_px(),
+            &[],
+            false,
+        );
+        let table = build_column_style_table(&doc, &rules);
+        let with = |id: &str| {
+            let n = doc.tree().iter().find(|(_, n)| n.element_data().is_some_and(|e| crate::blitz_adapter::get_attr(e, "id") == Some(id))).unwrap().0;
+            table.get(&n).and_then(|p| p.break_inside)
+        };
+        assert_eq!(with("a"), Some(crate::draw_primitives::BreakInside::Avoid));
+        assert_eq!(with("b"), None);
     }
 }

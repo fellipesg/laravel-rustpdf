@@ -7,7 +7,7 @@ use style::{
     computed_values::{border_collapse::T as BorderCollapse, table_layout::T as TableLayout},
 };
 use taffy::{
-    Dimension, LayoutPartialTree as _, ResolveOrZero, TrackSizingFunction, compute_leaf_layout,
+    LayoutPartialTree as _, ResolveOrZero, TrackSizingFunction, compute_leaf_layout,
     style_helpers,
 };
 
@@ -19,12 +19,26 @@ use super::resolve_calc_value;
 pub struct TableTreeWrapper<'doc> {
     pub(crate) doc: &'doc mut BaseDocument,
     pub(crate) ctx: Arc<TableContext>,
+    /// The container style with the column widths of this layout pass (see `compute_table_layout`).
+    pub(crate) container: Option<taffy::Style<Atom>>,
+}
+
+/// What the author asked of a column: the widest `width` of its single-column cells.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ColumnSpec {
+    Auto,
+    /// Border-box width in px.
+    Fixed(f32),
+    /// Fraction of the table width (0.3 = 30%).
+    Percent(f32),
 }
 
 #[derive(Debug, Clone)]
 pub struct TableContext {
     style: taffy::Style<Atom>,
     items: Vec<TableItem>,
+    columns: Vec<ColumnSpec>,
+    fixed_layout: bool,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -38,6 +52,9 @@ pub struct TableItem {
     kind: TableItemKind,
     node_id: usize,
     style: taffy::Style<Atom>,
+    /// First column and number of columns (cells only).
+    col: u16,
+    span: u16,
 }
 
 pub(crate) fn build_table_context(
@@ -85,7 +102,7 @@ pub(crate) fn build_table_context(
 
     drop(stylo_styles);
 
-    let mut column_sizes: Vec<taffy::Dimension> = Vec::new();
+    let mut column_sizes: Vec<ColumnSpec> = Vec::new();
     // Cells of earlier rows that a `rowspan` extends into later ones (HTML "table model": the
     // occupied-slot matrix). `occupied[r][c]` is the slot of 0-based row `r`, column `c`.
     let mut occupied: Vec<Vec<bool>> = Vec::new();
@@ -104,11 +121,18 @@ pub(crate) fn build_table_context(
             total_rows,
         );
     }
-    column_sizes.resize(col as usize, style_helpers::auto());
+    // One column per slot used by a cell (a `colspan` counts all its columns).
+    let n_cols = items
+        .iter()
+        .filter(|item| item.kind == TableItemKind::Cell)
+        .map(|item| item.col as usize + item.span as usize)
+        .max()
+        .unwrap_or(0);
+    column_sizes.resize(n_cols, ColumnSpec::Auto);
 
-    style.grid_template_columns = column_sizes
-        .into_iter()
-        .map(|dim| TrackSizingFunction::from(dim).into())
+    // Placeholder tracks: `compute_table_layout` replaces them with the widths of each layout pass.
+    style.grid_template_columns = (0..n_cols)
+        .map(|_| TrackSizingFunction::from(style_helpers::auto::<taffy::Dimension>()).into())
         .collect();
     style.grid_template_rows = vec![style_helpers::auto(); row as usize];
 
@@ -120,7 +144,15 @@ pub(crate) fn build_table_context(
     let root_node = &mut doc.nodes[table_root_node_id];
     root_node.children = children;
 
-    (TableContext { style, items }, layout_children)
+    (
+        TableContext {
+            style,
+            items,
+            columns: column_sizes,
+            fixed_layout: is_fixed,
+        },
+        layout_children,
+    )
 }
 
 /// Adds `extra` px to a padding side. Percentage / calc paddings (rare on a table) are left alone.
@@ -190,7 +222,7 @@ pub(crate) fn collect_table_cells(
     row: &mut u16,
     col: &mut u16,
     cells: &mut Vec<TableItem>,
-    columns: &mut Vec<Dimension>,
+    columns: &mut Vec<ColumnSpec>,
     occupied: &mut Vec<Vec<bool>>,
     group_end: u16,
 ) {
@@ -251,6 +283,8 @@ pub(crate) fn collect_table_cells(
                     kind: TableItemKind::Row,
                     node_id,
                     style,
+                    col: 0,
+                    span: 0,
                 });
             }
 
@@ -281,34 +315,37 @@ pub(crate) fn collect_table_cells(
             }
             let mut style = stylo_taffy::to_taffy_style(stylo_style);
 
-            // TODO: account for padding/border/margin
-            if *row == 1 {
-                let column = match style.size.width.tag() {
+            // What the cell asks of its column. A `colspan` cell does not size a single column. With
+            // `table-layout: fixed` only the first row counts.
+            if colspan == 1 && (!is_fixed || *row == 1) {
+                let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
+                let border = style.border.resolve_or_zero(None, resolve_calc_value);
+                let extra = if style.box_sizing == taffy::BoxSizing::ContentBox {
+                    padding.left + padding.right + border.left + border.right
+                } else {
+                    0.0
+                };
+                let spec = match style.size.width.tag() {
                     taffy::CompactLength::LENGTH_TAG => {
-                        let len = style.size.width.value();
-                        let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
-                        style_helpers::length(len + padding.left + padding.right)
+                        ColumnSpec::Fixed(style.size.width.value() + extra)
                     }
                     taffy::CompactLength::PERCENT_TAG => {
-                        style_helpers::percent(style.size.width.value())
+                        ColumnSpec::Percent(style.size.width.value())
                     }
-                    taffy::CompactLength::AUTO_TAG => style_helpers::auto(),
-                    _ => unreachable!(),
+                    _ => ColumnSpec::Auto,
                 };
-                columns.push(column);
-            } else if !is_fixed
-                && (*col as usize) < columns.len()
-                && taffy::CompactLength::LENGTH_TAG == style.size.width.tag()
-            {
-                let new_len = style.size.width.value();
-                let tag = columns[*col as usize].tag();
-                let value = columns[*col as usize].value();
-                columns[*col as usize] = match tag {
-                    taffy::CompactLength::LENGTH_TAG => style_helpers::length(value.max(new_len)),
-                    taffy::CompactLength::AUTO_TAG => style_helpers::length(new_len),
-                    taffy::CompactLength::PERCENT_TAG => style_helpers::percent(value),
-                    _ => unreachable!(),
+                let c = *col as usize;
+                if columns.len() <= c {
+                    columns.resize(c + 1, ColumnSpec::Auto);
                 }
+                columns[c] = match (columns[c], spec) {
+                    (ColumnSpec::Percent(a), ColumnSpec::Percent(b)) => ColumnSpec::Percent(a.max(b)),
+                    (ColumnSpec::Percent(a), _) => ColumnSpec::Percent(a),
+                    (_, ColumnSpec::Percent(b)) => ColumnSpec::Percent(b),
+                    (ColumnSpec::Fixed(a), ColumnSpec::Fixed(b)) => ColumnSpec::Fixed(a.max(b)),
+                    (ColumnSpec::Fixed(a), ColumnSpec::Auto) => ColumnSpec::Fixed(a),
+                    (ColumnSpec::Auto, spec) => spec,
+                };
             }
 
             style.grid_column = taffy::Line {
@@ -345,6 +382,8 @@ pub(crate) fn collect_table_cells(
                 kind: TableItemKind::Cell,
                 node_id,
                 style,
+                col: *col,
+                span: colspan,
             });
 
             *col += colspan;
@@ -369,6 +408,279 @@ pub(crate) fn collect_table_cells(
             // Ignore
         }
     }
+}
+
+/// Content-based and specified width of one column, all border-box px.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ColumnWidths {
+    pub min: f32,
+    pub max: f32,
+    pub spec: ColumnSpec,
+}
+
+impl ColumnWidths {
+    /// The width the column asks for when it is not squeezed.
+    fn target(&self, content_width: f32) -> f32 {
+        match self.spec {
+            ColumnSpec::Auto => self.max,
+            ColumnSpec::Fixed(w) => w.max(self.min),
+            ColumnSpec::Percent(p) => (p * content_width).max(self.min),
+        }
+    }
+}
+
+/// The smallest and the largest width of the column area (without spacing, padding and border) of a
+/// table whose width is `auto` (CSS 2.1 17.5.2.2 and Chrome): never below the sum of the min-content
+/// widths; as wide as the `max` / `width` of the columns need; a percentage column asks for
+/// `max / percent` of the whole.
+pub(crate) fn auto_table_extremes(cols: &[ColumnWidths]) -> (f32, f32) {
+    let min_sum: f32 = cols.iter().map(|c| c.min).sum();
+    let pct_sum: f32 = cols
+        .iter()
+        .map(|c| if let ColumnSpec::Percent(p) = c.spec { p } else { 0.0 })
+        .sum();
+    let mut max = 0.0f32;
+    let mut plain = 0.0f32;
+    for c in cols {
+        match c.spec {
+            ColumnSpec::Percent(p) if p > 0.0 => max = max.max(c.max.max(c.min) / p.min(1.0)),
+            ColumnSpec::Percent(_) => {}
+            _ => plain += c.target(0.0),
+        }
+    }
+    if pct_sum < 1.0 {
+        max = max.max(plain / (1.0 - pct_sum));
+    }
+    let total: f32 = cols.iter().map(|c| c.target(max)).sum();
+    (min_sum, max.max(total).max(min_sum))
+}
+
+/// Column widths for a column area `avail` px wide. Every column gets at least its min-content width
+/// (so the sum may exceed `avail`: the table then grows). The rest is shared out like this:
+/// columns with a percentage or a fixed `width` get what they ask for first (percentages are scaled down
+/// when they add up to more than 100%), auto columns then grow towards their max-content width, and
+/// what is left over goes to the auto columns in proportion to their max-content width, or, with none,
+/// to the percentage columns in proportion to their percentage, or to the fixed ones in proportion to
+/// their width.
+pub(crate) fn distribute_columns(cols: &[ColumnWidths], avail: f32) -> Vec<f32> {
+    let mut widths: Vec<f32> = cols.iter().map(|c| c.min).collect();
+    let free = avail - widths.iter().sum::<f32>();
+    if free <= 0.0 || cols.is_empty() {
+        return widths;
+    }
+    // Percentages are honoured in column order and never add up to more than 100% (Chrome: 60% + 70%
+    // gives 60% + 40%).
+    let mut pct_left = 1.0f32;
+    let pct: Vec<f32> = cols
+        .iter()
+        .map(|c| match c.spec {
+            ColumnSpec::Percent(p) => {
+                let p = p.min(pct_left).max(0.0);
+                pct_left -= p;
+                p
+            }
+            _ => 0.0,
+        })
+        .collect();
+    let target = |i: usize, c: &ColumnWidths| match c.spec {
+        ColumnSpec::Percent(_) => (pct[i] * avail).max(c.min),
+        _ => c.target(avail),
+    };
+    let specified = |c: &ColumnWidths| !matches!(c.spec, ColumnSpec::Auto);
+    let extra: Vec<f32> = cols.iter().enumerate().map(|(i, c)| (target(i, c) - c.min).max(0.0)).collect();
+    let sum_where = |want_specified: bool| -> f32 {
+        cols.iter()
+            .zip(&extra)
+            .filter(|(c, _)| specified(c) == want_specified)
+            .map(|(_, e)| e)
+            .sum()
+    };
+    let (e_spec, e_auto) = (sum_where(true), sum_where(false));
+    let mut left = free;
+    // 1. what the author specified.
+    let k = if e_spec > 0.0 { (left / e_spec).min(1.0) } else { 0.0 };
+    for (i, c) in cols.iter().enumerate() {
+        if specified(c) {
+            widths[i] += extra[i] * k;
+        }
+    }
+    left -= e_spec * k;
+    // 2. auto columns up to their max-content width.
+    if left > 0.0 && e_auto > 0.0 {
+        let k = (left / e_auto).min(1.0);
+        for (i, c) in cols.iter().enumerate() {
+            if !specified(c) {
+                widths[i] += extra[i] * k;
+            }
+        }
+        left -= e_auto * k;
+    }
+    // 3. what is left over goes to the auto columns (else the percentage ones, else the fixed ones):
+    // auto and fixed columns in proportion to the width they have now, percentage columns in proportion
+    // to their percentage (as Chrome does: 30% / 10% / 20% columns share the surplus 3 : 1 : 2).
+    if left > 0.0 {
+        let rank = |c: &ColumnWidths| match c.spec {
+            ColumnSpec::Auto => 0,
+            ColumnSpec::Percent(_) => 1,
+            ColumnSpec::Fixed(_) => 2,
+        };
+        let best = cols.iter().map(rank).min().unwrap_or(0);
+        let before = widths.clone();
+        let weight = |i: usize| if best == 1 { pct[i] } else { before[i] };
+        let total: f32 = (0..cols.len()).filter(|&i| rank(&cols[i]) == best).map(weight).sum();
+        let members = cols.iter().filter(|c| rank(c) == best).count() as f32;
+        for (i, c) in cols.iter().enumerate() {
+            if rank(c) == best {
+                let share = if total > 0.0 { weight(i) / total } else { 1.0 / members };
+                widths[i] += left * share;
+            }
+        }
+    }
+    widths
+}
+
+/// `table-layout: fixed` (the table has a definite width): the columns come from the first row only,
+/// no content is measured; columns without a width share the rest equally.
+fn fixed_columns(specs: &[ColumnSpec], avail: f32) -> Vec<f32> {
+    let mut widths: Vec<f32> = specs
+        .iter()
+        .map(|s| match *s {
+            ColumnSpec::Fixed(w) => w,
+            ColumnSpec::Percent(p) => p * avail,
+            ColumnSpec::Auto => 0.0,
+        })
+        .collect();
+    let autos = specs.iter().filter(|s| **s == ColumnSpec::Auto).count();
+    if autos > 0 {
+        let share = ((avail - widths.iter().sum::<f32>()) / autos as f32).max(0.0);
+        for (w, s) in widths.iter_mut().zip(specs) {
+            if *s == ColumnSpec::Auto {
+                *w = share;
+            }
+        }
+    }
+    widths
+}
+
+/// Lay a table out: pick the column widths (CSS 2.1 auto / fixed table layout, simplified), then let the
+/// grid place the cells in tracks of exactly those widths. Taffy's own track sizing cannot express "at
+/// least min-content, at least N%, then share the rest", which is why the tracks are computed here.
+pub(crate) fn compute_table_layout(
+    doc: &mut BaseDocument,
+    node_id: taffy::NodeId,
+    ctx: Arc<TableContext>,
+    mut inputs: taffy::tree::LayoutInput,
+) -> taffy::LayoutOutput {
+    use taffy::{AvailableSpace, MaybeResolve};
+
+    let n = ctx.columns.len();
+    let mut container = None;
+    if n > 0 {
+        let style = &ctx.style;
+        let parent_w = inputs.parent_size.width;
+        let padding = style.padding.resolve_or_zero(parent_w, resolve_calc_value);
+        let border = style.border.resolve_or_zero(parent_w, resolve_calc_value);
+        let pb = padding.left + padding.right + border.left + border.right;
+        let adj = if style.box_sizing == taffy::BoxSizing::ContentBox { pb } else { 0.0 };
+        let gaps = style.gap.width.resolve_or_zero(parent_w, resolve_calc_value) * (n as f32 - 1.0);
+        let preferred = (inputs.sizing_mode == taffy::tree::SizingMode::InherentSize)
+            .then(|| style.size.width.maybe_resolve(parent_w, resolve_calc_value))
+            .flatten()
+            .map(|w| w + adj);
+        let min_w = style.min_size.width.maybe_resolve(parent_w, resolve_calc_value).map(|w| w + adj);
+        let max_w = style.max_size.width.maybe_resolve(parent_w, resolve_calc_value).map(|w| w + adj);
+        let clamp = |w: f32| {
+            let w = max_w.map_or(w, |m| w.min(m));
+            min_w.map_or(w, |m| w.max(m)).max(pb)
+        };
+        let definite = inputs.known_dimensions.width.or(preferred).map(clamp);
+
+        let widths = if ctx.fixed_layout && definite.is_some() {
+            fixed_columns(&ctx.columns, (definite.unwrap() - pb - gaps).max(0.0))
+        } else {
+            // Content-based widths: the widest cell of every column.
+            let mut cols: Vec<ColumnWidths> = ctx
+                .columns
+                .iter()
+                .map(|&spec| ColumnWidths { min: 0.0, max: 0.0, spec })
+                .collect();
+            let measure = |doc: &mut BaseDocument, cell: usize, space: AvailableSpace| {
+                doc.compute_child_layout(
+                    taffy::NodeId::from(cell),
+                    taffy::tree::LayoutInput {
+                        run_mode: taffy::RunMode::ComputeSize,
+                        sizing_mode: taffy::tree::SizingMode::ContentSize,
+                        axis: taffy::RequestedAxis::Horizontal,
+                        known_dimensions: taffy::Size::NONE,
+                        parent_size: taffy::Size::NONE,
+                        available_space: taffy::Size {
+                            width: space,
+                            height: AvailableSpace::MaxContent,
+                        },
+                        vertical_margins_are_collapsible: taffy::Line::FALSE,
+                    },
+                )
+                .size
+                .width
+            };
+            let mut spanning = Vec::new();
+            for item in ctx.items.iter().filter(|i| i.kind == TableItemKind::Cell) {
+                let min = measure(doc, item.node_id, AvailableSpace::MinContent);
+                let max = measure(doc, item.node_id, AvailableSpace::MaxContent).max(min);
+                if item.span == 1 {
+                    let c = &mut cols[item.col as usize];
+                    c.min = c.min.max(min);
+                    c.max = c.max.max(max);
+                } else {
+                    spanning.push((item.col as usize, item.span as usize, min, max));
+                }
+            }
+            // A cell that spans columns widens them only when they are too narrow for it together.
+            for (col, span, min, max) in spanning {
+                let range = col..(col + span).min(n);
+                let have_min: f32 = cols[range.clone()].iter().map(|c| c.min).sum();
+                let have_max: f32 = cols[range.clone()].iter().map(|c| c.max).sum();
+                let len = range.len() as f32;
+                if min > have_min {
+                    for c in &mut cols[range.clone()] {
+                        c.min += (min - have_min) / len;
+                    }
+                }
+                if max > have_max {
+                    for c in &mut cols[range.clone()] {
+                        c.max += (max - have_max) / len;
+                    }
+                }
+            }
+            for c in &mut cols {
+                c.max = c.max.max(c.min);
+            }
+            let avail = match definite {
+                Some(w) => (w - pb - gaps).max(0.0),
+                None => {
+                    let (lo, hi) = auto_table_extremes(&cols);
+                    let w = match inputs.available_space.width {
+                        AvailableSpace::MinContent => lo,
+                        AvailableSpace::MaxContent => hi,
+                        AvailableSpace::Definite(a) => (a - pb - gaps).min(hi).max(lo),
+                    };
+                    (clamp(w + pb + gaps) - pb - gaps).max(0.0)
+                }
+            };
+            distribute_columns(&cols, avail)
+        };
+
+        let total = widths.iter().sum::<f32>() + gaps + pb;
+        inputs.known_dimensions.width = Some(definite.map_or(total, |d| d.max(total)));
+        let mut style = ctx.style.clone();
+        style.grid_template_columns = widths
+            .into_iter()
+            .map(|w| TrackSizingFunction::from(style_helpers::length::<f32, taffy::Dimension>(w)).into())
+            .collect();
+        container = Some(style);
+    }
+    let mut wrapper = TableTreeWrapper { doc, ctx, container };
+    taffy::compute_grid_layout(&mut wrapper, node_id, inputs)
 }
 
 pub struct RangeIter(Range<usize>);
@@ -413,7 +725,7 @@ impl taffy::LayoutPartialTree for TableTreeWrapper<'_> {
     type CustomIdent = Atom;
 
     fn get_core_container_style(&self, _node_id: taffy::NodeId) -> &taffy::Style<Atom> {
-        &self.ctx.style
+        self.container.as_ref().unwrap_or(&self.ctx.style)
     }
 
     fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {

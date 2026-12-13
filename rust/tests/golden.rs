@@ -291,6 +291,35 @@ fn border_sides_are_stroked_in_their_own_colours() {
     assert!(!has([0.0, 0.0, 0.502]), "navy (the text colour) was used for a border: {strokes:?}");
 }
 
+/// Filled rectangles of one page (1-based): `(x, y, w, h)` in CSS px from the page's top left and the
+/// fill colour, in painting order. Same `cm`-flip assumption as `stroked_lines`.
+fn filled_rects(pdf: &[u8], page: usize) -> Vec<([f32; 4], [f32; 3])> {
+    let doc = parse(pdf);
+    let pid = *doc.get_pages().get(&(page as u32)).expect("page exists");
+    let content = lopdf::content::Content::decode(&doc.get_page_content(pid)).unwrap();
+    let (mut fill, mut path, mut out) = ([0.0f32; 3], Vec::<(f32, f32)>::new(), Vec::new());
+    for op in &content.operations {
+        let pt = |i: usize| num(&op.operands[i]) / 0.75;
+        match op.operator.as_str() {
+            "rg" => fill = [0, 1, 2].map(|i| num(&op.operands[i])),
+            "m" => path = vec![(pt(0), pt(1))],
+            "l" => path.push((pt(0), pt(1))),
+            "re" => path = vec![(pt(0), pt(1)), (pt(0) + pt(2), pt(1) + pt(3))],
+            "f" | "F" | "f*" => {
+                let (x0, x1) = path.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+                let (y0, y1) = path.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+                if !path.is_empty() {
+                    out.push(([x0, y0, x1 - x0, y1 - y0], fill));
+                }
+                path.clear();
+            }
+            "S" | "s" | "n" | "B" | "b" => path.clear(),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The stroked path segments of one page (1-based), in CSS px from the page's top left, sorted and
 /// merged: the distinct x positions of vertical segments and the distinct y positions of horizontal
 /// ones, plus every stroke colour. fulgur flips the page once with a `cm` in front of each shape, so
@@ -902,4 +931,183 @@ fn ligatures_keep_all_their_characters_in_the_extracted_text() {
     for word in ["Oficina", "fluxo", "affair", "efetivo", "fino"] {
         assert!(text.contains(word), "{word:?} missing from {text:?}");
     }
+}
+
+fn has_fill(rects: &[([f32; 4], [f32; 3])], rgb: [f32; 3], at: [f32; 4]) -> bool {
+    rects.iter().any(|(r, c)| {
+        c.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01) && r.iter().zip(at).all(|(a, b)| (a - b).abs() < 0.6)
+    })
+}
+
+/// A `background` on `<tr>`, `<tbody>` and `<col>` is painted behind the cells (CSS 2.1 17.5.1: table,
+/// column groups, columns, row groups, rows, cells). Blitz gives rows no box, so unpatched fulgur
+/// painted nothing: white text on a white page. With `border-spacing` the colour is only under the
+/// cells, not in the gaps; a cell with its own opaque background keeps it. Chrome
+/// (getBoundingClientRect, `td { width: 40px; height: 20px; padding: 0 }`, `border-spacing: 10px 6px`,
+/// margin 20px) puts the cells at x = 30 / 80, y = 26 / 52 (row 2), 40 x 20 each.
+#[test]
+fn row_group_and_column_backgrounds_are_painted_behind_their_cells() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 }
+        table { border-spacing: 10px 6px; margin: 20px }
+        td { width: 40px; height: 20px; padding: 0 }
+        </style></head><body><table>
+        <col style="background:#0000ff"><col>
+        <tbody style="background:#00ff00">
+        <tr style="background:#ff0000"><td></td><td></td></tr>
+        <tr><td></td><td style="background:#ffff00"></td></tr>
+        </tbody></table></body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    let (red, green, yellow) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]);
+    assert!(has_fill(&rects, red, [30.0, 26.0, 40.0, 20.0]), "row colour under cell 1 of row 1: {rects:?}");
+    assert!(has_fill(&rects, red, [80.0, 26.0, 40.0, 20.0]), "row colour under cell 2 of row 1: {rects:?}");
+    assert!(has_fill(&rects, green, [30.0, 52.0, 40.0, 20.0]), "row group colour under row 2: {rects:?}");
+    assert!(has_fill(&rects, yellow, [80.0, 52.0, 40.0, 20.0]), "a cell's own colour wins: {rects:?}");
+    assert!(!rects.iter().any(|(r, _)| r[0] > 69.0 && r[0] < 79.0), "nothing is painted in the 10px gap: {rects:?}");
+}
+
+/// A translucent row colour over an opaque row group colour is composited (red at 50% over green).
+#[test]
+fn translucent_row_colours_are_composited_over_their_group() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 }
+        table { border-collapse: collapse; margin: 20px } td { width: 40px; height: 20px; padding: 0 }
+        </style></head><body><table><tbody style="background:#00ff00">
+        <tr style="background:rgba(255,0,0,.5)"><td></td></tr></tbody></table></body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    assert!(has_fill(&rects, [0.502, 0.502, 0.0], [20.0, 20.0, 40.0, 20.0]), "{rects:?}");
+}
+
+/// Fill rectangles in the 20px band of table number `k` (tables are 30px apart), left to right, as
+/// `(x, width)`.
+fn band(rects: &[([f32; 4], [f32; 3])], k: usize, row: usize) -> Vec<(f32, f32)> {
+    let y = 30.0 * k as f32 + 20.0 * row as f32;
+    let mut v: Vec<(f32, f32)> =
+        rects.iter().filter(|(r, _)| (r[1] - y).abs() < 0.6).map(|(r, _)| (r[0], r[2])).collect();
+    v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    v
+}
+
+fn widths_are(got: &[(f32, f32)], want: &[f32]) {
+    let w: Vec<f32> = got.iter().map(|g| g.1).collect();
+    // Blitz rounds every box to whole px (Chrome keeps fractions): allow 1px.
+    assert!(w.len() == want.len() && w.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1.0), "column widths {w:?}, Chrome has {want:?}");
+    let mut x = got[0].0;
+    for (g, wd) in got.iter().zip(want) {
+        assert!((g.0 - x).abs() <= 1.5, "columns are contiguous: {got:?}");
+        x += wd;
+    }
+}
+
+/// Auto and fixed table layout, column widths as Chrome computes them (getBoundingClientRect of each
+/// `td`; blocks of a given width stand in for text so the min / max-content widths do not depend on a font;
+/// `@page`, body margin, border-spacing and cell padding are 0):
+///  1. `width=800`, columns 30% / 10% (holding a 150px block) / 20%: each column gets at least its
+///     min-content width, and the surplus (800 - 240 - 150 - 160) is shared 3 : 1 : 2, like the percentages.
+///     Unpatched Blitz made the columns the percentages of the first row only (the table kept its 800px
+///     but the columns covered 60%, and a column narrower than its content overlapped the next).
+///  2. A table without `width`: fixed `width: 100 / 60` and an auto column of 40.
+///  3. `width: 200px` with a 190px unbreakable cell and a 20px one: the table grows to the 210px it needs.
+///  4. `table-layout: fixed`, `width: 400px`: the first row decides (100px, then the rest in equal parts,
+///     whatever the content).
+///  5. 60% + 70%: the second one is cut to what is left (40%).
+///  6. `width=800`, three auto columns of 64 / 400 / 15: the surplus is shared in proportion to max-content.
+///  7. A `width=100` (px) column keeps it; the auto ones (80 / 30) share the rest in proportion.
+///  8. A `colspan=2` cell of 500 over columns of 100 and 100: the columns grow to hold it.
+#[test]
+fn table_column_widths_follow_percentages_min_content_and_the_table_width() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 } table { border-spacing: 0; margin: 0 0 10px 0 } td { padding: 0; height: 20px }
+        td:nth-child(1){background:#f00} td:nth-child(2){background:#0f0} td:nth-child(3){background:#00f}
+        div { height: 20px }
+        </style></head><body>
+        <table width="800"><tr><td width="30%"></td><td width="10%"><div style="width:150px"></div></td><td width="20%"></td></tr></table>
+        <table><tr><td style="width:100px"></td><td style="width:60px"></td><td><div style="width:40px"></div></td></tr></table>
+        <table style="width:200px"><tr><td width="10%"><div style="width:190px"></div></td><td width="50%"><div style="width:20px"></div></td></tr></table>
+        <table style="width:400px;table-layout:fixed"><tr><td style="width:100px"><div style="width:300px"></div></td><td></td><td></td></tr></table>
+        <table width="800"><tr><td width="60%"></td><td width="70%"></td></tr></table>
+        <table width="800"><tr><td><div style="width:64px"></div></td><td><div style="width:400px"></div></td><td><div style="width:15px"></div></td></tr></table>
+        <table width="800"><tr><td width="100"></td><td><div style="width:80px"></div></td><td><div style="width:30px"></div></td></tr></table>
+        <table width="800"><tr><td colspan="2"><div style="width:500px"></div></td><td><div style="width:100px"></div></td></tr>
+        <tr><td><div style="width:100px"></div></td><td><div style="width:100px"></div></td><td></td></tr></table>
+        </body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    widths_are(&band(&rects, 0, 0), &[365.0, 191.7, 243.3]);
+    widths_are(&band(&rects, 1, 0), &[100.0, 60.0, 40.0]);
+    widths_are(&band(&rects, 2, 0), &[190.0, 20.0]);
+    widths_are(&band(&rects, 3, 0), &[100.0, 150.0, 150.0]);
+    widths_are(&band(&rects, 4, 0), &[480.0, 320.0]);
+    widths_are(&band(&rects, 5, 0), &[106.9, 668.0, 25.1]);
+    widths_are(&band(&rects, 6, 0), &[100.0, 509.1, 190.9]);
+    widths_are(&band(&rects, 7, 0), &[666.7, 133.3]);
+    widths_are(&band(&rects, 7, 1), &[333.3, 333.3, 133.3]);
+}
+
+/// An element with `position: running(name)` is taken out of the flow (CSS GCPM): the text after it
+/// starts where it would without it, and `@bottom-center` (the only margin box of that edge that has
+/// content) gets the whole width between the page margins, so a 100%-wide table in it fills it
+/// (css-page-3 5.3.2.2: with B generated and A, C not, B gets the available width). Chrome has no
+/// `position: running`, so the reference for the first line is the same page without the element:
+/// unpatched fulgur laid the running element out in the body as well and pushed the next block down by
+/// its height (the real-world 98mm stub moved a whole invoice down by 290pt).
+#[test]
+fn running_element_takes_no_room_in_the_flow_and_its_margin_box_spans_the_width() {
+    let page = |stub: &str| {
+        format!(
+            r#"<!DOCTYPE html><html><head><style>
+            @page {{ size: letter; margin: 12mm 12mm 98mm 12mm }}
+            #stub {{ position: running(spstub) }}
+            @page:first {{ @bottom-center {{ content: element(spstub); vertical-align: top }} }}
+            </style></head><body>{stub}<p>Body page one</p><p style="page-break-before:always">Body page two</p></body></html>"#
+        )
+    };
+    let stub = r#"<div id="stub"><table width="100%" style="background:#ffd"><tr><td>STUB LEFT</td><td align="right">STUB RIGHT</td></tr></table></div>"#;
+    let opts = json!({"default_fonts": true});
+    let with = rendered(&page(stub), &opts);
+    let without = rendered(&page(""), &opts);
+    let top = |pdf: &[u8]| text_runs(pdf).iter().map(|r| r.baseline_from_top).fold(f32::MAX, f32::min);
+    assert!(
+        (top(&with) - top(&without)).abs() < 0.5,
+        "first body line at {} with the running element, {} without it",
+        top(&with),
+        top(&without)
+    );
+    let texts = page_texts(&with);
+    assert!(texts[0].contains("STUB LEFT") && texts[0].contains("Body page one"), "{texts:?}");
+    assert!(!texts[1].contains("STUB"), "@page:first only: {texts:?}");
+    // The table (width 100% of the margin box) fills the space between the 12mm side margins.
+    let rects = filled_rects(&with, 1);
+    let (r, _) = rects.iter().find(|(_, c)| (c[2] - 0.867).abs() < 0.02 && c[0] > 0.99).unwrap_or_else(|| panic!("stub table background in {rects:?}"));
+    assert!((r[0] - 45.35).abs() < 1.0 && (r[2] - 725.3).abs() < 1.5, "stub box at x={} width={}, wanted 45.35 / 725.3", r[0], r[2]);
+}
+
+/// `tr { page-break-inside: avoid }` (the legacy spelling dompdf documents; fulgur-blitz only knew
+/// `break-inside`) keeps a row whole. In a 360px page the 4th row (4 text lines in the first cell, one in
+/// the others, all cells stretched to 75px) straddles the page end: its first cell's text fits, so it stayed on
+/// page 1 while the single-line cells of the same row were pushed to page 2 (the real dompdf app,
+/// `benchmarks/fixtures/real/vehicle-maintenance.html`, page 5: "Velas de ignição" lost its Quantidade / Preço /
+/// Total). Every row must now have its cells on one page.
+#[test]
+fn a_table_row_with_page_break_inside_avoid_keeps_all_its_cells_on_one_page() {
+    let rows: String = (1..=9)
+        .map(|i| format!("<tr><td><strong>Item {i}</strong><br>d1<br>d2<br>d3</td><td>{i}x</td><td>R$ {i}</td><td><strong>T{i}</strong></td></tr>"))
+        .collect();
+    let html = format!(
+        r#"<html><head><style>@page{{size:300px 360px;margin:20px}}
+        table{{width:100%;border-collapse:collapse;font-size:9pt}} th,td{{padding:8px;border:1px solid #888}}
+        .keep tr{{page-break-inside:avoid}}</style></head><body>
+        <table class="keep"><thead><tr><th>Item</th><th>Q</th><th>P</th><th>T</th></tr></thead><tbody>{rows}</tbody></table></body></html>"#
+    );
+    let texts = page_texts(&rendered(&html, &json!({"default_fonts": true})));
+    assert!(texts.len() >= 2, "{texts:?}");
+    let mut seen = 0;
+    for (n, t) in texts.iter().enumerate() {
+        for i in 1..=9 {
+            let (item, total) = (t.contains(&format!("Item {i}")), t.contains(&format!("T{i}")));
+            assert_eq!(item, total, "row {i}: its first and last cells are on different pages (page {}): {texts:?}", n + 1);
+            assert_eq!(item, t.contains(&format!("{i}x")), "row {i}: quantity cell on another page than the item: {texts:?}");
+            seen += item as usize;
+        }
+    }
+    assert_eq!(seen, 9, "every row is printed exactly once: {texts:?}");
 }

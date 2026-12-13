@@ -2943,10 +2943,26 @@ fn fragment_block_subtree_inner(
         // fragment, because `child_page_y > page_start_y` is false for
         // it and `would_split_block_subtree` only sees zero-height text
         // nodes as this node's DOM children).
-        let avoid_inside = matches!(
-            break_props.break_inside,
-            Some(crate::draw_primitives::BreakInside::Avoid)
-        );
+        // `break-inside: avoid` on a table row (`tr { page-break-inside: avoid }`) applies to its
+        // cells: the row is kept whole, so a cell that crosses the page end moves to the next page
+        // together with the others (instead of being cut while the short cells of its row, which
+        // start above the break, were lost to the next page).
+        let row_avoids = child.parent.is_some_and(|row_id| {
+            child.primary_styles().is_some_and(|st| {
+                st.clone_display().inside() == ::style::values::specified::box_::DisplayInside::TableCell
+            }) && {
+                column_styles
+                    .and_then(|t| t.get(&row_id))
+                    .is_some_and(|p| {
+                        matches!(p.break_inside, Some(crate::draw_primitives::BreakInside::Avoid))
+                    })
+            }
+        });
+        let avoid_inside = row_avoids
+            || matches!(
+                break_props.break_inside,
+                Some(crate::draw_primitives::BreakInside::Avoid)
+            );
         // A transformed subtree paints as a single atomic box (CSS
         // Transforms §6.1) — same exclusion as the oversized-child
         // atomic path (`has_transform` above in

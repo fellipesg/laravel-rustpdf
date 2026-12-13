@@ -1,18 +1,21 @@
 diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 --- a/src/blitz_adapter.rs
 +++ b/src/blitz_adapter.rs
-@@ -482,6 +482,10 @@
+@@ -482,6 +482,13 @@
  pub fn resolve(doc: &mut HtmlDocument) {
      sanitize_inline_svgs(doc);
      doc.resolve(0.0);
 +    // `border-collapse: collapse` changes the borders, so those tables are laid out again.
-+    if crate::table_collapse::apply(doc) {
++    // Row / row group / column backgrounds are copied onto their cells the same way.
++    let collapsed = crate::table_collapse::apply(doc);
++    let backgrounds = crate::table_background::apply(doc);
++    if collapsed || backgrounds {
 +        doc.resolve(0.0);
 +    }
  }
  
  /// Keep Blitz's inline `<svg>` parse from reading local files.
-@@ -2777,6 +2781,225 @@
+@@ -2777,10 +2784,231 @@
      }
  }
  
@@ -238,7 +241,47 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
  /// Extracts running elements from the DOM and stores their serialized HTML.
  pub struct RunningElementPass {
      mappings: Vec<RunningMapping>,
-@@ -3242,11 +3465,19 @@
+     store: RefCell<RunningElementStore>,
++    /// DOM nodes registered as running elements; hidden once the walk is done (see `apply`).
++    running_nodes: RefCell<Vec<usize>>,
+ }
+ 
+ impl RunningElementPass {
+@@ -2788,6 +3016,7 @@
+         Self {
+             mappings,
+             store: RefCell::new(RunningElementStore::new()),
++            running_nodes: RefCell::new(Vec::new()),
+         }
+     }
+ 
+@@ -2804,6 +3033,17 @@
+         let root = doc.root_element();
+         let root_id = root.id;
+         self.walk_tree(doc, root_id, 0);
++        // CSS GCPM: an element with `position: running()` is taken out of the flow (it is shown only
++        // where `element()` puts it). Its HTML is already serialized into the store, so the copy in the
++        // document is hidden: it then takes no room, and the content after it does not move down by
++        // its height (the page margin boxes are laid out from the stored HTML).
++        let nodes = self.running_nodes.take();
++        if !nodes.is_empty() {
++            let mut mutator = doc.mutate();
++            for id in nodes {
++                mutator.set_style_property(id, "display", "none");
++            }
++        }
+     }
+ }
+ 
+@@ -2825,6 +3065,7 @@
+                 self.store
+                     .borrow_mut()
+                     .register(node_id, running_name, html);
++                self.running_nodes.borrow_mut().push(node_id);
+                 // Running elements are removed from flow — don't recurse.
+                 return;
+             }
+@@ -3242,11 +3483,19 @@
              // after counter state is updated in phase 2)
              let mut matched_content_indices: Vec<usize> = Vec::new();
              for (i, mapping) in self.content_mappings.iter().enumerate() {
@@ -259,7 +302,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              // Reconstruct the element's own compound (`tag#id.class`) so
              // an injected `::before` / `::after` rule out-specifies any
              // author rule that survives in the DOM and targets the same
-@@ -3262,14 +3493,28 @@
+@@ -3262,14 +3511,28 @@
                  element_specificity_prefix(Some(elem))
              };
  
@@ -290,7 +333,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
          // Phase 2: Apply counter state changes (no doc borrow needed).
          // CSS Lists 3 §4.5: a counter instance created by `counter-reset`
          // is scoped to the originating element + its descendants +
-@@ -6329,6 +6574,7 @@
+@@ -6329,6 +6592,7 @@
          ];
  
          let content_mappings = vec![ContentCounterMapping {
@@ -298,7 +341,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: crate::gcpm::ParsedSelector::Tag("h2".into()),
              pseudo: PseudoElement::Before,
              content: vec![
-@@ -6637,6 +6883,7 @@
+@@ -6637,6 +6901,7 @@
              },
          ];
          let content_mappings = vec![ContentCounterMapping {
@@ -306,7 +349,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("li".into()),
              pseudo: PseudoElement::Before,
              content: vec![
-@@ -6714,6 +6961,7 @@
+@@ -6714,6 +6979,7 @@
              });
          }
          let content_mappings = vec![ContentCounterMapping {
@@ -314,7 +357,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("t".into()),
              pseudo: PseudoElement::Before,
              content,
-@@ -6770,6 +7018,7 @@
+@@ -6770,6 +7036,7 @@
          }];
          let separator = "x".repeat(4096); // attacker-controlled, ≥ chain cap
          let content_mappings = vec![ContentCounterMapping {
@@ -322,7 +365,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("div".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::Counters {
-@@ -6822,6 +7071,7 @@
+@@ -6822,6 +7089,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -330,7 +373,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6865,6 +7115,7 @@
+@@ -6865,6 +7133,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -338,7 +381,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6910,6 +7161,7 @@
+@@ -6910,6 +7179,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -346,7 +389,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6941,6 +7193,7 @@
+@@ -6941,6 +7211,7 @@
              kind: TargetTextKind::Content,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -354,7 +397,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -6985,6 +7238,7 @@
+@@ -6985,6 +7256,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -362,7 +405,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7030,6 +7284,7 @@
+@@ -7030,6 +7302,7 @@
              style: CounterStyle::Decimal,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -370,7 +413,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7057,6 +7312,7 @@
+@@ -7057,6 +7330,7 @@
              kind: TargetTextKind::Content,
          }];
          let mappings = vec![ContentCounterMapping {
@@ -378,7 +421,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7096,6 +7352,7 @@
+@@ -7096,6 +7370,7 @@
              },
          ];
          let mappings = vec![ContentCounterMapping {
@@ -386,7 +429,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -7148,6 +7405,7 @@
+@@ -7148,6 +7423,7 @@
              },
          ];
          let mappings = vec![ContentCounterMapping {
@@ -394,7 +437,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("ref".into()),
              pseudo: PseudoElement::After,
              content,
-@@ -8085,6 +8343,7 @@
+@@ -8085,6 +8361,7 @@
          let html = r#"<html><body><h2 id="s" class="a b">Two</h2></body></html>"#;
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -402,7 +445,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Id("s".into()),
              pseudo: PseudoElement::After,
              content: vec![ContentItem::String("[x]".into())],
-@@ -8110,6 +8369,7 @@
+@@ -8110,6 +8387,7 @@
          let html = r#"<html><body><div>x</div></body></html>"#;
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -410,7 +453,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Tag("div".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::String("[x]".into())],
-@@ -8150,6 +8410,7 @@
+@@ -8150,6 +8428,7 @@
          );
          let mut doc = parse(html, 400.0, &[]);
          let content_mappings = vec![ContentCounterMapping {
@@ -418,6 +461,151 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
              parsed: ParsedSelector::Class("x".into()),
              pseudo: PseudoElement::Before,
              content: vec![ContentItem::String("marker".into())],
+diff -ruN a/src/column_css.rs b/src/column_css.rs
+--- a/src/column_css.rs
++++ b/src/column_css.rs
+@@ -181,6 +181,9 @@
+ #[derive(Clone, Debug)]
+ pub(crate) struct StyleRule {
+     pub selectors: Vec<ComplexSelector>,
++    /// Descendant chains (`.a tr`, outermost first, the subject last) that `selectors` cannot
++    /// express. Only plain whitespace combinators between compound selectors.
++    pub descendants: Vec<Vec<CompoundSelector>>,
+     pub props: ColumnStyleProps,
+ }
+ 
+@@ -615,7 +618,9 @@
+             if let Ok(fill) = input.parse_entirely(parse_column_fill_value) {
+                 self.props.fill = Some(fill);
+             }
+-        } else if name.eq_ignore_ascii_case("break-inside") {
++        } else if name.eq_ignore_ascii_case("break-inside")
++            || name.eq_ignore_ascii_case("page-break-inside")
++        {
+             // `break-inside` (CSS Fragmentation Level 3) maps
+             // `avoid-page` / `avoid-column` / `avoid` all onto
+             // [`BreakInside::Avoid`]: fulgur's fragmentation model only
+@@ -870,6 +875,33 @@
+     })
+ }
+ 
++/// `A B C`: `node` matches `C` and has an ancestor matching `B` that itself has one matching `A`.
++fn matches_descendant_chain(
++    doc: &blitz_html::HtmlDocument,
++    node: &blitz_dom::Node,
++    chain: &[CompoundSelector],
++) -> bool {
++    let Some((subject, ancestors)) = chain.split_last() else {
++        return false;
++    };
++    if !matches_compound(subject, node) {
++        return false;
++    }
++    let mut parent = node.parent;
++    for want in ancestors.iter().rev() {
++        loop {
++            let Some(p) = parent.and_then(|id| doc.get_node(id)) else {
++                return false;
++            };
++            parent = p.parent;
++            if matches_compound(want, p) {
++                break;
++            }
++        }
++    }
++    true
++}
++
+ /// Match a complex selector against `node`, given `node`'s previous *element*
+ /// sibling (the nearest preceding sibling that is an element, or `None` when
+ /// there is none — text/comment siblings are skipped by the caller).
+@@ -973,7 +1005,7 @@
+ }
+ 
+ impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
+-    type Prelude = Vec<ComplexSelector>;
++    type Prelude = (Vec<ComplexSelector>, Vec<Vec<CompoundSelector>>);
+     type QualifiedRule = ();
+     type Error = ();
+ 
+@@ -990,14 +1022,31 @@
+         let raw = input.slice_from(start);
+         let selectors = parse_selector_list(raw);
+         if selectors.is_empty() {
+-            return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid));
++            // Not a list of compounds: accept comma-separated descendant chains (`.items tr`).
++            let chains: Vec<Vec<CompoundSelector>> = raw
++                .split(',')
++                .map(|part| {
++                    part.split_whitespace()
++                        .map(|c| {
++                            let mut v = parse_selector_list(c);
++                            (v.len() == 1 && v[0].prev_sibling.is_none())
++                                .then(|| v.remove(0).subject)
++                        })
++                        .collect::<Option<Vec<_>>>()
++                        .unwrap_or_default()
++                })
++                .collect();
++            if chains.iter().any(|c| c.len() < 2) {
++                return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid));
++            }
++            return Ok((Vec::new(), chains));
+         }
+-        Ok(selectors)
++        Ok((selectors, Vec::new()))
+     }
+ 
+     fn parse_block<'t>(
+         &mut self,
+-        selectors: Self::Prelude,
++        (selectors, descendants): Self::Prelude,
+         _start: &cssparser::ParserState,
+         input: &mut Parser<'i, 't>,
+     ) -> Result<Self::QualifiedRule, ParseError<'i, ()>> {
+@@ -1008,7 +1057,7 @@
+             let _ = item;
+         }
+         if !props.is_empty() {
+-            self.rules.push(StyleRule { selectors, props });
++            self.rules.push(StyleRule { selectors, descendants, props });
+         }
+         Ok(())
+     }
+@@ -1066,6 +1115,7 @@
+                 .selectors
+                 .iter()
+                 .any(|sel| matches_complex_with_prev(sel, node, previous_element_sibling))
++                || rule.descendants.iter().any(|chain| matches_descendant_chain(doc, node, chain))
+             {
+                 props.merge(rule.props.clone());
+             }
+@@ -2723,5 +2773,25 @@
+             1,
+             "the selector before a trailing comma must be returned"
+         );
++    }
++
++    #[test]
++    fn descendant_chain_rule_applies_break_inside_to_the_row() {
++        let rules = parse_stylesheet(".items tr { page-break-inside: avoid }");
++        assert_eq!(rules.len(), 1, "a descendant chain is kept");
++        let doc = crate::blitz_adapter::parse_and_layout(
++            "<table class='items'><tr id='a'><td>x</td></tr></table><table><tr id='b'><td>y</td></tr></table>",
++            600.0_f32.as_px(),
++            800.0_f32.as_px(),
++            &[],
++            false,
++        );
++        let table = build_column_style_table(&doc, &rules);
++        let with = |id: &str| {
++            let n = doc.tree().iter().find(|(_, n)| n.element_data().is_some_and(|e| crate::blitz_adapter::get_attr(e, "id") == Some(id))).unwrap().0;
++            table.get(&n).and_then(|p| p.break_inside)
++        };
++        assert_eq!(with("a"), Some(crate::draw_primitives::BreakInside::Avoid));
++        assert_eq!(with("b"), None);
+     }
+ }
 diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
 --- a/src/convert/inline_root.rs
 +++ b/src/convert/inline_root.rs
@@ -472,10 +660,11 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
  
                  let mut glyphs = Vec::new();
                  for g in glyph_run.glyphs() {
-@@ -2291,3 +2285,36 @@
+@@ -2290,4 +2284,37 @@
+             bad_block_ids.len()
          );
      }
- }
++}
 +
 +/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
 +///
@@ -508,7 +697,7 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
 +        }
 +    }
 +    out
-+}
+ }
 diff -ruN a/src/convert/style/border.rs b/src/convert/style/border.rs
 --- a/src/convert/style/border.rs
 +++ b/src/convert/style/border.rs
@@ -629,23 +818,25 @@ diff -ruN a/src/draw_primitives.rs b/src/draw_primitives.rs
 diff -ruN a/src/engine.rs b/src/engine.rs
 --- a/src/engine.rs
 +++ b/src/engine.rs
-@@ -70,6 +70,16 @@
+@@ -70,8 +70,18 @@
      implicit_href_map: BTreeMap<usize, String>,
      collected_anchor_map: AnchorMap,
      needs_pass_two: bool,
 +    /// What the second pass needs to copy fixed blocks per page.
 +    page_copies: PageCopies,
-+}
-+
+ }
+ 
 +/// Pass-1 findings about `position: fixed` blocks that print the page counters.
 +struct PageCopies {
 +    /// Pages in the document.
 +    page_count: u32,
 +    /// Node ids of those blocks.
 +    roots: Vec<usize>,
- }
- 
++}
++
  impl Engine {
+     pub fn builder() -> EngineBuilder {
+         EngineBuilder {
 @@ -130,7 +140,7 @@
          // Pass 1 does NOT invoke `render_v2` — its PDF output would be
          // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
@@ -776,7 +967,7 @@ diff -ruN a/src/gcpm/mod.rs b/src/gcpm/mod.rs
 diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 --- a/src/gcpm/parser.rs
 +++ b/src/gcpm/parser.rs
-@@ -118,6 +118,27 @@
+@@ -118,8 +118,29 @@
  struct QualifiedPrelude {
      selector: ParsedSelector,
      pseudo: Option<PseudoElement>,
@@ -784,8 +975,8 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +    /// accepted together with a `::before` / `::after` pseudo-element, and
 +    /// only `content` declarations are read from such a rule.
 +    ancestors: Vec<ParsedSelector>,
-+}
-+
+ }
+ 
 +/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
 +/// token.
 +fn simple_selector_from_token<'i, 't>(
@@ -801,9 +992,11 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
 +        _ => None,
 +    })
- }
- 
++}
++
  impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
+     type Prelude = Option<QualifiedPrelude>;
+     type QualifiedRule = TopLevelItem;
 @@ -137,44 +158,86 @@
              }
          };
@@ -997,10 +1190,13 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
                  // Static multi-item string list. Flatten by concatenation and
                  // record it for a single selector-level injection
                  // (`StaticContentMapping`). Routing it through CounterPass
-@@ -2520,6 +2602,56 @@
-     }
- 
-     #[test]
+@@ -2517,6 +2599,56 @@
+         let ctx = parse_gcpm(css);
+         assert!(!ctx.cleaned_css.contains("counter(chapter)"));
+         assert!(ctx.cleaned_css.contains("font-weight: bold"));
++    }
++
++    #[test]
 +    fn test_parse_single_colon_pseudo_is_accepted() {
 +        // dompdf documents `:before`; it means the same as `::before`.
 +        let ctx = parse_gcpm(r#".n:before { content: "P " counter(page) " de " counter(pages); }"#);
@@ -1048,19 +1244,17 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        assert!(ctx.static_content_mappings.is_empty());
 +        assert!(ctx.content_counter_mappings.is_empty());
 +        assert!(ctx.cleaned_css.contains(r#"content: "a" "b""#));
-+    }
-+
-+    #[test]
-     fn test_parse_pseudo_content_without_counter_kept_in_cleaned_css() {
-         // Plain string content (no counter()) must remain in cleaned CSS so
-         // Blitz can render it directly. Stripping it would break authors who
+     }
+ 
+     #[test]
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -333,6 +333,7 @@
+@@ -333,6 +333,8 @@
  pub mod render;
  pub mod schema;
  pub mod svg;
++pub(crate) mod table_background;
 +pub(crate) mod table_collapse;
  pub mod tagging;
  pub mod template;
@@ -1211,8 +1405,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        sort_cells_by_position(doc, &mut body_cell_ids);
 +    }
 +    if (header_cell_ids.is_empty() && footer_cell_ids.is_empty()) || body_cell_ids.is_empty() {
-+        return None;
-+    }
+         return None;
+     }
 +    let (footer_top_px, footer_gap_px, footer_band_px) = match (
 +        top_of(&footer_cell_ids),
 +        bottom_of(&footer_cell_ids),
@@ -1229,8 +1423,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        }
 +    };
 +    if header_cell_ids.is_empty() && footer_cell_ids.is_empty() {
-         return None;
-     }
++        return None;
++    }
  
 -    let header_top_px = header_cell_ids
 -        .iter()
@@ -1485,7 +1679,38 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      } else {
          body_end_cursor
      };
-@@ -3838,6 +4058,10 @@
+@@ -2723,10 +2943,26 @@
+         // fragment, because `child_page_y > page_start_y` is false for
+         // it and `would_split_block_subtree` only sees zero-height text
+         // nodes as this node's DOM children).
+-        let avoid_inside = matches!(
+-            break_props.break_inside,
+-            Some(crate::draw_primitives::BreakInside::Avoid)
+-        );
++        // `break-inside: avoid` on a table row (`tr { page-break-inside: avoid }`) applies to its
++        // cells: the row is kept whole, so a cell that crosses the page end moves to the next page
++        // together with the others (instead of being cut while the short cells of its row, which
++        // start above the break, were lost to the next page).
++        let row_avoids = child.parent.is_some_and(|row_id| {
++            child.primary_styles().is_some_and(|st| {
++                st.clone_display().inside() == ::style::values::specified::box_::DisplayInside::TableCell
++            }) && {
++                column_styles
++                    .and_then(|t| t.get(&row_id))
++                    .is_some_and(|p| {
++                        matches!(p.break_inside, Some(crate::draw_primitives::BreakInside::Avoid))
++                    })
++            }
++        });
++        let avoid_inside = row_avoids
++            || matches!(
++                break_props.break_inside,
++                Some(crate::draw_primitives::BreakInside::Avoid)
++            );
+         // A transformed subtree paints as a single atomic box (CSS
+         // Transforms §6.1) — same exclusion as the oversized-child
+         // atomic path (`has_transform` above in
+@@ -3838,6 +4074,10 @@
          // div's margin-top.
          let (x, y) = (resolved_x - body_offset_xy.0, resolved_y - body_offset_xy.1);
  
@@ -1496,7 +1721,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          let entry = geometry.entry(id).or_default();
          // Replace any prior placements (e.g. if the fixed element was
          // also walked by `fragment_pagination_root` and emitted as a
-@@ -3846,6 +4070,9 @@
+@@ -3846,6 +4086,9 @@
          entry.fragments.clear();
          entry.is_repeat = true;
          for page_index in 0..pages {
@@ -1506,7 +1731,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              if emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                  break;
              }
-@@ -3874,7 +4101,7 @@
+@@ -3874,7 +4117,7 @@
          // fixed pass runs a second time after the absolute pass and must not
          // leave stale fragments from the first pass behind (Codex review). The
          // per-node push is itself bounded by the `emitted` budget.
@@ -1515,7 +1740,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      }
  
      // Don't allocate empty entries for nodes without fragments.
-@@ -3904,6 +4131,7 @@
+@@ -3904,6 +4147,7 @@
      fixed_root_id: usize,
      root_stored_xy: (f32, f32),
      pages: u32,
@@ -1523,7 +1748,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
      emitted: &mut usize,
  ) {
      use ::style::properties::longhands::position::computed_value::T as Pos;
-@@ -3916,6 +4144,7 @@
+@@ -3916,6 +4160,7 @@
          offset_in_subtree: (f32, f32),
          root_stored_xy: (f32, f32),
          pages: u32,
@@ -1531,7 +1756,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
          depth: usize,
          emitted: &mut usize,
      ) {
-@@ -3942,6 +4171,9 @@
+@@ -3942,6 +4187,9 @@
          // transform / opacity dispatch, which reads the wrapper's geometry
          // (Codex review).
          for page_index in 0..pages.max(1) {
@@ -1541,7 +1766,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              if *emitted >= crate::MAX_SUBTREE_PAGE_FRAGMENTS {
                  break;
              }
-@@ -3989,6 +4221,7 @@
+@@ -3989,6 +4237,7 @@
                  child_offset,
                  root_stored_xy,
                  pages,
@@ -1549,7 +1774,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
                  depth + 1,
                  emitted,
              );
-@@ -4029,6 +4262,7 @@
+@@ -4029,6 +4278,7 @@
              child_offset,
              root_stored_xy,
              pages,
@@ -1557,7 +1782,7 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
              1,
              emitted,
          );
-@@ -5274,7 +5508,9 @@
+@@ -5274,7 +5524,9 @@
          assert_eq!(metadata.header_cell_ids, vec![h1, h1b]);
          assert!(metadata.body_cell_ids.contains(&h2));
          assert!(metadata.body_cell_ids.contains(&b1));
@@ -1671,10 +1896,11 @@ diff -ruN a/src/render.rs b/src/render.rs
  /// Get a layout dimension of the first non-zero child of `<body>` in a Blitz document.
  /// When `use_width` is true, returns max-content width; otherwise returns height.
  ///
-@@ -4221,6 +4300,46 @@
+@@ -4220,6 +4299,46 @@
+ #[cfg(test)]
  mod tests {
      use super::*;
- 
++
 +    // --- margin box default alignment ---
 +
 +    #[test]
@@ -1714,10 +1940,268 @@ diff -ruN a/src/render.rs b/src/render.rs
 +        let h = margin_box_wrapper_html(MarginBoxPosition::TopRight, Some("flex-start"), 30.0, "X");
 +        assert!(h.contains("justify-content:flex-start"), "{h}");
 +    }
-+
+ 
      // --- escape_attr ---
  
-     #[test]
+diff -ruN a/src/table_background.rs b/src/table_background.rs
+--- a/src/table_background.rs
++++ b/src/table_background.rs
+@@ -0,0 +1,255 @@
++//! Row, row group, column and column group backgrounds.
++//!
++//! Blitz lays a table out as a grid of cells. The `<tr>`, `<tbody>` / `<thead>` / `<tfoot>` and `<col>`
++//! boxes get no size (rows: 0 x 0 at the origin; groups and columns have no layout at all), so nothing
++//! ever paints their `background`: `tr { background: green; color: white }` gave white text on white.
++//!
++//! CSS 2.1 (17.5.1) paints the table layers in this order: table, column groups, columns, row groups,
++//! rows, cells; a row's background shows only under its cells (not in `border-spacing`). That is what
++//! [`apply`] reproduces after a first layout: for every cell it flattens the colours of its column
++//! group, column, row group and row under the cell's own `background-color` and writes the result to
++//! the cell's `style` attribute (`!important`, to win over author rules; only when the cell's own colour
++//! is not opaque). The cell is already painted, paginated (thead / tfoot repeat) and collapsed by the
++//! existing code, so the colour follows. Limits: only the colour is propagated (a `background-image` /
++//! gradient on a row is not); a cell with `colspan` takes the column layers of its first column.
++
++use blitz_html::HtmlDocument;
++use style::values::specified::box_::DisplayInside;
++
++const MARKER: &str = "data-fulgur-rowbg";
++
++/// Straight (non-premultiplied) sRGB colour, components in 0..=1.
++type Rgba = [f32; 4];
++
++pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
++    let tables: Vec<usize> = doc
++        .tree()
++        .iter()
++        .filter(|(_, node)| {
++            node.element_data().is_some_and(|e| {
++                e.name.local.as_ref() == "table" && crate::blitz_adapter::get_attr(e, MARKER).is_none()
++            })
++        })
++        .map(|(id, _)| id)
++        .collect();
++    let mut edits: Vec<(usize, String)> = Vec::new();
++    let mut marked: Vec<usize> = Vec::new();
++    for table in tables {
++        let before = edits.len();
++        plan_table(doc, table, &mut edits);
++        if edits.len() > before {
++            marked.push(table);
++        }
++    }
++    if edits.is_empty() {
++        return false;
++    }
++    let attr = |name: &str| blitz_dom::QualName::new(None, blitz_dom::ns!(), name.into());
++    let mut mutator = doc.mutate();
++    for (id, css) in edits {
++        let old = mutator
++            .doc
++            .get_node(id)
++            .and_then(|n| n.element_data())
++            .and_then(|e| crate::blitz_adapter::get_attr(e, "style"))
++            .unwrap_or("")
++            .trim_end_matches([';', ' '])
++            .to_string();
++        let merged = if old.is_empty() { css } else { format!("{old};{css}") };
++        mutator.set_attribute(id, attr("style"), &merged);
++    }
++    for id in marked {
++        mutator.set_attribute(id, attr(MARKER), "1");
++    }
++    true
++}
++
++fn display_inside(doc: &HtmlDocument, id: usize) -> Option<DisplayInside> {
++    doc.get_node(id)?.primary_styles().map(|s| s.clone_display().inside())
++}
++
++fn int_attr(doc: &HtmlDocument, id: usize, name: &str) -> Option<i64> {
++    doc.get_node(id)
++        .and_then(|n| n.element_data())
++        .and_then(|e| crate::blitz_adapter::get_attr(e, name))
++        .and_then(|v| v.trim().parse::<i64>().ok())
++}
++
++/// The element's computed `background-color`, `None` when fully transparent.
++fn bg_of(doc: &HtmlDocument, id: usize) -> Option<Rgba> {
++    let s = doc.get_node(id)?.primary_styles()?;
++    let cur = s.clone_color();
++    let c = s.clone_background_color().resolve_to_absolute(&cur).into_srgb_legacy();
++    let c = [c.components.0, c.components.1, c.components.2, c.alpha];
++    (c[3] > 0.0).then_some(c)
++}
++
++/// `top` over `bottom` (source-over, straight alpha).
++fn over(top: Rgba, bottom: Option<Rgba>) -> Rgba {
++    let Some(b) = bottom else { return top };
++    let a = top[3] + b[3] * (1.0 - top[3]);
++    if a <= 0.0 {
++        return [0.0; 4];
++    }
++    let mix = |t: f32, bo: f32| (t * top[3] + bo * b[3] * (1.0 - top[3])) / a;
++    [mix(top[0], b[0]), mix(top[1], b[1]), mix(top[2], b[2]), a]
++}
++
++fn css(c: Rgba) -> String {
++    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
++    format!("background-color:rgba({},{},{},{:.4}) !important;", q(c[0]), q(c[1]), q(c[2]), c[3])
++}
++
++fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>) {
++    let Some(node) = doc.get_node(table) else { return };
++    let is_row = |id: usize| display_inside(doc, id) == Some(DisplayInside::TableRow);
++    let is_group = |id: usize| {
++        matches!(
++            display_inside(doc, id),
++            Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
++        )
++    };
++
++    // Column layers: the colour of column `i` (column group under column), flattened.
++    let mut col_bg: Vec<Option<Rgba>> = Vec::new();
++    let mut push_cols = |n: usize, c: Option<Rgba>| {
++        for _ in 0..n {
++            col_bg.push(c);
++        }
++    };
++    let span_of = |id: usize| int_attr(doc, id, "span").unwrap_or(1).clamp(1, 1000) as usize;
++    for &child in &node.children {
++        match display_inside(doc, child) {
++            Some(DisplayInside::TableColumn) => push_cols(span_of(child), bg_of(doc, child)),
++            Some(DisplayInside::TableColumnGroup) => {
++                let group = bg_of(doc, child);
++                let cols: Vec<usize> = doc
++                    .get_node(child)
++                    .map(|n| n.children.iter().copied().filter(|&c| display_inside(doc, c) == Some(DisplayInside::TableColumn)).collect())
++                    .unwrap_or_default();
++                if cols.is_empty() {
++                    push_cols(span_of(child), group);
++                }
++                for c in cols {
++                    let own = bg_of(doc, c);
++                    push_cols(span_of(c), own.map(|o| over(o, group)).or(group));
++                }
++            }
++            _ => {}
++        }
++    }
++
++    // Walk the rows with the HTML occupied-slot matrix to know each cell's first column.
++    let mut occupied: Vec<Vec<bool>> = Vec::new();
++    let mut r = 0usize;
++    let loose_rows = node.children.iter().filter(|&&c| is_row(c)).count();
++    let group_rows: usize = node
++        .children
++        .iter()
++        .filter(|&&c| is_group(c))
++        .map(|&g| doc.get_node(g).map_or(0, |n| n.children.iter().filter(|&&x| is_row(x)).count()))
++        .sum();
++    let table_end = loose_rows + group_rows;
++    let mut do_row = |row: usize, group: Option<usize>, group_end: usize, r: &mut usize, edits: &mut Vec<(usize, String)>| {
++        let under_cells = match (group.and_then(|g| bg_of(doc, g)), bg_of(doc, row)) {
++            (g, Some(rw)) => Some(over(rw, g)),
++            (g, None) => g,
++        };
++        let mut col = 0usize;
++        for &c in doc.get_node(row).map(|n| n.children.as_slice()).unwrap_or(&[]) {
++            if display_inside(doc, c) != Some(DisplayInside::TableCell) {
++                continue;
++            }
++            let span = int_attr(doc, c, "colspan").unwrap_or(1).clamp(1, 1000) as usize;
++            let left = group_end.saturating_sub(*r).max(1);
++            let rowspan = match int_attr(doc, c, "rowspan") {
++                Some(0) => left,
++                Some(n) if n > 0 => (n.min(65534) as usize).min(left),
++                _ => 1,
++            };
++            while occupied.get(*r).is_some_and(|o| o.get(col).copied().unwrap_or(false)) {
++                col += 1;
++            }
++            for rr in *r..*r + rowspan {
++                if occupied.len() <= rr {
++                    occupied.resize(rr + 1, Vec::new());
++                }
++                if occupied[rr].len() < col + span {
++                    occupied[rr].resize(col + span, false);
++                }
++                occupied[rr][col..col + span].fill(true);
++            }
++            let under = match (col_bg.get(col).copied().flatten(), under_cells) {
++                (cb, Some(u)) => Some(over(u, cb)),
++                (cb, None) => cb,
++            };
++            if let Some(under) = under {
++                let own = bg_of(doc, c);
++                if own.is_none_or(|o| o[3] < 1.0) {
++                    let flat = match own {
++                        Some(o) => over(o, Some(under)),
++                        None => under,
++                    };
++                    edits.push((c, css(flat)));
++                }
++            }
++            col += span;
++        }
++        *r += 1;
++    };
++    for &child in &node.children {
++        if is_row(child) {
++            do_row(child, None, table_end, &mut r, edits);
++        } else if is_group(child) {
++            let members: Vec<usize> = doc
++                .get_node(child)
++                .map(|n| n.children.iter().copied().filter(|&x| is_row(x)).collect())
++                .unwrap_or_default();
++            let end = r + members.len();
++            for m in members {
++                do_row(m, Some(child), end, &mut r, edits);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::units::F32Units;
++
++    #[test]
++    fn source_over_flattens_translucent_layers() {
++        let red = [1.0, 0.0, 0.0, 1.0];
++        assert_eq!(over([0.0, 0.0, 1.0, 1.0], Some(red)), [0.0, 0.0, 1.0, 1.0]);
++        let half = over([0.0, 0.0, 1.0, 0.5], Some(red));
++        assert!((half[0] - 0.5).abs() < 1e-6 && (half[2] - 0.5).abs() < 1e-6 && (half[3] - 1.0).abs() < 1e-6, "{half:?}");
++    }
++
++    fn bg_css(doc: &HtmlDocument, nth: usize) -> String {
++        let (_, n) = doc
++            .tree()
++            .iter()
++            .filter(|(_, n)| n.element_data().is_some_and(|e| e.name.local.as_ref() == "td"))
++            .nth(nth)
++            .unwrap();
++        crate::blitz_adapter::get_attr(n.element_data().unwrap(), "style").unwrap_or("").to_string()
++    }
++
++    #[test]
++    fn row_group_and_column_colours_reach_the_cells_below_them() {
++        let mut doc = crate::blitz_adapter::parse_and_layout(
++            "<table><col style='background:#00f'><tbody style='background:#0f0'><tr style='background:#f00'><td>a</td></tr>\
++             <tr><td style='background:#fff'>b</td></tr><tr><td>c</td></tr></tbody></table>",
++            600.0_f32.as_px(),
++            800.0_f32.as_px(),
++            &[],
++            false,
++        );
++        // parse_and_layout already ran `apply` through `resolve`; the cells carry the flattened colours.
++        assert!(bg_css(&doc, 0).contains("rgba(255,0,0,1.0000)"), "row over group over column: {}", bg_css(&doc, 0));
++        assert_eq!(bg_css(&doc, 1), "background:#fff", "an opaque cell colour is left alone");
++        assert!(bg_css(&doc, 2).contains("rgba(0,255,0,1.0000)"), "group over column: {}", bg_css(&doc, 2));
++        assert!(!apply(&mut doc), "the table is marked, so a second pass has nothing to do");
++    }
++}
 diff -ruN a/src/table_collapse.rs b/src/table_collapse.rs
 --- a/src/table_collapse.rs
 +++ b/src/table_collapse.rs
