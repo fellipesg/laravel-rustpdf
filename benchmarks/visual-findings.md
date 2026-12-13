@@ -18,6 +18,14 @@ These are observations from this run's PNGs and `pdftotext`, not scores. Chrome 
   `Relatório operacional 2026` stacked at x = 51 pt, where dompdf has the left text at x 51 and the right text ending at x 544. Cause: blitz-dom 0.2.4 builds on Taffy 0.9.2, which
   has no float layout (Taffy 0.15 does), and `stylo_taffy` 0.2.0 does not map `float` / `clear`; only `damage.rs` mentions `float`. It is the same cause as the invoice floats,
   not specific to fixed blocks (checked: a `float: right` span and div in the body are also ignored).
+  *Update 2026-12-13:* a narrow `float` shim in the patched `blitz-dom` (`rust/patches/README.md`) lays out a block whose children are `float: left | right` boxes plus one
+  line of content as a row. The report-50-fixed header (`<header><span style="float:right">Oficina Aurora Serviços Técnicos</span><strong>Relatório operacional 2026</strong></header>`)
+  now has the title at x 51.0 pt and the right text ending at x 543.8 pt on every page (dompdf: 51 and 544), the `border-bottom` still full width. It is the only fixture of
+  `benchmarks/fixtures` and `rust/tests/fixtures` whose PDF changes (17 fixtures compared with the shim off and on, same binary: 16 byte-identical). The invoice's `float: right`
+  badge / totals / `float: left` notes are laid out as before: their parents hold blocks beside the floats, or a `clear`, which the shim leaves alone.
+  The real-world package cards (Good / Better / Best; `<td>Service <span style="float:right">$671.00</span></td>` and a `float: left` checkbox before a `display: block; overflow: hidden`
+  title) now match wkhtmltopdf: the prices are at the right edge of the card on the line of the service name and the title is on the checkbox's right (side-by-sides in the
+  float work of 2026-12-13). Chrome differs from wkhtmltopdf (and from htmlpdf) when a service name wraps: it puts the price on the line where the `<span>` appears (the last), wkhtmltopdf and htmlpdf on the first. A `table-row-group` outside a table ignores its margin, border and padding (Chrome does; the cards' `padding: 25px` used to apply), so the card text is as wide as in wkhtmltopdf and the preview page counts are 2-4 pages under it (preview_single_large 2 against 3; wkhtmltopdf leaves one service description alone on page 3).
 - **report-50-gcpm** (`@page` margin boxes): Chrome renders `Relatório operacional 2026` top-center and `Página N de 50` bottom-right on every page.
   dompdf renders **no** margin boxes (no header, no page numbers; page 2 has none either). fulgur-cli renders both with the correct text and
   `Página 2 de 50` on page 2, but at the wrong place: top-center appears at the top-left corner and bottom-right at the bottom-left

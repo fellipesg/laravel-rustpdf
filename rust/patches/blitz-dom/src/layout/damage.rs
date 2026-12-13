@@ -2,6 +2,7 @@ use crate::NON_INCREMENTAL;
 use crate::node::NodeFlags;
 use crate::{BaseDocument, net::ImageHandler, node::BackgroundImageData, util::ImageType};
 use blitz_traits::net::Request;
+use markup5ever::local_name;
 use style::properties::ComputedValues;
 use style::properties::generated::longhands::position::computed_value::T as Position;
 use style::selector_parser::RestyleDamage;
@@ -261,6 +262,12 @@ impl BaseDocument {
     pub fn flush_styles_to_layout(&mut self, node_id: usize) {
         let doc_id = self.id();
 
+        // Child of a container that lays its floats out as a flex row (`construct::float_row_of`)?
+        let in_float_row = self.nodes[node_id]
+            .layout_parent
+            .get()
+            .is_some_and(|parent_id| self.nodes[parent_id].flags.is_float_row());
+
         let display = {
             let node = self.nodes.get_mut(node_id).unwrap();
             let _damage = node.damage().unwrap_or(ALL_DAMAGE);
@@ -288,6 +295,43 @@ impl BaseDocument {
                     | style::values::specified::box_::DisplayInside::TableFooterGroup
             ) {
                 node.style.display = taffy::Display::Block;
+                // A row group has no margin, border or padding (CSS 2.1 17.5.1; Chrome wraps it in an
+                // anonymous table and ignores all three: the cards' `padding: 25px` is not applied).
+                node.style.padding = taffy::style_helpers::zero();
+                node.style.border = taffy::style_helpers::zero();
+                node.style.margin = taffy::style_helpers::zero();
+            }
+            // Float shim: a block whose children are floats and in-flow content on one line is a flex
+            // row (left floats, the content filling the rest, right floats). Floats keep their size
+            // (`float` boxes shrink-wrap, they do not shrink with the line).
+            if node.flags.is_float_row() {
+                node.style.display = taffy::Display::Flex;
+                node.style.flex_direction = taffy::FlexDirection::Row;
+                node.style.flex_wrap = taffy::FlexWrap::NoWrap;
+                node.style.align_items = Some(taffy::AlignItems::FlexStart);
+                node.style.align_content = None;
+                node.style.justify_content = None;
+            }
+            if in_float_row {
+                if node.flags.contains(NodeFlags::FLOAT_ROW_FLOAT) {
+                    node.style.flex_grow = 0.0;
+                    node.style.flex_shrink = 0.0;
+                    // Browsers size a checkbox / radio as a border box (`width: 20px` is 20px wide); Blitz's
+                    // `input` rule (1px border, 2px padding) made a floated `width: 20px` one 26px wide.
+                    let is_check = node.data.downcast_element().is_some_and(|el| {
+                        el.name.local == local_name!("input")
+                            && matches!(el.attr(local_name!("type")), Some("checkbox" | "radio"))
+                    });
+                    if is_check {
+                        node.style.box_sizing = taffy::BoxSizing::BorderBox;
+                    }
+                } else if node.flags.contains(NodeFlags::FLOAT_ROW_FILL) {
+                    // A block with its own `width` keeps it, as it would next to a float.
+                    if node.style.size.width.tag() == taffy::CompactLength::AUTO_TAG {
+                        node.style.flex_grow = 1.0;
+                    }
+                    node.style.flex_shrink = 1.0;
+                }
             }
             node.display_constructed_as = style.clone_display();
             // }

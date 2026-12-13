@@ -296,6 +296,10 @@ impl LayoutPartialTree for BaseDocument {
                         return tree.compute_inline_layout(usize::from(node_id), inputs);
                     }
 
+                    if node.flags.is_float_row() {
+                        return compute_float_row_layout(tree, node_id, inputs);
+                    }
+
                     // The default CSS file will set
                     match node.style.display {
                         Display::Block => compute_block_layout(tree, node_id, inputs),
@@ -310,6 +314,65 @@ impl LayoutPartialTree for BaseDocument {
             }
         })
     }
+}
+
+/// A block whose floats and in-flow content are laid out as a flex row (see `construct::float_row_of`).
+/// When the row does not fit its width (floats that CSS would wrap onto a second line), the container is
+/// laid out as plain blocks, one under the other, as it was before the shim: nothing runs past the edge.
+fn compute_float_row_layout(
+    tree: &mut BaseDocument,
+    node_id: NodeId,
+    inputs: taffy::tree::LayoutInput,
+) -> taffy::LayoutOutput {
+    let id = usize::from(node_id);
+
+    // A block stretches to the available width when laid out as a root (`taffy::compute_root_layout`,
+    // which fulgur uses for `position: fixed` boxes); a flex container does not and would shrink to its
+    // content. The row has to fill the width the block did (the `position: fixed` page header).
+    let mut inputs = inputs;
+    if inputs.run_mode == taffy::RunMode::PerformLayout
+        && inputs.sizing_mode == taffy::tree::SizingMode::InherentSize
+        && inputs.known_dimensions.width.is_none()
+    {
+        if let AvailableSpace::Definite(available) = inputs.available_space.width {
+            let style = &tree.nodes[id].style;
+            if style.size.width.tag() == taffy::CompactLength::AUTO_TAG
+                && style.min_size.width.tag() == taffy::CompactLength::AUTO_TAG
+                && style.max_size.width.tag() == taffy::CompactLength::AUTO_TAG
+            {
+                let margin = style
+                    .margin
+                    .resolve_or_zero(inputs.parent_size.width, resolve_calc_value);
+                inputs.known_dimensions.width =
+                    Some((available - margin.left - margin.right).max(0.0));
+            }
+        }
+    }
+
+    let row = compute_flexbox_layout(tree, node_id, inputs);
+    if inputs.run_mode != taffy::RunMode::PerformLayout
+        || row.content_size.width <= row.size.width + 0.5
+    {
+        return row;
+    }
+
+    // The right floats are in reverse source order for the row; blocks stack in source order.
+    let reverse_right_floats = |tree: &BaseDocument| {
+        if let Some(children) = tree.nodes[id].layout_children.borrow_mut().as_mut() {
+            let fill = children
+                .iter()
+                .position(|&child| tree.nodes[child].flags.contains(crate::node::NodeFlags::FLOAT_ROW_FILL));
+            if let Some(fill) = fill {
+                children[fill + 1..].reverse();
+            }
+        }
+    };
+    reverse_right_floats(tree);
+    tree.nodes[id].style.display = Display::Block;
+    let stacked = compute_block_layout(tree, node_id, inputs);
+    tree.nodes[id].style.display = Display::Flex;
+    reverse_right_floats(tree);
+    stacked
 }
 
 impl taffy::CacheTree for BaseDocument {

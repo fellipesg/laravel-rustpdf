@@ -44,6 +44,14 @@ bitflags! {
         const IS_TABLE_ROOT = 0b00000010;
         /// Whether the node is "in the document" (~= has a parent and isn't a template node)
         const IS_IN_DOCUMENT = 0b00000100;
+        /// A block container whose `float: left | right` children are laid out as one flex row (float shim)
+        const IS_FLOAT_ROW = 0b00001000;
+        /// A floated child of an `IS_FLOAT_ROW` container
+        const FLOAT_ROW_FLOAT = 0b00010000;
+        /// The first right float in layout order of an `IS_FLOAT_ROW` container: takes the free space on its left
+        const FLOAT_ROW_PUSH = 0b00100000;
+        /// The in-flow content (an anonymous block, or a single block formatting context) of an `IS_FLOAT_ROW` container
+        const FLOAT_ROW_FILL = 0b01000000;
     }
 }
 
@@ -64,9 +72,15 @@ impl NodeFlags {
     }
 
     #[inline(always)]
+    pub fn is_float_row(&self) -> bool {
+        self.contains(Self::IS_FLOAT_ROW)
+    }
+
+    #[inline(always)]
     pub fn reset_construction_flags(&mut self) {
         self.remove(Self::IS_INLINE_ROOT);
         self.remove(Self::IS_TABLE_ROOT);
+        self.remove(Self::IS_FLOAT_ROW);
     }
 }
 

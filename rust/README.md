@@ -105,7 +105,7 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched copies of fulgur-blitz and blitz-dom (border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks, `border-spacing`, `rowspan`, repeated `tfoot`, and since 2026-12-13 row / group / column backgrounds, table column widths and running elements out of the flow). Everything else that fulgur gets wrong is documented, not patched (floats; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched copies of fulgur-blitz and blitz-dom (border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks, `border-spacing`, `rowspan`, repeated `tfoot`, and since 2026-12-13 row / group / column backgrounds, table column widths and running elements out of the flow). Everything else that fulgur gets wrong is documented, not patched (general floats, see "a narrow `float` shim" in `rust/patches/README.md` for the one shape that is laid out; see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
 
 ### Patched fulgur-blitz: per-side border colours
 

@@ -1477,3 +1477,130 @@ fn items_after_a_page_break_keep_their_padding_border_and_margin() {
         }
     }
 }
+
+fn float_page(body: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html><html><head><style>
+        @page {{ size: A5; margin: 0 }} body {{ margin: 0; font: 12px Arial }}
+        </style></head><body>{body}</body></html>"#
+    )
+}
+
+/// Runs sorted top to bottom, then left to right (baselines rounded so one line sorts by x).
+fn runs_in_reading_order(pdf: &[u8]) -> Vec<TextRun> {
+    let mut runs = text_runs(pdf);
+    runs.sort_by(|a, b| (a.baseline_from_top.round(), a.x).partial_cmp(&(b.baseline_from_top.round(), b.x)).unwrap());
+    runs
+}
+
+/// `<td>name <span style="float: right">$price</span></td>` (the real-world package cards): the price is on the
+/// right edge of the cell and on the line of the name. Blitz has no float layout, so it used to be laid
+/// out as a block under the name. Chrome (300px table, 12px Arial): the span ends at x = 300 and its top
+/// is the cell's padding-top (4px), the same top as the name.
+#[test]
+fn a_float_right_price_sits_on_the_line_of_the_name_at_the_right_edge() {
+    let html = float_page(
+        r#"<table cellpadding="0" cellspacing="0" style="width:300px;border-collapse:collapse">
+        <tr><td style="padding:4px 0;border-bottom:1px solid #eee">Fertilizer &amp; Pre-Emergent <span style="float:right;font-weight:600">$671.00</span></td></tr>
+        <tr><td style="padding:4px 0;border-bottom:1px solid #eee">Grub <span style="float:right">$7.00</span></td></tr></table>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    // Rows: [name, price] twice; 300px = 225pt.
+    for (name, price) in [(&runs[0], &runs[1]), (&runs[2], &runs[3])] {
+        assert!(name.x < 1.0, "the name starts at the left edge: {runs:?}");
+        assert!((price.baseline_from_top - name.baseline_from_top).abs() < 1.0, "price on the line of the name: {runs:?}");
+        assert!((price.x + price.width - 225.0).abs() < 1.5, "price ends at the right edge (225pt): {runs:?}");
+        assert!(price.x > name.x + name.width, "price right of the name: {runs:?}");
+    }
+    // The second row is one line below the first, not two.
+    assert!(runs[2].baseline_from_top - runs[0].baseline_from_top < 30.0, "rows are one line each: {runs:?}");
+}
+
+/// A `float: left` box (the Good / Better / Best checkbox) beside a `display: block; overflow: hidden`
+/// title: the title is on the box's right, not under it. Chrome: margin box 4 + 20 + 8 = 32px, so the
+/// title starts at 12px padding + 32px = 44px. (A floated checkbox is a border box, 20px wide as in
+/// Chrome; Blitz's `input` rule would make it 26px.)
+#[test]
+fn a_float_left_box_has_its_block_neighbour_on_its_right() {
+    let html = float_page(
+        r#"<div style="width:300px;padding:12px;line-height:1.4;font-size:16px;font-weight:bold">
+        <input type="checkbox" style="float:left;margin:2px 8px 0 4px;width:20px;height:20px">
+        <span style="display:block;overflow:hidden;line-height:1.4">Good</span></div>
+        <div style="padding:0 12px">Next</div>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!((runs[0].x - 33.0).abs() < 1.5, "title at 44px = 33pt: {runs:?}");
+    // Chrome: the header is 24 + 22.4px tall: "Next" is below one line, not below box + line.
+    assert!(runs[1].baseline_from_top - runs[0].baseline_from_top < 24.0, "{runs:?}");
+}
+
+/// Left floats first, right floats at the end (the first in the source is the outermost), in-flow text
+/// between them on the same line. Chrome (300px): L at 0, R1 right edge 300, R2 right edge at R1's left.
+#[test]
+fn left_and_right_floats_and_the_text_between_them_share_a_line() {
+    let html = float_page(
+        r#"<div style="width:300px">mid text <span style="float:left;width:40px">LEFT</span> more <span style="float:right">R1</span><span style="float:right">R2</span></div>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    let base = runs[0].baseline_from_top;
+    assert!(runs.iter().all(|r| (r.baseline_from_top - base).abs() < 1.0), "one line: {runs:?}");
+    // Left to right: L, the in-flow text, R2, R1.
+    assert!(runs[0].x < 1.0, "L at the left edge: {runs:?}");
+    assert!((runs[1].x - 30.0).abs() < 1.0, "the text starts after the 40px (30pt) float: {runs:?}");
+    let (r2, r1) = (&runs[2], &runs[3]);
+    assert!((r1.x + r1.width - 225.0).abs() < 1.5, "R1 ends at the right edge: {runs:?}");
+    assert!((r2.x + r2.width - r1.x).abs() < 3.0, "R2 touches R1's left side: {runs:?}");
+}
+
+/// The dompdf header idiom: a `position: fixed` bar with `left: 0; right: 0` holding a `float: right`
+/// text and the title. fulgur lays fixed boxes out as roots, where a block fills the width but a flex
+/// container shrinks to its content, so the row must fill it itself: the right text ends at the right
+/// edge of the page (A5 = 419.5pt) and the title starts at the left one.
+#[test]
+fn a_position_fixed_header_with_a_float_right_text_spans_the_page() {
+    let html = float_page(
+        r#"<style>header { position: fixed; top: 0; left: 0; right: 0; height: 20px; border-bottom: 1px solid #000 }</style>
+        <header><span style="float:right">RIGHT TEXT</span><strong>LEFT TITLE</strong></header><p style="margin-top:60px">body</p>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    let right = runs.iter().find(|r| r.x > 100.0 && r.baseline_from_top < 20.0).unwrap_or_else(|| panic!("{runs:?}"));
+    let left = runs.iter().find(|r| r.x < 1.0 && r.baseline_from_top < 20.0).unwrap_or_else(|| panic!("{runs:?}"));
+    assert!((right.x + right.width - 419.5).abs() < 1.5, "right text ends at the page's right edge: {runs:?}");
+    assert!((right.baseline_from_top - left.baseline_from_top).abs() < 1.0, "same line: {runs:?}");
+}
+
+/// A `display: table-row-group` has no margin, border or padding (the real-world cards set `padding: 25px`
+/// on one inside a table cell). Chrome (300px table, 4px spacing, cell 292px): the group is as wide as the
+/// cell and starts at its top-left corner, so the first child's text starts at 4 + 12px padding = 16px
+/// = 12pt, 12px from the top. With the 25px padding applied it started at x 36pt.
+#[test]
+fn a_row_group_outside_a_table_ignores_its_padding_border_and_margin() {
+    let html = float_page(
+        r#"<div style="display:table;width:300px;table-layout:fixed;border-spacing:4px 0"><div style="display:table-cell;width:100%"><div style="display:table-row-group;padding:25px;border:3px solid red;margin:7px"><div style="padding:12px 0 0 12px">HEAD</div><div style="padding-left:12px">BODY</div></div></div></div>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!((runs[0].x - 12.0).abs() < 1.0, "HEAD at 16px = 12pt: {runs:?}");
+    assert!(runs[0].baseline_from_top < 22.0, "HEAD 12px down, not 37px: {runs:?}");
+    assert!((runs[1].x - 12.0).abs() < 1.0, "BODY under HEAD: {runs:?}");
+}
+
+/// Floats that do not fit in one row, and a `clear` inside the container, are not laid out as a row: they
+/// stay as they were (blocks one under the other); nothing is lost or overlaps.
+#[test]
+fn floats_that_do_not_fit_one_row_or_that_clear_stay_stacked() {
+    let html = float_page(
+        r#"<div style="width:300px"><div style="float:left;width:200px">WIDE1</div><div style="float:left;width:200px">WIDE2</div></div>
+        <div style="width:300px"><span style="float:right">RIGHT</span>text<div style="clear:both">CLEARED</div></div>"#,
+    );
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 5, "{runs:?}");
+    // WIDE1 above WIDE2, same x.
+    assert!(runs[1].baseline_from_top > runs[0].baseline_from_top + 8.0 && (runs[1].x - runs[0].x).abs() < 1.0, "{runs:?}");
+    // The cleared block is the last line.
+    let last = runs.last().unwrap();
+    assert!(runs.iter().all(|r| r.baseline_from_top <= last.baseline_from_top + 0.5), "{runs:?}");
+}

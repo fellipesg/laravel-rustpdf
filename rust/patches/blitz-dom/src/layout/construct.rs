@@ -188,6 +188,18 @@ pub(crate) fn collect_layout_children(
             doc.nodes[container_node_id].children = children;
         }
         DisplayInside::Flow | DisplayInside::FlowRoot | DisplayInside::TableCell => {
+            // Floats and in-flow content on one line: a flex row (see `float_row_of`).
+            let block_level = container_display.outside() == DisplayOutside::Block
+                || container_display.inside() == DisplayInside::TableCell;
+            if block_level
+                && !container_display.is_list_item()
+                && matches!(doc.nodes[container_node_id].data, NodeData::Element(_))
+            {
+                if let Some(plan) = float_row_of(doc, container_node_id) {
+                    return apply_float_row(doc, container_node_id, plan, layout_children);
+                }
+            }
+
             // TODO: make "all_inline" detection work in the presence of display:contents nodes
             let mut all_block = true;
             let mut all_inline = true;
@@ -404,6 +416,219 @@ fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: usize) {
     }
 }
 
+/// Creates an anonymous block box that is a layout child of `container_node_id`. The caller adds it to
+/// `layout_children` and puts the nodes it wraps into its `children`.
+fn create_anonymous_block(doc: &mut BaseDocument, container_node_id: usize) -> usize {
+    use style::selector_parser::PseudoElement;
+
+    const NAME: QualName = QualName {
+        prefix: None,
+        ns: ns!(html),
+        local: local_name!("div"),
+    };
+    let node_id = doc.create_node(NodeData::AnonymousBlock(ElementData::new(NAME, Vec::new())));
+
+    // Set style data
+    let parent_style = doc.nodes[container_node_id].primary_styles().unwrap();
+    let read_guard = doc.guard.read();
+    let guards = StylesheetGuards::same(&read_guard);
+    let style = doc.stylist.style_for_anonymous::<&Node>(
+        &guards,
+        &PseudoElement::ServoAnonymousBox,
+        &parent_style,
+    );
+    let mut stylo_element_data = StyloElementData {
+        damage: ALL_DAMAGE,
+        ..Default::default()
+    };
+    drop(parent_style);
+
+    stylo_element_data.styles.primary = Some(style);
+    stylo_element_data.set_restyled();
+    *doc.nodes[node_id].stylo_element_data.borrow_mut() = Some(stylo_element_data);
+    doc.nodes[node_id].parent = Some(container_node_id);
+    doc.nodes[node_id]
+        .layout_parent
+        .set(Some(container_node_id));
+    node_id
+}
+
+/// What a block container's children are when it holds `float: left | right` boxes in a shape that
+/// `apply_float_row` can lay out exactly (the float shim).
+struct FloatRow {
+    /// `float: left` children in source order.
+    left: Vec<usize>,
+    /// `float: right` children in source order.
+    right: Vec<usize>,
+    /// Children that stay in the flow: text, inline boxes, comments, hidden boxes (source order).
+    inflow: Vec<usize>,
+    /// The in-flow children draw something (non-blank text, an inline box or a block).
+    has_content: bool,
+    /// The in-flow content is this one block that establishes a block formatting context.
+    block: Option<usize>,
+}
+
+/// Blitz has no float layout, so a floated box was a plain block: `Name <span style="float:right">$5</span>`
+/// put the price under the name, and a `float: left` checkbox put its title under it. A block container
+/// whose children are floats and in-flow content on one line can be laid out exactly as a row: left floats
+/// first, the in-flow content in the remaining width, right floats at the end (the first one in the source
+/// outermost). `Some` only for such a container; anything else keeps the old layout:
+/// - a `clear` on a child, `::before` / `::after` boxes, `display: contents` children, `float: inline-*`;
+/// - in-flow content that is a mix of text and blocks, several blocks, a block that does not establish its
+///   own formatting context (its box would run under the floats), an absolutely positioned child;
+/// - a `<br>` in the content before a float (the float would sit on the second line).
+fn float_row_of(doc: &BaseDocument, container_id: usize) -> Option<FloatRow> {
+    use style::properties::generated::longhands::position::computed_value::T as Position;
+    use style::values::specified::box_::{Clear, Float};
+
+    let container = &doc.nodes[container_id];
+    if container.before.is_some() || container.after.is_some() {
+        return None;
+    }
+    let is_float = |child_id: usize| {
+        doc.nodes[child_id]
+            .primary_styles()
+            .is_some_and(|s| s.get_box().float != Float::None)
+    };
+    if !container.children.iter().copied().any(is_float) {
+        return None;
+    }
+
+    let mut plan = FloatRow {
+        left: Vec::new(),
+        right: Vec::new(),
+        inflow: Vec::new(),
+        has_content: false,
+        block: None,
+    };
+    let mut blocks = Vec::new();
+    let mut inline_content = false;
+    let mut seen_br = false;
+    for child_id in container.children.iter().copied() {
+        let child = &doc.nodes[child_id];
+        match &child.data {
+            NodeData::Text(text) => {
+                inline_content |= !text.content.chars().all(|c| c.is_ascii_whitespace());
+                plan.inflow.push(child_id);
+                continue;
+            }
+            NodeData::Comment => {
+                plan.inflow.push(child_id);
+                continue;
+            }
+            NodeData::Element(_) => {}
+            _ => return None,
+        }
+        let style = child.primary_styles()?;
+        let display = style.clone_display();
+        if display.inside() == DisplayInside::Contents {
+            return None;
+        }
+        if display.outside() == DisplayOutside::None {
+            plan.inflow.push(child_id);
+            continue;
+        }
+        let box_style = style.get_box();
+        if box_style.clear != Clear::None {
+            return None;
+        }
+        match box_style.float {
+            Float::Left | Float::Right => {
+                if seen_br {
+                    return None;
+                }
+                if box_style.float == Float::Left {
+                    plan.left.push(child_id);
+                } else {
+                    plan.right.push(child_id);
+                }
+            }
+            Float::InlineStart | Float::InlineEnd => return None,
+            Float::None => {
+                if !matches!(style.clone_position(), Position::Static | Position::Relative) {
+                    return None;
+                }
+                if child.is_or_contains_block() {
+                    blocks.push(child_id);
+                } else {
+                    inline_content = true;
+                }
+                seen_br |= child
+                    .data
+                    .downcast_element()
+                    .is_some_and(|el| el.name.local == local_name!("br"));
+                plan.inflow.push(child_id);
+            }
+        }
+    }
+
+    if blocks.is_empty() {
+        plan.has_content = inline_content;
+    } else {
+        // One block next to the floats and nothing else: it must not run under them, which only a block
+        // that establishes its own formatting context (`overflow: hidden`, `display: flow-root`) avoids.
+        let [block_id] = blocks[..] else { return None };
+        if inline_content {
+            return None;
+        }
+        let style = doc.nodes[block_id].primary_styles()?;
+        let display = style.clone_display();
+        let box_style = style.get_box();
+        let own_context = box_style.overflow_x.is_scrollable()
+            || box_style.overflow_y.is_scrollable()
+            || display.inside() == DisplayInside::FlowRoot;
+        if !own_context || display.outside() != DisplayOutside::Block {
+            return None;
+        }
+        plan.block = Some(block_id);
+        plan.has_content = true;
+    }
+    Some(plan)
+}
+
+/// Lays the container out as a flex row (`flush_styles_to_layout` gives it and its children the flex
+/// styles from the flags set here): left floats, the in-flow content, right floats in reverse source order.
+fn apply_float_row(
+    doc: &mut BaseDocument,
+    container_id: usize,
+    plan: FloatRow,
+    layout_children: &mut Vec<usize>,
+) {
+    doc.nodes[container_id].flags.insert(NodeFlags::IS_FLOAT_ROW);
+    let float_flags = NodeFlags::FLOAT_ROW_FLOAT | NodeFlags::FLOAT_ROW_FILL;
+
+    for child_id in plan.left.iter().copied() {
+        doc.nodes[child_id].flags.remove(float_flags);
+        doc.nodes[child_id].flags.insert(NodeFlags::FLOAT_ROW_FLOAT);
+        layout_children.push(child_id);
+    }
+
+    // The in-flow content takes the width the floats leave. With none, and floats on the right, an empty
+    // box does it, so they still end at the right edge.
+    let fill_id = if let Some(block_id) = plan.block {
+        Some(block_id)
+    } else if plan.has_content || !plan.right.is_empty() {
+        let wrapper_id = create_anonymous_block(doc, container_id);
+        if plan.has_content {
+            doc.nodes[wrapper_id].children = plan.inflow;
+        }
+        Some(wrapper_id)
+    } else {
+        None
+    };
+    if let Some(fill_id) = fill_id {
+        doc.nodes[fill_id].flags.remove(float_flags);
+        doc.nodes[fill_id].flags.insert(NodeFlags::FLOAT_ROW_FILL);
+        layout_children.push(fill_id);
+    }
+
+    for child_id in plan.right.iter().rev().copied() {
+        doc.nodes[child_id].flags.remove(float_flags);
+        doc.nodes[child_id].flags.insert(NodeFlags::FLOAT_ROW_FLOAT);
+        layout_children.push(child_id);
+    }
+}
+
 /// Handles the cases where there are text nodes or inline nodes that need to be wrapped in an anonymous block node
 fn collect_complex_layout_children(
     doc: &mut BaseDocument,
@@ -462,39 +687,8 @@ fn collect_complex_layout_children(
         // Push nodes that need wrapping into the current "anonymous block container".
         // If there is not an open one then we create one.
         else if needs_wrap(child_node_kind, display_outside) {
-            use style::selector_parser::PseudoElement;
-
             if anonymous_block_id.is_none() {
-                const NAME: QualName = QualName {
-                    prefix: None,
-                    ns: ns!(html),
-                    local: local_name!("div"),
-                };
-                let node_id =
-                    doc.create_node(NodeData::AnonymousBlock(ElementData::new(NAME, Vec::new())));
-
-                // Set style data
-                let parent_style = doc.nodes[container_node_id].primary_styles().unwrap();
-                let read_guard = doc.guard.read();
-                let guards = StylesheetGuards::same(&read_guard);
-                let style = doc.stylist.style_for_anonymous::<&Node>(
-                    &guards,
-                    &PseudoElement::ServoAnonymousBox,
-                    &parent_style,
-                );
-                let mut stylo_element_data = StyloElementData {
-                    damage: ALL_DAMAGE,
-                    ..Default::default()
-                };
-                drop(parent_style);
-
-                stylo_element_data.styles.primary = Some(style);
-                stylo_element_data.set_restyled();
-                *doc.nodes[node_id].stylo_element_data.borrow_mut() = Some(stylo_element_data);
-                doc.nodes[node_id].parent = Some(container_node_id);
-                doc.nodes[node_id]
-                    .layout_parent
-                    .set(Some(container_node_id));
+                let node_id = create_anonymous_block(doc, container_node_id);
 
                 layout_children.push(node_id);
                 *anonymous_block_id = Some(node_id);
