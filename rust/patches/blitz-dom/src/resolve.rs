@@ -21,6 +21,12 @@ thread_local! {
 
 use taffy::AvailableSpace;
 
+/// Number of deferred inline layouts from which shaping runs on rayon's threads.
+#[cfg(feature = "parallel-construct")]
+fn parallel_construct_min() -> usize {
+    1000
+}
+
 use crate::{
     BaseDocument,
     document::DocumentFlags,
@@ -389,70 +395,50 @@ impl BaseDocument {
         deferred_construction_nodes.sort_unstable_by_key(|task| task.node_id);
         deferred_construction_nodes.dedup_by_key(|task| task.node_id);
 
+        // Shaping the text of a big document is spread over rayon's threads; a small one stays on this
+        // thread (starting the pool and cloning the font context per worker costs more than it saves).
         #[cfg(feature = "parallel-construct")]
-        let iter = deferred_construction_nodes.into_par_iter();
-        #[cfg(not(feature = "parallel-construct"))]
-        let iter = deferred_construction_nodes.into_iter();
-
-        let results: Vec<ConstructionTaskResult> = iter
-            .map(|task: ConstructionTask| match task.data {
-                ConstructionTaskData::InlineLayout(mut layout) => {
-                    #[cfg(feature = "parallel-construct")]
+        let parallel = deferred_construction_nodes.len() >= parallel_construct_min();
+        #[cfg(feature = "parallel-construct")]
+        let results: Vec<ConstructionTaskResult> = if parallel {
+            deferred_construction_nodes
+                .into_par_iter()
+                .map(|task: ConstructionTask| {
+                    let ConstructionTaskData::InlineLayout(mut layout) = task.data;
                     let mut layout_ctx = LAYOUT_CTX
                         .take()
                         .unwrap_or_else(|| Box::new(LayoutContext::new()));
-                    #[cfg(feature = "parallel-construct")]
-                    let layout_ctx_mut = &mut layout_ctx;
-                    #[cfg(feature = "parallel-construct")]
                     let mut inline_scratch = INLINE_SCRATCH.take().unwrap_or_default();
-                    #[cfg(feature = "parallel-construct")]
-                    let inline_scratch_mut = &mut *inline_scratch;
-
-                    #[cfg(feature = "parallel-construct")]
                     let mut font_ctx = self
                         .thread_font_contexts
                         .get_or(|| RefCell::new(Box::new(self.font_ctx.lock().unwrap().clone())))
                         .borrow_mut();
-                    #[cfg(feature = "parallel-construct")]
-                    let font_ctx_mut = &mut *font_ctx;
-
-                    #[cfg(not(feature = "parallel-construct"))]
-                    let layout_ctx_mut = &mut self.layout_ctx;
-                    #[cfg(not(feature = "parallel-construct"))]
-                    let inline_scratch_mut = &mut self.inline_scratch;
-                    #[cfg(not(feature = "parallel-construct"))]
-                    let font_ctx_mut = &mut *self.font_ctx.lock().unwrap();
 
                     layout.content_widths = None;
                     build_inline_layout_into(
                         &self.nodes,
-                        layout_ctx_mut,
-                        font_ctx_mut,
-                        inline_scratch_mut,
+                        &mut layout_ctx,
+                        &mut font_ctx,
+                        &mut inline_scratch,
                         &mut layout,
                         self.viewport.scale(),
                         task.node_id,
                     );
 
-                    #[cfg(feature = "parallel-construct")]
-                    {
-                        LAYOUT_CTX.set(Some(layout_ctx));
-                        INLINE_SCRATCH.set(Some(inline_scratch));
-                    }
-
-                    // If layout doesn't contain any inline boxes, then it is safe to populate the content_widths
-                    // cache during this parallelized stage.
-                    // if layout.layout.inline_boxes().is_empty() {
-                    //     layout.content_widths();
-                    // }
+                    LAYOUT_CTX.set(Some(layout_ctx));
+                    INLINE_SCRATCH.set(Some(inline_scratch));
 
                     ConstructionTaskResult {
                         node_id: task.node_id,
                         data: ConstructionTaskResultData::InlineLayout(layout),
                     }
-                }
-            })
-            .collect();
+                })
+                .collect()
+        } else {
+            self.construct_sequentially(deferred_construction_nodes)
+        };
+        #[cfg(not(feature = "parallel-construct"))]
+        let results: Vec<ConstructionTaskResult> = self.construct_sequentially(deferred_construction_nodes);
 
         for result in results {
             match result.data {
@@ -467,6 +453,29 @@ impl BaseDocument {
         }
 
         self.deferred_construction_nodes.clear();
+    }
+
+    fn construct_sequentially(&mut self, tasks: Vec<ConstructionTask>) -> Vec<ConstructionTaskResult> {
+        tasks
+            .into_iter()
+            .map(|task: ConstructionTask| {
+                let ConstructionTaskData::InlineLayout(mut layout) = task.data;
+                layout.content_widths = None;
+                build_inline_layout_into(
+                    &self.nodes,
+                    &mut self.layout_ctx,
+                    &mut *self.font_ctx.lock().unwrap(),
+                    &mut self.inline_scratch,
+                    &mut layout,
+                    self.viewport.scale(),
+                    task.node_id,
+                );
+                ConstructionTaskResult {
+                    node_id: task.node_id,
+                    data: ConstructionTaskResultData::InlineLayout(layout),
+                }
+            })
+            .collect()
     }
 
     /// Walk the nodes now that they're properly styled and transfer their styles to the taffy style system

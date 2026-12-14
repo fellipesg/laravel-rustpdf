@@ -43,7 +43,7 @@ path = "src/lib.rs"
 
 [dependencies.blitz-dom]
 version = "=0.3.0-beta.7"
-features = ["floats", "svg", "woff", "file-input", "text-transform-icu"]
+features = ["floats", "svg", "woff", "file-input", "text-transform-icu", "parallel-construct"]
 default-features = false
 
 [dependencies.blitz-html]

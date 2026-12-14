@@ -375,6 +375,16 @@ fn collect_stylesheet_links(doc: &HtmlDocument) -> Vec<(NodeId, String)> {
     out
 }
 
+/// Stylo's parallel traversal pays for its thread pool only on big documents.
+fn style_threading_for(html_len: usize) -> blitz_dom::StyleThreading {
+    // 400 KB: a real-world invoice is ~130 KB (of which 118 KB is Bootstrap), a 30-estimate document 440 KB.
+    if html_len >= 400_000 {
+        blitz_dom::StyleThreading::Parallel
+    } else {
+        blitz_dom::StyleThreading::Sequential
+    }
+}
+
 /// The single primitive that actually constructs an `HtmlDocument`.
 /// All other `parse*` functions in this module funnel through here.
 fn parse_inner(
@@ -407,7 +417,8 @@ fn parse_inner(
             source_cache: parley::fontique::SourceCache::new(Default::default()),
         };
         for data in font_data {
-            let blob: parley::fontique::Blob<u8> = (**data).clone().into();
+            // Share the bytes with the bundle instead of copying them (the faces are 0.6-0.7 MB each).
+            let blob = parley::fontique::Blob::new(Arc::clone(data) as Arc<dyn AsRef<[u8]> + Send + Sync>);
             ctx.collection.register_fonts(blob, None);
         }
         // Parley shapes text, and so places inline boxes (images), only with a font: when none of the
@@ -427,6 +438,7 @@ fn parse_inner(
         font_ctx,
         base_url: Some(base_url.unwrap_or_else(|| "file:///".to_string())),
         net_provider,
+        style_threading: style_threading_for(html.len()),
         ..DocumentConfig::default()
     };
 
@@ -4489,6 +4501,11 @@ fn op_to_matrix(
 /// The original rule is preserved verbatim (for forward-compat); the rewritten rule
 /// is appended immediately after it.
 pub fn rewrite_marker_content_url(css: &str) -> String {
+    // Only a selector holding `::marker` is rewritten; without the text there is nothing to do, and the
+    // scan below (a `Vec<char>` and a `String` per rule) is costly on a big stylesheet.
+    if !css.contains("::marker") {
+        return css.to_string();
+    }
     let chars: Vec<char> = css.chars().collect();
     let len = chars.len();
 
@@ -4674,6 +4691,10 @@ pub fn rewrite_marker_content_url(css: &str) -> String {
 /// [`rewrite_marker_content_url`] to each one's contents. Non-style
 /// content is passed through unchanged.
 pub fn rewrite_marker_content_url_in_html(html: &str) -> String {
+    // No `::marker` anywhere: every `<style>` block would come back unchanged.
+    if !html.contains("::marker") {
+        return html.to_string();
+    }
     let lower = html.to_ascii_lowercase();
     // Quick check: bail early if no <style tag at all.
     if !lower.contains("<style") {

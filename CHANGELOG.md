@@ -6,6 +6,12 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 Moves the engine from Blitz 0.2 to **Blitz 0.3.0-beta.7** (Stylo 0.25, Taffy 0.16, Parley 0.14; a pre-release) so that `float` is laid out by the engine instead of by a narrow shim. fulgur 0.41 has no Blitz 0.3 release, so `fulgur-blitz` and `blitz-dom` are vendored and ported (`rust/patches/README.md`, `rust/patches/BLITZ-0.3-PORT.md`). Re-check the PDFs of documents that use floats, tables or inline-blocks before upgrading.
 
+### Faster startup and style resolution (same PDFs)
+
+- mimalloc replaces musl's malloc (about 40% less CPU for a small invoice, `estimate_bulk_290` 2.0 s to about 1.1 s on the same host); fonts are shared with the engine instead of copied; the bold / italic faces of the embedded families are registered only when the document can use them; Stylo's parallel traversal and parallel text shaping are used for big documents (400 KB of HTML / 1000 inline layouts); the parsed document is not torn down before exit; the `::marker` rewrite is skipped when there is no `::marker`.
+- PDFs are byte-identical to the previous build on the 152 real-world documents and the 17 fixtures (with and without `collapse_adjacent_breaks`).
+- New dependency: `mimalloc` 0.1 (MIT).
+
 ### Changed (may alter existing PDFs)
 
 - General `float: left | right`: text wraps around floats (several lines), `clear` works, floats that do not fit one row wrap to the next, floats inside table cells and floats taller than their paragraph push the following blocks aside, all checked against Chromium. Documents that used the 0.3.0 shim shapes (a price `float: right` in a cell, a floated check box beside a title) look the same; documents with other floats, which 0.3.0 stacked as blocks, now match Chrome. The real-world `invoice` fixture's totals box is now beside the notes (Chrome) instead of under them.

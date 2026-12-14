@@ -777,6 +777,9 @@ impl Engine {
         // `running_store` can be moved into the artifacts.
         let pagination_geometry = std::mem::take(&mut convert_ctx.pagination_geometry);
         drop(convert_ctx);
+        // The process ends right after the render; tearing the document down (Stylo's rule tree, every node)
+        // was ~8% of a small document's time.
+        std::mem::forget(doc);
         Ok(LayoutArtifacts {
             drawables,
             pagination_geometry,

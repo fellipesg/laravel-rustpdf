@@ -14,6 +14,11 @@ use serde_json::json;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+// musl's malloc is slow and returns memory to the kernel eagerly (an mmap / munmap per big block); mimalloc
+// is a drop-in replacement that keeps the static binary static.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// The fulgur version pinned in Cargo.toml (`fulgur = "=0.41.0"`). A unit test keeps them in sync.
 pub const FULGUR_VERSION: &str = "0.41.0";
 

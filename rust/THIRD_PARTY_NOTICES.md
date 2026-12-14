@@ -21,6 +21,10 @@ Liberation Sans 2.1.5 (Regular, Bold, Italic, Bold Italic; Copyright (c) 2012 Re
 
 In short: the fonts may be used, embedded and redistributed with software (MIT included) as long as they are not sold by themselves, the copyright notice and licence are kept with them, and modified versions do not use the Reserved Font Name. htmlpdf does not modify the fonts. The licence does not apply to documents made with the fonts (the PDFs htmlpdf writes embed subsets of them). The licence file is authoritative.
 
+## Allocator: mimalloc
+
+The global allocator is mimalloc (the `mimalloc` and `libmimalloc-sys` crates 0.1.x, MIT; the bundled C library mimalloc is Copyright (c) Microsoft Corporation, Daan Leijen, MIT). https://github.com/microsoft/mimalloc
+
 ## Rust crates
 
 All dependencies are compiled in statically. The exact set and versions are pinned in `Cargo.lock`. By declared licence, they are almost entirely MIT, Apache-2.0, BSD-2/3-Clause, Zlib, ISC, Unlicense, Unicode-3.0 or combinations of these ("MIT OR Apache-2.0" being the most common). Each crate's licence text is in its published source on crates.io.

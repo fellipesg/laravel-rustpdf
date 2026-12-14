@@ -37,10 +37,39 @@ fn mentions(haystack_lower: &str, needle: &str) -> bool {
     haystack_lower.contains(needle)
 }
 
-/// Register the embedded fonts the document can need and return how many faces were added. Sans is
-/// always registered (it is the default and the last fallback); Serif and Mono only when the final
-/// HTML (with linked CSS inlined and generic keywords rewritten) or `extra` names them, which keeps
-/// the per-render font setup small.
+/// Whether `lower` (lower-case HTML plus CSS) can ask for a bold face: `font-weight`, `bold`, the `font`
+/// shorthand, or an element the user-agent sheet makes bold (`b`, `strong`, `th`, `h1`..`h6`). A superset
+/// on purpose: a false positive only registers a face the page does not draw.
+fn may_need_bold(lower: &str) -> bool {
+    ["font-weight", "bold", "font:", "<strong", "<th", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6"].iter().any(|t| lower.contains(t))
+        || has_tag(lower, "<b")
+}
+
+/// Same for an italic or oblique face: `font-style`, `italic`, `oblique`, the `font` shorthand, and `i`, `em`,
+/// `cite`, `var`, `dfn`, `address`.
+fn may_need_italic(lower: &str) -> bool {
+    ["font-style", "italic", "oblique", "font:", "<em", "<cite", "<var", "<dfn", "<address"].iter().any(|t| lower.contains(t))
+        || has_tag(lower, "<i")
+}
+
+/// `<b>`, `<b class=..>`, `<b/>` but not `<body>` or `<br>`.
+fn has_tag(lower: &str, open: &str) -> bool {
+    let mut from = 0;
+    while let Some(p) = lower[from..].find(open) {
+        let end = from + p + open.len();
+        match lower.as_bytes().get(end) {
+            Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'/' | b'\x0c') | None => return true,
+            _ => from = end,
+        }
+    }
+    false
+}
+
+/// Register the embedded fonts the document can need and return how many faces were added. The regular
+/// face of Sans is always registered (it is the default and the last fallback); Serif, Mono and Liberation
+/// Sans only when the final HTML (with linked CSS inlined and generic keywords rewritten) or `extra` names
+/// them, and the bold, italic and bold italic faces of each family only when the text can ask for them.
+/// Every face skipped is 0.6-0.7 MB that is neither copied nor parsed.
 pub fn register(bundle: &mut AssetBundle, html: &str, extra: &[&str]) -> usize {
     let mut text = html.to_ascii_lowercase();
     for e in extra {
@@ -57,10 +86,19 @@ pub fn register(bundle: &mut AssetBundle, html: &str, extra: &[&str]) -> usize {
     if mentions(&text, &MONO.to_ascii_lowercase()) || MONO_TAGS.iter().any(|t| mentions(&text, t)) {
         sets.push(MONO_FACES);
     }
+    let bold = may_need_bold(&text);
+    let italic = may_need_italic(&text);
     let mut n = 0;
     for set in sets {
-        for data in set {
-            if bundle.add_font_bytes(data.to_vec()).is_ok() {
+        // Each set is [regular, bold, italic or oblique, bold italic or oblique].
+        for (i, data) in set.iter().enumerate() {
+            let wanted = match i {
+                0 => true,
+                1 => bold,
+                2 => italic,
+                _ => bold && italic,
+            };
+            if wanted && bundle.add_font_bytes(data.to_vec()).is_ok() {
                 n += 1;
             }
         }
@@ -82,29 +120,49 @@ pub fn default_family() -> &'static str {
 mod tests {
     use super::*;
 
+    const ALL: &str = "<b>x</b><i>y</i>";
+
     #[test]
-    fn sans_is_always_registered_and_serif_mono_on_demand() {
+    fn the_regular_sans_is_always_registered_and_the_rest_on_demand() {
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p>x</p>", &[]), 4);
+        assert_eq!(register(&mut b, "<p>x</p>", &[]), 1);
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p style='font-family:\"DejaVu Serif\"'>x</p>", &[]), 8);
+        assert_eq!(register(&mut b, "<p style='font-family:\"DejaVu Serif\"'>x</p>", &[]), 2);
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<pre>x</pre>", &[]), 8);
+        assert_eq!(register(&mut b, "<pre>x</pre>", &[]), 2);
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p>x</p>", &["DejaVu Serif"]), 8);
+        assert_eq!(register(&mut b, "<p>x</p>", &["DejaVu Serif"]), 2);
+    }
+
+    #[test]
+    fn bold_and_italic_faces_follow_the_text() {
+        let count = |html: &str| register(&mut AssetBundle::new(), html, &[]);
+        assert_eq!(count("<p>x</p><br><body>"), 1);
+        assert_eq!(count("<b>x</b>"), 2);
+        assert_eq!(count("<p style='font-weight:600'>x</p>"), 2);
+        assert_eq!(count("<h1>x</h1>"), 2);
+        assert_eq!(count("<table><tr><th>x</th></tr></table>"), 2);
+        assert_eq!(count("<i>x</i>"), 2);
+        assert_eq!(count("<p style='font-style:oblique'>x</p>"), 2);
+        assert_eq!(count("<address>x</address>"), 2);
+        assert_eq!(count("<b>x</b><i>y</i>"), 4);
+        assert_eq!(count("<p style='font:bold italic 12px serif'>x</p>"), 4);
+        assert_eq!(count("<p class=bold>x</p>"), 2);
     }
 
     #[test]
     fn all_embedded_faces_decode() {
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<pre style='font-family:\"DejaVu Serif\"'></pre>", &[]), 12);
+        assert_eq!(register(&mut b, &format!("<pre style='font-family:\"DejaVu Serif\"'>{ALL}</pre>"), &[]), 12);
     }
 
     #[test]
     fn liberation_sans_is_registered_only_when_the_document_names_it() {
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p style='font-family:\"Liberation Sans\"'>x</p>", &[]), 8);
+        assert_eq!(register(&mut b, "<p style='font-family:\"Liberation Sans\"'>x</p>", &[]), 2);
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p>x</p>", &[]), 4);
+        assert_eq!(register(&mut b, &format!("<p style='font-family:\"Liberation Sans\"'>{ALL}</p>"), &[]), 8);
+        let mut b = AssetBundle::new();
+        assert_eq!(register(&mut b, "<p>x</p>", &[]), 1);
     }
 }

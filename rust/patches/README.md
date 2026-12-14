@@ -59,3 +59,9 @@ Changes beyond the port:
 ## Unchanged notes from the 0.2 line
 
 The `fulgur-blitz` fixes below keep their behaviour and tests; their text lives in the git history of this file (`git log -p rust/patches/README.md` before the Blitz 0.3 port) and in the tests named in `BLITZ-0.3-PORT.md`: margin-box default alignment, per-side border colours (fulgur-rs/fulgur#906), `border-collapse: collapse` (`table_collapse.rs`), `counter(page)` / `counter(pages)` in `position: fixed` blocks, ligature text extraction, the repeated `tfoot`, row / row group / column backgrounds (`table_background.rs`), running elements out of the flow, `page-break-inside: avoid` on table rows, an inline-block that does not fit at the page end, a row that straddles the page end, `!important` after a break value, `collapse_adjacent_breaks`, and the one-layout-pass `resolve`. htmlpdf-side: `data:` images without both dimensions, Helvetica / Arial -> Liberation Sans, quirks-mode tables.
+
+## Performance changes (perf work after the Blitz 0.3 port)
+
+- **blitz-dom `resolve.rs`**: `resolve_deferred_tasks` shapes inline layouts on rayon's threads (`parallel-construct` feature, enabled from fulgur-blitz's `Cargo.toml`) when 1000 or more are pending, else on the calling thread (`construct_sequentially`).
+- **fulgur-blitz `blitz_adapter.rs`**: `parse_inner` shares each font's bytes with the bundle (`Blob::new(Arc)`, no copy) and selects `StyleThreading::Parallel` for HTML of 400 KB or more; `rewrite_marker_content_url` (and `_in_html`) return at once when there is no `::marker`.
+- **fulgur-blitz `engine.rs`**: the parsed document is `mem::forget`-ed at the end of `layout_to_drawables` (the process exits right after; dropping it was ~8% of a small render). Anyone using this crate as a long-lived library would leak one document per render.
