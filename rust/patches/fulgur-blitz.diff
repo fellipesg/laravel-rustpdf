@@ -328,7 +328,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 +
 +/// Stylo's parallel traversal pays for its thread pool only on big documents.
 +fn style_threading_for(html_len: usize) -> blitz_dom::StyleThreading {
-+    // 400 KB: a real-world invoice is ~130 KB (of which 118 KB is Bootstrap), a 30-estimate document 440 KB.
++    // 400 KB: a Bootstrap invoice is ~130 KB, a 30-estimate document 440 KB.
 +    if html_len >= 400_000 {
 +        blitz_dom::StyleThreading::Parallel
 +    } else {
@@ -2625,7 +2625,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
  /// their field. Last-declaration-wins within a block.
 +/// `parse_entirely` for a declaration value that may be followed by `!important`: cssparser hands
 +/// `parse_value` the tokens up to the `;`, `!important` included, so `page-break-inside: avoid !important`
-+/// (every rule of the real-world previews) failed the exhaustion check and was dropped.
++/// (every rule of a typical preview) failed the exhaustion check and was dropped.
 +fn parse_entirely_with_important<'i, 't, T>(
 +    input: &mut Parser<'i>,
 +    f: impl for<'a> FnOnce(&mut Parser<'i>) -> Result<T, ParseError<()>>,

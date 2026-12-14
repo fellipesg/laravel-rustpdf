@@ -3,7 +3,7 @@
 #   fulgur.sh <input.html> <output.pdf>
 #
 # fulgur does not resolve relative <img src> / @font-face url() against the HTML file's directory
-# (see NOTES.md), so this runner scans the HTML for local references and registers them with
+# (a known fulgur limitation), so this runner scans the HTML for local references and registers them with
 # -i name=path (name must equal the src string verbatim) and -f path.
 set -eu
 in="$(realpath "$1")"; out="$2"

@@ -377,7 +377,7 @@ fn collect_stylesheet_links(doc: &HtmlDocument) -> Vec<(NodeId, String)> {
 
 /// Stylo's parallel traversal pays for its thread pool only on big documents.
 fn style_threading_for(html_len: usize) -> blitz_dom::StyleThreading {
-    // 400 KB: a real-world invoice is ~130 KB (of which 118 KB is Bootstrap), a 30-estimate document 440 KB.
+    // 400 KB: a Bootstrap invoice is ~130 KB, a 30-estimate document 440 KB.
     if html_len >= 400_000 {
         blitz_dom::StyleThreading::Parallel
     } else {

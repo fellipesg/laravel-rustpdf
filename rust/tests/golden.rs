@@ -718,7 +718,7 @@ fn a_tfoot_before_the_tbody_is_displayed_after_it_and_repeats_like_chrome() {
     }
 }
 
-/// The real invoice fixture (collapsed borders, `thead` + `tfoot`, 55 rows): the "Total" row ends both
+/// The invoice fixture (collapsed borders, `thead` + `tfoot`, 55 rows): the "Total" row ends both
 /// pages, as in Chrome, with the same rows on each page (R001-R033 / R034-R055) and, on the last
 /// page, the same distance (19.5pt) under the last row.
 #[test]
@@ -1049,7 +1049,7 @@ fn table_column_widths_follow_percentages_min_content_and_the_table_width() {
     widths_are(&band(&rects, 7, 1), &[333.3, 333.3, 133.3]);
 }
 
-/// `min-width` on a table cell is a floor of its column (the real-world estimate price column has
+/// `min-width` on a table cell is a floor of its column (a typical estimate price column has
 /// `min-width: 18rem`): without it the column was sized by its content and the cell then overflowed the
 /// table to the right, past the page edge. Chrome (`getBoundingClientRect`, 600px tables, `@page` and body
 /// margin 0, no spacing / padding): a 100px column next to a `min-width: 300px` one: 150 / 450 (the surplus is
@@ -1073,7 +1073,7 @@ fn a_cell_min_width_is_a_floor_of_its_column() {
 /// The last lines of a short paragraph at the end of a page: a block of 3 lines (`<br>` first) that does not
 /// fit under the bottom margin cannot be split without breaking widows / orphans (2 + 2), so Chrome moves it
 /// whole to the next page. It used to be drawn in place, its last line below the page end, where nothing is
-/// painted ("Thank you." of the real-world terms block was lost). A5, 10mm margins, 15px lines, a 711px filler.
+/// painted (a trailing line was lost). A5, 10mm margins, 15px lines, a 711px filler.
 #[test]
 fn a_short_paragraph_that_does_not_fit_the_page_end_moves_whole_to_the_next_page() {
     let html = r#"<!DOCTYPE html><html><head><style>@page{size:A5;margin:10mm} body{margin:0;font:12px/15px Arial}</style></head>
@@ -1092,7 +1092,7 @@ fn a_short_paragraph_that_does_not_fit_the_page_end_moves_whole_to_the_next_page
 /// (css-page-3 5.3.2.2: with B generated and A, C not, B gets the available width). Chrome has no
 /// `position: running`, so the reference for the first line is the same page without the element:
 /// unpatched fulgur laid the running element out in the body as well and pushed the next block down by
-/// its height (the real-world 98mm stub moved a whole invoice down by 290pt).
+/// its height (a 98mm stub moved a whole invoice down).
 #[test]
 fn running_element_takes_no_room_in_the_flow_and_its_margin_box_spans_the_width() {
     let page = |stub: &str| {
@@ -1155,7 +1155,7 @@ fn a_table_row_with_page_break_inside_avoid_keeps_all_its_cells_on_one_page() {
     assert_eq!(seen, 9, "every row is printed exactly once: {texts:?}");
 }
 
-/// A single-line `inline-block` (the "SERVICE DESCRIPTIONS" badge of the real-world previews) that does not fit
+/// A single-line `inline-block` (a badge such as "SERVICE DESCRIPTIONS") that does not fit
 /// the rest of the page used to vanish: its line box was cut at the page end and its atomic child moved
 /// to the next page, so the text was drawn nowhere. Chrome moves the badge, green box included, to page 2.
 /// Also covers the same badge as the first child of a wrapper (the wrapper moves as a whole, and leaves no
@@ -1191,8 +1191,8 @@ fn an_inline_block_that_does_not_fit_moves_to_the_next_page_instead_of_vanishing
 }
 
 /// A raster that only exists in the asset bundle (every `data:` URI) has no intrinsic size for the engine,
-/// so an `<img>` that depends on it collapsed to zero height and was not drawn: the real-world invoices lost the
-/// PAID stamp and the logos (`.logo { width: 150px; height: auto !important; max-height: 100px !important }`,
+/// so an `<img>` that depends on it collapsed to zero height and was not drawn: typical invoices lost the
+/// stamp and the logos (`.logo { width: 150px; height: auto !important; max-height: 100px !important }`,
 /// or no size at all). Chrome uses the intrinsic size, or the ratio when only one side is given.
 /// `logo.png` is 480 x 160 px.
 #[test]
@@ -1276,8 +1276,8 @@ fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
     }
 }
 
-/// Text must never fall off the page. With the global `tr { page-break-inside: avoid }` of the real-world
-/// invoices, the totals block (an outer table row holding a nested table whose last row has an
+/// Text must never fall off the page. With the global `tr { page-break-inside: avoid }` of a typical invoice
+/// template, the totals block (an outer table row holding a nested table whose last row has an
 /// inline-block "Pay Online" button) that did not fit the end of page 1 stayed there, with its lower rows
 /// below the page end where nothing is drawn: "Dolor at saepe ..." and "Pay Online" were missing from
 /// the PDF (batch 1 of 2026-12-13; v0.2.0 printed them). Chrome moves the block to page 2.
@@ -1307,7 +1307,7 @@ fn an_avoid_row_that_does_not_fit_in_a_nested_table_is_never_lost() {
 }
 
 /// A `<br>` that ends a block or a table cell does not start a new line (`a<br>` is one line, `a<br><br>`
-/// two). Every address cell of the real-world invoices ends with one, so each row was a line too tall and
+/// two). Every address cell of a typical invoice ends with one, so each row was a line too tall and
 /// documents ran onto extra pages. Chrome (line-height 20px): the baselines of `a`, `b` and `c` are 20px = 15pt
 /// apart; `d` after `<br><br>` keeps its empty line. (A block that holds only a `<br>` still gets two lines, Chrome one; not changed.)
 #[test]
@@ -1331,7 +1331,7 @@ fn a_trailing_br_does_not_add_an_empty_line() {
 
 /// `text-transform` is applied to the shaped text, so the PDF text layer holds the transformed text like
 /// Chrome's (`pdftotext` of Chrome's PDF: "TR UPPERCASE CELL", "Pre-Emergent Fertilizer Don't (Grub)
-/// 2nd-Step", "shout mixed", "STRASSE"). The real-world invoices set it on `<tr>` (`style="text-transform:
+/// 2nd-Step", "shout mixed", "STRASSE"). Typical invoices set it on `<tr>` (`style="text-transform:
 /// uppercase"`) and on the section headers; it is inherited by the cells.
 #[test]
 fn text_transform_changes_the_text_that_is_drawn_and_extracted() {
@@ -1391,7 +1391,7 @@ fn an_inline_block_badge_makes_room_for_its_margin_box() {
 /// A `table-row-group` (or header / footer group) that is not inside a real table, or whose children are
 /// not rows, gets one anonymous row and ONE anonymous cell around its consecutive children (CSS 2.1
 /// 17.2.1): they stack. Taffy has no such display and laid them out side by side, each as a column: the
-/// "Good" / "Better" / "Best" package cards of the real-world previews (`.inner { display: table-row-group }`
+/// "Good" / "Better" / "Best" package cards (`.inner { display: table-row-group }`
 /// holding a header and a content block) had the header beside the list. Chrome: the header is above the
 /// content, both at the cell's left edge.
 #[test]
@@ -1458,7 +1458,7 @@ fn a_full_width_table_fills_the_content_box_of_a_padded_container_and_cells_igno
     assert!((cells[0].0 - 15.0).abs() < 1.5, "table starts at the content edge: {cells:?}");
 }
 
-/// `table-layout: fixed` with columns that ask for less than the table (the real-world preview bar: two cells of
+/// `table-layout: fixed` with columns that ask for less than the table (a preview bar: two cells of
 /// 40% and 40% in a `width: 100%` table, so the green `tr` bar was 80% wide): the surplus goes to the fixed
 /// columns in proportion, percentages keep their share, or, with only percentages, to those in proportion.
 /// Chrome (800px table): 40% + 40% gives 400 / 400; 30% + 100px gives 240 / 560; 200px + 100px + auto gives
@@ -1482,13 +1482,13 @@ fn a_fixed_layout_table_shares_the_surplus_like_chrome() {
 }
 
 /// A block that is split by a page break and whose last child ends on the new page keeps its own bottom
-/// padding and border, and its next sibling keeps the margin between them. The real-world service
+/// padding and border, and its next sibling keeps the margin between them. A typical service
 /// descriptions (`.service-description-item { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px
 /// solid }`) lost 7px + 8px at the break: "Winterizer" sat on the separator line of the item above.
 /// Chrome: boxes 49px tall (title 20 + 3 margin + 19 + 6 padding + 1 border) 57px apart.
 #[test]
 fn items_after_a_page_break_keep_their_padding_border_and_margin() {
-    // `page-break-inside: avoid !important` (the real-world spelling; `!important` made it be dropped) keeps
+    // `page-break-inside: avoid !important` (a common spelling; `!important` made it be dropped) keeps
     // every item whole; without it the item on the break is cut and the next one must still be 57px on.
     for inside in ["page-break-inside: avoid !important", "color: #000"] {
         let html = format!(
@@ -1536,7 +1536,7 @@ fn runs_in_reading_order(pdf: &[u8]) -> Vec<TextRun> {
     runs
 }
 
-/// `<td>name <span style="float: right">$price</span></td>` (the real-world package cards): the price is on the
+/// `<td>name <span style="float: right">$price</span></td>` (package comparison cards): the price is on the
 /// right edge of the cell and on the line of the name. Blitz has no float layout, so it used to be laid
 /// out as a block under the name. Chrome (300px table, 12px Arial): the span ends at x = 300 and its top
 /// is the cell's padding-top (4px), the same top as the name.
@@ -1560,7 +1560,7 @@ fn a_float_right_price_sits_on_the_line_of_the_name_at_the_right_edge() {
     assert!(runs[2].baseline_from_top - runs[0].baseline_from_top < 30.0, "rows are one line each: {runs:?}");
 }
 
-/// A `float: left` box (the Good / Better / Best checkbox) beside a `display: block; overflow: hidden`
+/// A `float: left` box (a package-card checkbox) beside a `display: block; overflow: hidden`
 /// title: the title is on the box's right, not under it. Chrome: margin box 4 + 20 + 8 = 32px, so the
 /// title starts at 12px padding + 32px = 44px. (A floated checkbox is a border box, 20px wide as in
 /// Chrome; Blitz's `input` rule would make it 26px.)
@@ -1616,7 +1616,7 @@ fn a_position_fixed_header_with_a_float_right_text_spans_the_page() {
     assert!((right.baseline_from_top - left.baseline_from_top).abs() < 1.0, "same line: {runs:?}");
 }
 
-/// A `display: table-row-group` has no margin, border or padding (the real-world cards set `padding: 25px`
+/// A `display: table-row-group` has no margin, border or padding (package cards set `padding: 25px`
 /// on one inside a table cell). Chrome (300px table, 4px spacing, cell 292px): the group is as wide as the
 /// cell and starts at its top-left corner, so the first child's text starts at 4 + 12px padding = 16px
 /// = 12pt, 12px from the top. With the 25px padding applied it started at x 36pt.
@@ -1869,7 +1869,7 @@ fn inline_images_are_placed_when_no_font_family_resolves() {
     }
 }
 
-/// `<p>` blocks around the real-world `page-break-pdf` div: an empty block with a forced break both
+/// `<p>` blocks around the `page-break-pdf` div: an empty block with a forced break both
 /// before and after. `nested` puts everything inside a wrapper `<div>`, which takes the fragmenter
 /// through its nested walk instead of the body-level one.
 fn break_pdf_html(between: &str, nested: bool) -> String {

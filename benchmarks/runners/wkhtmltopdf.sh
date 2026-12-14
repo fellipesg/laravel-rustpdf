@@ -4,7 +4,7 @@
 #
 # Flags: A4 and local file access (assets are relative files; 0.12.6.1 blocks them by default), --quiet.
 # Everything else is the default people run with: smart shrinking ON, default 10 mm margins, no
-# --print-media-type, no --dpi. See NOTES.md for why these defaults.
+# --print-media-type, no --dpi.
 set -eu
 in="$(realpath "$1")"; out="$2"
 exec wkhtmltopdf --quiet --enable-local-file-access -s A4 "$in" "$out"

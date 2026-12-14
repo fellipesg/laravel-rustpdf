@@ -7,9 +7,17 @@ htmlpdf renders with fulgur 0.41, whose `fulgur-blitz` backend sits on **Blitz 0
 | `patches/blitz-dom/` | crates.io `blitz-dom 0.3.0-beta.7` (MIT OR Apache-2.0) | `blitz-dom.diff`: five small changes to `src/` (below) |
 | `patches/fulgur-blitz/` | crates.io `fulgur-blitz 0.41.0` (MIT OR Apache-2.0) | `fulgur-blitz.diff`: `Cargo.toml` + `src/`; a port to Blitz 0.3 plus fixes |
 
-Both diffs apply to the pristine crates with `patch -p1` (checked with `diff -r` against the vendored trees). To regenerate after editing, copy the pristine crates next to the edited ones and run `diff -ruN` over `src` (and `Cargo.toml` for fulgur-blitz); `BLITZ-0.3-PORT.md` has the plan and the status of the port.
+Both diffs apply to the pristine crates with `patch -p1` (checked with `diff -r` against the vendored trees). To regenerate after editing, copy the pristine crates next to the edited ones and run `diff -ruN` over `src` (and `Cargo.toml` for fulgur-blitz).
 
 Beta caveat: Blitz 0.3 is a pre-release (`0.3.0-beta.7`, 2026-12-09); there is no stable 0.3. The version is pinned exactly in the vendored `Cargo.toml` files.
+
+## Re-porting to another Blitz release
+
+- Only `fulgur-blitz` talks to Blitz. `fulgur` and `fulgur-core` 0.41.0 have no Blitz dependency and come unpatched from crates.io; `blitz-html`, `blitz-traits`, `stylo_taffy` and `blitz-paint` come unpatched too. `blitz-dom` and `fulgur-blitz` are vendored here.
+- The versions must match what `blitz-dom` asks for: `blitz-traits`, `blitz-html`, `stylo_taffy` pinned to `=0.3.0-beta.7`, `stylo ^0.25`, `taffy ^0.16.1`, `parley ^0.14`, `cssparser ^0.38`. MSRV 1.96, edition 2024. Licence of everything vendored: `MIT OR Apache-2.0`.
+- Blitz 0.3 is the only line with the `floats` feature (`taffy/float_layout`, `stylo_taffy/floats`); it is enabled in the vendored `Cargo.toml`.
+- Order of work: vendor the new pristine `blitz-dom`, re-apply `blitz-dom.diff` (five small changes, below), port `fulgur-blitz` until it compiles (the API list under "fulgur-blitz 0.41.0 ported to Blitz 0.3" is what broke last time), run `scripts/rust.sh test` (golden expectations should change only where the new output matches Chrome better), then regenerate both diffs as described at the top.
+- Cost of the 0.3 port: the static musl binary grew from 23.0 MB to 27.0 MB (`icu_casemap`, `usvg` 0.51, `woff`).
 
 ## Status of every patch of the 0.2 line against Blitz 0.3
 
@@ -25,7 +33,7 @@ Beta caveat: Blitz 0.3 is a pre-release (`0.3.0-beta.7`, 2026-12-09); there is n
 | blitz-dom: children of a row group outside a table stack in one cell; no margin / border / padding | **moved to fulgur-blitz** (`table_background::blockify_orphan_row_groups`: the box becomes a plain block) |
 | blitz-dom: narrow `float` shim | **dropped**: real float layout (`floats` feature of blitz-dom / taffy). fulgur-blitz draws the floats (below) |
 | blitz-dom: `:checked` fallback | **upstream** (`:checked` follows the `checked` attribute; checked with `input:checked + span`) |
-| blitz-dom: narrowed restyle of a `style` attribute edit; fulgur-blitz: one layout for collapsed tables and backgrounds | the one-layout `resolve` (`resolve_stylist`, cell rewrite, one layout) is **kept** in fulgur-blitz; the blitz-dom mutator change was **not re-applied** and no slowdown shows (benchmark below) |
+| blitz-dom: narrowed restyle of a `style` attribute edit; fulgur-blitz: one layout for collapsed tables and backgrounds | the one-layout `resolve` (`resolve_stylist`, cell rewrite, one layout) is **kept** in fulgur-blitz; the blitz-dom mutator change was **not re-applied** and no slowdown shows |
 | fulgur-blitz: everything of the 0.2 line (margin-box alignment, per-side border colours, `border-collapse`, `counter(page)` in fixed blocks, ligature text extraction, repeated `tfoot`, row / group / column backgrounds, running elements, `page-break-inside: avoid` rows, inline-block at the page end, straddling rows, `!important` breaks, `collapse_adjacent_breaks`) | **all kept**, ported to the new APIs |
 | htmlpdf-side (quirks-mode tables, Helvetica / Arial -> Liberation Sans, `data:` image sizes) | unchanged, in `rust/src` (plus a `box-sizing: border-box` rule for check boxes and radios, as in Chrome's UA sheet) |
 
@@ -58,7 +66,7 @@ Changes beyond the port:
 
 ## Unchanged notes from the 0.2 line
 
-The `fulgur-blitz` fixes below keep their behaviour and tests; their text lives in the git history of this file (`git log -p rust/patches/README.md` before the Blitz 0.3 port) and in the tests named in `BLITZ-0.3-PORT.md`: margin-box default alignment, per-side border colours (fulgur-rs/fulgur#906), `border-collapse: collapse` (`table_collapse.rs`), `counter(page)` / `counter(pages)` in `position: fixed` blocks, ligature text extraction, the repeated `tfoot`, row / row group / column backgrounds (`table_background.rs`), running elements out of the flow, `page-break-inside: avoid` on table rows, an inline-block that does not fit at the page end, a row that straddles the page end, `!important` after a break value, `collapse_adjacent_breaks`, and the one-layout-pass `resolve`. htmlpdf-side: `data:` images without both dimensions, Helvetica / Arial -> Liberation Sans, quirks-mode tables.
+The `fulgur-blitz` fixes below keep their behaviour and tests; their text lives in the git history of this file (`git log -p rust/patches/README.md` before the Blitz 0.3 port) and in the golden tests: margin-box default alignment, per-side border colours (fulgur-rs/fulgur#906), `border-collapse: collapse` (`table_collapse.rs`), `counter(page)` / `counter(pages)` in `position: fixed` blocks, ligature text extraction, the repeated `tfoot`, row / row group / column backgrounds (`table_background.rs`), running elements out of the flow, `page-break-inside: avoid` on table rows, an inline-block that does not fit at the page end, a row that straddles the page end, `!important` after a break value, `collapse_adjacent_breaks`, and the one-layout-pass `resolve`. htmlpdf-side: `data:` images without both dimensions, Helvetica / Arial -> Liberation Sans, quirks-mode tables.
 
 ## Performance changes (perf work after the Blitz 0.3 port)
 

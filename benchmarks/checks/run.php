@@ -9,7 +9,7 @@
  *
  * Each PDF is read through poppler only: `pdftotext -layout` per page, `pdfinfo`, `pdffonts`, `pdfimages -list`.
  * Chrome is the reference: a check Chrome fails is a broken check, unless it is marked "chrome_exempt"
- * (Chrome cannot render that fixture at all, or renders it wrongly: see NOTES.md); run.php says which.
+ * (Chrome cannot render that fixture at all, or renders it wrongly); run.php says which.
  *
  * Check types (all take "id", "label", "criterion" = styles | breaks | content, optional "chrome_exempt": true):
  *   pages          {min, max}                       page count between min and max

@@ -542,7 +542,7 @@ impl Preparer<'_> {
     /// Workaround for fulgur 0.41: an `<img>` whose height depends on its intrinsic size collapses
     /// to zero height and is not drawn when the engine does not know that size. That is every JPEG
     /// and every image that only exists in the asset bundle, a `data:` URI (logos and stamps
-    /// in the real-world invoices have `width: 150px; height: auto`, or no size at all). Adding an
+    /// in typical invoices have `width: 150px; height: auto`, or no size at all). Adding an
     /// `aspect-ratio` fixes the "width only" case (height follows the ratio, as in Chrome); when the
     /// author gave neither a `width` nor a `height` attribute the intrinsic `width` is added as well
     /// (a presentational hint, so any CSS `width` still wins and `max-width` still shrinks the

@@ -564,7 +564,7 @@ fn parse_page_value<'i>(input: &mut Parser<'i>) -> Result<PageName, ParseError<(
 /// their field. Last-declaration-wins within a block.
 /// `parse_entirely` for a declaration value that may be followed by `!important`: cssparser hands
 /// `parse_value` the tokens up to the `;`, `!important` included, so `page-break-inside: avoid !important`
-/// (every rule of the real-world previews) failed the exhaustion check and was dropped.
+/// (every rule of a typical preview) failed the exhaustion check and was dropped.
 fn parse_entirely_with_important<'i, 't, T>(
     input: &mut Parser<'i>,
     f: impl for<'a> FnOnce(&mut Parser<'i>) -> Result<T, ParseError<()>>,

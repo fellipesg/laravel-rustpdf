@@ -41,7 +41,7 @@ All keys optional. Key names follow laravel-dompdf (`paper`, `orientation`, `def
 | `default_font` | string | Family used when the document sets none. Done by adding `:where(html) { font-family: "<name>" }` to the document (specificity 0, so any `html`, `body` or `*` rule in the document wins). The family must exist in the registered fonts: see Fonts. |
 | `default_fonts` | bool, default `true` | Register the embedded DejaVu Sans / Serif / Sans Mono as the fallback and map the generic families onto them, and Helvetica / Arial onto Liberation Sans (see Fonts). `false` removes them (smaller memory, nothing draws until you register a font). |
 | `system_fonts` | bool, default `false` | Make the system's fonts available. Off by default so output does not depend on the machine. See Fonts. |
-| `collapse_adjacent_breaks` | bool, default `false` | wkhtmltopdf-compatible page breaks: a forced `break-after` / `page-break-after: always` of an empty block does not start another page when nothing was placed on the current page since the previous forced break, so adjacent forced breaks with nothing between them are one. The real-world `<div class="page-break-pdf">` (empty, `page-break-before: always` and `page-break-after: always`) then costs one page break instead of leaving a blank page. A forced break at the end of the document does not print its empty last page either. Off by default (Chrome and the CSS spec keep the blank pages). Implemented by a marker rule `html{-htmlpdf-collapse-adjacent-breaks:1}` that the CLI injects in a `<style>`; the engine reads it from the cascade side table. |
+| `collapse_adjacent_breaks` | bool, default `false` | wkhtmltopdf-compatible page breaks: a forced `break-after` / `page-break-after: always` of an empty block does not start another page when nothing was placed on the current page since the previous forced break, so adjacent forced breaks with nothing between them are one. The `<div class="page-break-pdf">` (empty, `page-break-before: always` and `page-break-after: always`) then costs one page break instead of leaving a blank page. A forced break at the end of the document does not print its empty last page either. Off by default (Chrome and the CSS spec keep the blank pages). Implemented by a marker rule `html{-htmlpdf-collapse-adjacent-breaks:1}` that the CLI injects in a `<style>`; the engine reads it from the cascade side table. |
 | `dpi` | number > 0 | Validated, then **ignored** with one `unsupported_option` warning: fulgur lays out in CSS pixels and writes vector PDF; it has no dpi setting. |
 | `remote_enabled` | bool, default `false` | Remote fetching is not implemented. `true` emits one `unsupported_option` warning; remote URLs are never fetched either way (they get `remote_asset_skipped`). |
 | `title`, `author`, `lang` | string (`author` also a list) | PDF metadata / document language. |
@@ -106,7 +106,7 @@ Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inl
 
 ## Workarounds for engine gaps
 
-The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched copies of fulgur-blitz and blitz-dom, which since this release are built on **Blitz 0.3.0-beta.7** (a pre-release; Stylo 0.25, Taffy 0.16, Parley 0.14): border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks, `rowspan` limits, repeated `tfoot`, row / group / column backgrounds, table column widths, running elements out of the flow, the trailing `<br>`, the footer reservation. `border-spacing`, `text-transform`, inline-block baselines and real `float` layout (text wrapping around left and right floats, `clear`, rows of floats that wrap, floats in table cells) now come from Blitz itself; `rust/patches/README.md` has the status of every patch and what is not covered. Known float gap: a paragraph that holds a float is not split at a page end (it moves to the next page with its float; Chrome splits it). Containers that hold only floats are drawn (checked against Chrome). Everything else that fulgur gets wrong is documented, not patched (see `benchmarks/NOTES.md` and `benchmarks/visual-findings.md`).
+The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched copies of fulgur-blitz and blitz-dom, which since this release are built on **Blitz 0.3.0-beta.7** (a pre-release; Stylo 0.25, Taffy 0.16, Parley 0.14): border colours, margin-box alignment, `border-collapse: collapse`, page counters in `position: fixed` blocks, `rowspan` limits, repeated `tfoot`, row / group / column backgrounds, table column widths, running elements out of the flow, the trailing `<br>`, the footer reservation. `border-spacing`, `text-transform`, inline-block baselines and real `float` layout (text wrapping around left and right floats, `clear`, rows of floats that wrap, floats in table cells) now come from Blitz itself; `rust/patches/README.md` has the status of every patch and what is not covered. Known float gap: a paragraph that holds a float is not split at a page end (it moves to the next page with its float; Chrome splits it). Containers that hold only floats are drawn (checked against Chrome). Everything else that fulgur gets wrong is documented, not patched.
 
 ### Patched fulgur-blitz: per-side border colours
 
@@ -143,11 +143,11 @@ Added 2026-12-12. The dompdf header/footer idiom (`position: fixed` blocks in th
 
 ### `data:` images with no intrinsic-size layout (since 2026-12-13)
 
-The engine reads the size of a local image from the file, but a `data:` image lives only in the asset bundle, so an `<img>` whose height depends on its own size (`width: 150px; height: auto`, `width="240"` alone, no size) had zero height and was not drawn (logos and the PAID stamp of the real-world invoices). The same workaround as for JPEG below now covers every `data:` raster (PNG, GIF, WebP, BMP): `aspect-ratio` plus, when the author gave neither attribute, `width="<w>"` only (the height follows the ratio, so `max-width` still scales proportionally). Test: `tests/golden.rs::data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio`, with Chrome's numbers. Details: [`patches/README.md`](patches/README.md).
+The engine reads the size of a local image from the file, but a `data:` image lives only in the asset bundle, so an `<img>` whose height depends on its own size (`width: 150px; height: auto`, `width="240"` alone, no size) had zero height and was not drawn (logos, stamps). The same workaround as for JPEG below now covers every `data:` raster (PNG, GIF, WebP, BMP): `aspect-ratio` plus, when the author gave neither attribute, `width="<w>"` only (the height follows the ratio, so `max-width` still scales proportionally). Test: `tests/golden.rs::data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio`, with Chrome's numbers. Details: [`patches/README.md`](patches/README.md).
 
 ### JPEG images with no intrinsic-size layout
 
-Observed ([benchmarks/NOTES.md](../benchmarks/NOTES.md), item 2) and confirmed by `tests/golden.rs::fulgur_still_collapses_a_jpeg_that_only_has_a_css_width`, which drives the engine directly: an `<img>` of a JPEG whose height depends on the image's own size (`style="width:300px"`, `width="300"` alone, or no size at all) is laid out with zero height and not drawn. PNG and GIF size fine. With both a width and a height known from the author, it renders.
+Confirmed by `tests/golden.rs::fulgur_still_collapses_a_jpeg_that_only_has_a_css_width`, which drives the engine directly: an `<img>` of a JPEG whose height depends on the image's own size (`style="width:300px"`, `width="300"` alone, or no size at all) is laid out with zero height and not drawn. PNG and GIF size fine. With both a width and a height known from the author, it renders.
 
 For every JPEG `<img>` found (local file or `data:`), htmlpdf reads the dimensions from the file header (`imagesize` crate) and:
 
@@ -178,19 +178,17 @@ Added 2026-12-13. Column widths came from the first row's percentages only, so t
 
 ### Patched fulgur-blitz: running elements leave the flow
 
-Added 2026-12-13. An element with `position: running(name)` stayed in the Blitz layout, so everything after it was laid out below it and the first body line moved down by its height (a 98mm stub in `@page { @bottom-center { content: element(stub) } }` pushed a whole invoice down 290pt). It is now hidden from the body after its HTML is stored for the margin box. With only `@bottom-center` generated its box spans the whole width between the page margins (css-page-3 5.3.2.2), which the margin-box code already did. Details: [`patches/README.md`](patches/README.md).
+Added 2026-12-13. An element with `position: running(name)` stayed in the Blitz layout, so everything after it was laid out below it and the first body line moved down by its height (a tall element used in `@page { @bottom-center { content: element(stub) } }` pushed the whole body down by its height). It is now hidden from the body after its HTML is stored for the margin box. With only `@bottom-center` generated its box spans the whole width between the page margins (css-page-3 5.3.2.2), which the margin-box code already did. Details: [`patches/README.md`](patches/README.md).
 
 ## Performance notes
 
-One process renders one document, so the fixed cost of a process matters as much as the per-document work. Measured with `perf` inside Docker (aarch64 musl, 4 CPUs); the numbers are from the private benchmark documents (a 130 KB invoice that embeds 118 KB of Bootstrap).
+One process renders one document, so the fixed cost of a process matters as much as the per-document work.
 
-- **Allocator: mimalloc** (`#[global_allocator]` in `main.rs`; MIT, the binary stays static). musl's malloc was 20-30% of a render (and every large free was an `munmap`); a small invoice went from 37 ms to 22 ms of CPU and `estimate_bulk_290` from 2.0 s to about 1.1 s, with the same PDFs.
-- **Fonts**: the faces are shared with the engine instead of copied (`Arc` blobs), and only the faces a document can use are registered (see Fonts).
-- **Style / layout threads**: Stylo's parallel traversal is used when the HTML is 400 KB or more, and inline layout construction (text shaping) runs on rayon's threads when 1000 or more layouts are pending; smaller documents stay on one thread (starting the pool costs more than it saves). About 8% on `estimate_bulk_290`; the output is byte-identical to the sequential path.
-- **No teardown**: the parsed document is leaked at the end of the layout (the process exits right after), which saves about 8% of a small document.
-- **`::marker` rewrite** is skipped when the CSS has no `::marker`.
-- **The executable's location matters.** On Docker Desktop a binary run from a bind mount (`-v host/dir:/hp`) is paged in through virtiofs: an empty document takes 30+ ms there and 3-6 ms from the container's own file system. For many small documents put the binary in the image (`COPY --from=ghcr.io/fellipesg/htmlpdf`), not on a mount.
-- Not done: a batch mode (several inputs in one process) would amortise process start, the UA stylesheet and font parsing (estimated 15-20 ms of the remaining 20-25 ms of a small invoice is per-document CSS / HTML work, so the gain is the fixed part only).
+- **Allocator: mimalloc** (`#[global_allocator]` in `main.rs`; MIT, the binary stays static) replaces musl's malloc, which was a large share of a render.
+- **Fonts** are shared with the engine instead of copied, and only the faces a document can use are registered (see Fonts).
+- **Threads**: Stylo's parallel traversal is used for HTML of 400 KB or more, and inline layout construction runs on rayon's threads when 1000 or more layouts are pending; smaller documents stay on one thread.
+- **No teardown**: the parsed document is leaked at the end of the layout (the process exits right after).
+- **The executable's location matters.** On Docker Desktop a binary run from a bind mount is paged in through virtiofs and starts much slower than one inside the image; put the binary in the image (`COPY --from=ghcr.io/fellipesg/htmlpdf`), not on a mount.
 
 ## Building and testing
 
@@ -208,5 +206,5 @@ Tests: `src/*.rs` unit tests (options, generic-family rewriting, embedded font r
 
 ## Behaviour of fulgur 0.41 this tool had to account for
 
-- (Before the Blitz 0.3 engine) the engine printed HTML parse errors with `println!`, on **stdout**; it no longer does. htmlpdf redirects fd 1 into a pipe while rendering and turns each line into an `engine` diagnostic, not stderr as `benchmarks/NOTES.md` first recorded.
+- (Before the Blitz 0.3 engine) the engine printed HTML parse errors with `println!`, on **stdout**; it no longer does. htmlpdf redirects fd 1 into a pipe while rendering and turns each line into an `engine` diagnostic.
 - `AssetBundle` rejects keys over 4 KiB and files over 64 MiB; those surface as `engine` warnings (log records) or `asset_too_large`.

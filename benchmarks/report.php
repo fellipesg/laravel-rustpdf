@@ -3,7 +3,6 @@
  * results/*.json  ->  RESULTS.md   (runs inside the container; plain PHP, no dependencies)
  *
  * Environment details come from HOST_* env vars set by run.sh (and are cached in results/env.json).
- * Hand-written visual findings live in visual-findings.md and are included verbatim.
  */
 declare(strict_types=1);
 
@@ -284,7 +283,7 @@ foreach ($fixtures as $fx => $title) {
         fmt($f['rss_mb'], 0), fmt($h['rss_mb'], 0), $f['pages'] ?? '-', $h['pages'] ?? '-', fmt($f['size_kb'], 0), fmt($h['size_kb'], 0));
 }
 $md .= "\nWall times of a few tens of milliseconds are dominated by process start-up and noise (3 runs, median); the large fixtures show the real overhead. "
-    . "fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops (see the visual findings). htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.\n\n";
+    . "fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops. htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.\n\n";
 
 // ---- montages ---------------------------------------------------------------------------------------
 $md .= "## Visual comparison (page 1, 72 dpi: Chrome | dompdf | wkhtmltopdf | htmlpdf; fulgur-cli is in the tables but not drawn)\n\n";
@@ -303,10 +302,8 @@ foreach ($fixtures as $fx => $title) {
         $md .= "htmlpdf stderr: {$h['stderr_lines']} JSON diagnostic line(s) (" . implode(', ', array_map(fn ($k, $v) => "`$k` x$v", array_keys($codes), $codes)) . "); the PDF is the only thing on stdout.\n\n";
     }
 }
-if (is_file("$root/visual-findings.md")) {
-    $md .= trim((string) file_get_contents("$root/visual-findings.md")) . "\n\n";
-}
-$md .= "## Reproduce\n\n```bash\nbash benchmarks/run.sh            # everything\nbash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept\n```\n\nSee `benchmarks/NOTES.md` for methodology, fulgur behaviour notes and known limitations.\n";
+$md .= "## Reproduce\n\n```bash\nbash benchmarks/run.sh            # everything\nbash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept\n```
+";
 
 file_put_contents("$root/RESULTS.md", $md);
 echo "RESULTS.md written (" . strlen($md) . " bytes)\n";
