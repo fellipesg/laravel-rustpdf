@@ -2,19 +2,18 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.5.0 — 2026-12-14
 
-### Batch mode: `htmlpdf batch` and `Pdf::batch()`
+Batch mode: many documents from one invocation.
 
-Many documents from one invocation, so the process start, the binary page-in and the allocator warm-up are paid once, and `--jobs N` documents render in parallel.
+Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf`
 
-- **CLI.** `htmlpdf batch [--jobs <n>]` reads jobs as JSON Lines on stdin (`id`, `input` or `html`, `output`, `options`, `strict`) and writes one JSON result line per job to stdout, in completion order (`id`, `ok`, `output`, `bytes`, `ms`, `warnings`, or `error` with `code`, `message`, `exit`). A failing job does not stop the others. Exit code `0` when all succeed, new code `6` when any failed. Protocol and details: `rust/README.md`, "Batch mode".
-- **Same bytes.** Each document goes through the same function as `htmlpdf render`, so its PDF is byte-identical to the single-document run (tests in `rust/tests/batch.rs`).
-- **Parallelism by processes.** `--jobs` (default: the CPU count) re-executes the binary as workers, because Stylo's traversal lock is process-global and the output capture redirects fd 1. A worker that dies fails only its in-flight job (`worker_failed`) and is replaced.
-- **Memory.** One-shot renders still leak the document (fast exit); batch workers drop each one (`fulgur_blitz::engine::set_leak_documents(false)`, patched `fulgur-blitz`, diff regenerated), so memory stays bounded.
-- **Speed.** Several documents per process pay the start-up once; with `--jobs`, workers run in parallel, which is where most of the gain is.
-- **Laravel.** `Pdf::batch()` (or `$pdf->batch()`) returns a `RustPdf\Batch`: `addView()`, `addHtml()`, `addFile()`, `addMany()`, the usual `setPaper()` / `setOptions()` / `collapseAdjacentBreaks()` defaults for every document, `jobs()`, `timeout()`, `run()`. `run()` returns a `BatchResult` of `BatchItemResult`s in the order added, with per-document warnings and errors; `throwIfFailed()` raises one `RenderException` naming every failed document. One process, PDFs written to files by the binary.
-- `Renderer::batch()` is the low-level call; `tests/fixtures/fake-htmlpdf` understands `batch`.
+### Added
+
+- `htmlpdf batch [--jobs <n>]` reads jobs as JSON Lines on stdin (`id`, `input` or `html`, `output`, `options`, `strict`) and writes one JSON result line per job to stdout, in completion order. A failing job does not stop the others. Exit code `0` when all succeed, new code `6` when any failed. Details: `rust/README.md`, "Batch mode".
+- Each document is rendered as `htmlpdf render` would: the PDF is byte-identical to the single-document run.
+- `--jobs` (default: the CPU count) renders documents in parallel, one worker process each. A worker that dies fails only its in-flight job and is replaced. Memory stays bounded however many documents a batch holds.
+- Laravel: `Pdf::batch()` returns a `RustPdf\Batch` with `addView()`, `addHtml()`, `addFile()`, `addMany()`, the usual paper and option defaults, `jobs()`, `timeout()` and `run()`. `run()` returns a `BatchResult` with one `BatchItemResult` per document, in the order added, carrying warnings and errors; `throwIfFailed()` raises one `RenderException` naming every failed document.
 
 ## 0.4.0 — 2026-12-14
 
