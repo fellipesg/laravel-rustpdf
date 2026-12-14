@@ -2,9 +2,11 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.4.0 — 2026-12-14
 
 Moves the engine from Blitz 0.2 to **Blitz 0.3.0-beta.7** (Stylo 0.25, Taffy 0.16, Parley 0.14; a pre-release) so that `float` is laid out by the engine instead of by a narrow shim. fulgur 0.41 has no Blitz 0.3 release, so `fulgur-blitz` and `blitz-dom` are vendored and ported (`rust/patches/README.md`, `rust/patches/BLITZ-0.3-PORT.md`). Re-check the PDFs of documents that use floats, tables or inline-blocks before upgrading.
+
+Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.4 /htmlpdf /usr/local/bin/htmlpdf`
 
 ### Faster startup and style resolution (same PDFs)
 
