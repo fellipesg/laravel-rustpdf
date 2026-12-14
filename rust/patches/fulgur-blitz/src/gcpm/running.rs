@@ -3,6 +3,7 @@
 //! Manages running elements extracted from the DOM via `position: running(name)`.
 //! These elements are serialized to HTML and stored for later re-layout in margin boxes.
 
+use blitz_dom::NodeId;
 use std::collections::BTreeMap;
 
 /// A single running element assignment, identified by a numeric instance id.
@@ -25,7 +26,7 @@ struct RunningInstance {
 /// index into `instances`.
 pub struct RunningElementStore {
     instances: Vec<RunningInstance>,
-    node_to_instance: BTreeMap<usize, usize>,
+    node_to_instance: BTreeMap<NodeId, usize>,
 }
 
 impl RunningElementStore {
@@ -41,7 +42,7 @@ impl RunningElementStore {
     /// Invariant: each `node_id` is registered at most once, guaranteed by
     /// `RunningElementPass::walk_tree` not recursing into running element
     /// subtrees.
-    pub fn register(&mut self, node_id: usize, name: String, html: String) -> usize {
+    pub fn register(&mut self, node_id: NodeId, name: String, html: String) -> usize {
         let id = self.instances.len();
         self.instances.push(RunningInstance { name, html });
         self.node_to_instance.insert(node_id, id);
@@ -49,7 +50,7 @@ impl RunningElementStore {
     }
 
     /// Look up the instance_id assigned to a DOM node, if any.
-    pub fn instance_for_node(&self, node_id: usize) -> Option<usize> {
+    pub fn instance_for_node(&self, node_id: NodeId) -> Option<usize> {
         self.node_to_instance.get(&node_id).copied()
     }
 
@@ -82,7 +83,7 @@ impl RunningElementStore {
 /// Used to extract running elements for re-layout in margin boxes.
 /// Does not serialize computed styles as inline styles — the CSS cascade
 /// handles styling in the re-layout pass.
-pub fn serialize_node(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
+pub fn serialize_node(doc: &blitz_dom::BaseDocument, node_id: NodeId) -> String {
     let mut output = String::new();
     write_node(doc, node_id, &mut output, 0, false);
     output
@@ -90,7 +91,7 @@ pub fn serialize_node(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
 
 fn write_node(
     doc: &blitz_dom::BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     writer: &mut String,
     depth: usize,
     in_raw_text: bool,
@@ -114,7 +115,7 @@ fn write_node(
             }
         }
         NodeData::Element(elem) => {
-            let tag = elem.name.local.as_ref();
+            let tag = (&*elem.name.local);
             let has_children = !node.children.is_empty();
 
             writer.push('<');
@@ -122,7 +123,7 @@ fn write_node(
 
             for attr in elem.attrs() {
                 writer.push(' ');
-                writer.push_str(attr.name.local.as_ref());
+                writer.push_str((&*attr.name.local));
                 writer.push_str("=\"");
                 escape_attribute_value(&attr.value, writer);
                 writer.push('"');
@@ -176,7 +177,7 @@ fn write_node(
 fn is_raw_text_element(elem: &blitz_dom::node::ElementData) -> bool {
     elem.name.ns == blitz_dom::ns!(html)
         && matches!(
-            elem.name.local.as_ref(),
+            (&*elem.name.local),
             "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext"
         )
 }
@@ -198,7 +199,7 @@ fn accepts_self_closing(elem: &blitz_dom::node::ElementData) -> bool {
         return true;
     }
     matches!(
-        elem.name.local.as_ref(),
+        (&*elem.name.local),
         "area"
             | "base"
             | "br"
@@ -314,16 +315,16 @@ mod tests {
 
     fn find_first_tag(
         doc: &blitz_dom::BaseDocument,
-        node_id: usize,
+        node_id: NodeId,
         tag: &str,
         depth: usize,
-    ) -> Option<usize> {
+    ) -> Option<NodeId> {
         if depth >= crate::MAX_DOM_DEPTH {
             return None;
         }
         let node = doc.get_node(node_id)?;
         if let Some(elem) = node.element_data() {
-            if elem.name.local.as_ref() == tag {
+            if (&*elem.name.local) == tag {
                 return Some(node_id);
             }
         }

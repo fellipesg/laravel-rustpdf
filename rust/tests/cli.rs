@@ -205,15 +205,35 @@ fn unknown_and_unsupported_options_warn_and_do_not_fail() {
 
 #[test]
 fn engine_messages_never_reach_stdout_and_become_engine_warnings() {
-    // Misnested tags make html5ever report a parse error, which fulgur prints with println!.
+    // fulgur 0.41 on Blitz 0.2 printed html5ever parse errors with println! ("ERROR: ..."), which would have
+    // corrupted a PDF on stdout; render.rs redirects fd 1 and turns every line into an `engine` warning.
+    // Blitz 0.3 no longer prints parse errors at all (like a browser), so misnested markup now produces
+    // no message; what stays guaranteed is that nothing but the PDF reaches stdout and that any line the
+    // engine does print would be reported as an `engine` warning (the capture is unchanged).
     let html = "<!DOCTYPE html><html><body><p><b>unclosed <i>mixed</b> up</i></p></div></body></html>";
     let o = render_html(html, &base_options());
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(o.is_pdf(), "stdout must start with the PDF, not engine text");
     assert!(!String::from_utf8_lossy(&o.stdout).contains("ERROR:"));
-    let engine = o.find("engine").expect("the engine parse error is reported");
-    assert_eq!(engine["level"], "warn");
-    assert!(engine["message"].as_str().unwrap().starts_with("ERROR: "), "original text is kept: {engine}");
+    for engine in o.diagnostics().iter().filter(|d| d["code"] == "engine") {
+        assert_eq!(engine["level"], "warn");
+    }
+}
+
+/// A `<link rel="stylesheet">` that cannot be read (no `base_path`, or a file that is not there) must not
+/// stop the document from being laid out: Blitz 0.3 holds layout back while a linked stylesheet is
+/// pending, and every refused fetch has to be answered (the benchmark fixtures `link` and `tailwind`
+/// rendered an empty page).
+#[test]
+fn an_unreadable_linked_stylesheet_does_not_blank_the_page() {
+    let html = r#"<html><head><link rel="stylesheet" href="css/app.css"></head><body><p>Texto visivel</p></body></html>"#;
+    let o = render_html(html, &json!({}));
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(page_texts(&o.stdout)[0].contains("Texto visivel"), "{:?}", page_texts(&o.stdout));
+    let o = render_html(html, &json!({"base_path": fixtures().to_str().unwrap()}));
+    assert!(page_texts(&o.stdout)[0].contains("Texto visivel"));
+    let o = render_html(&html.replace("css/app.css", "css/nope.css"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    assert!(page_texts(&o.stdout)[0].contains("Texto visivel"));
 }
 
 #[test]

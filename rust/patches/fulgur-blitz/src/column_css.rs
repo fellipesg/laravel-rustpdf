@@ -42,11 +42,12 @@
 //!   remain invalid — none of them make sense as a sub-point border width
 //!   without consulting the surrounding box.
 
+use blitz_dom::NodeId;
 use std::collections::BTreeMap;
 
 use cssparser::{
     AtRuleParser, BasicParseErrorKind, CowRcStr, DeclarationParser, ParseError, Parser,
-    ParserInput, QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
+    QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
     color::{parse_hash_color, parse_named_color},
 };
 
@@ -182,7 +183,7 @@ impl ColumnStyleProps {
 /// over `HashMap` so iteration order is deterministic — even though this
 /// table is only consulted during draw setup (never serialised directly),
 /// determinism is a project-wide invariant (see `CLAUDE.md`).
-pub(crate) type ColumnStyleTable = BTreeMap<usize, ColumnStyleProps>;
+pub(crate) type ColumnStyleTable = BTreeMap<NodeId, ColumnStyleProps>;
 
 /// A single parsed stylesheet rule: one or more selectors and the properties
 /// that apply when any of them matches.
@@ -263,13 +264,13 @@ fn length_to_pt(value: f32, unit: &str) -> Option<f32> {
 /// `px`/`pt`/`em` exclusively in practice; folding more units here would
 /// just give inconsistent renders between the multicol rule and the rest
 /// of the border model.
-fn parse_length<'i>(input: &mut Parser<'i, '_>) -> Result<f32, ParseError<'i, ()>> {
+fn parse_length<'i>(input: &mut Parser<'i>) -> Result<f32, ParseError<()>> {
     let token = input.next()?.clone();
     match token {
         Token::Dimension { value, unit, .. } => length_to_pt(value, &unit)
-            .ok_or_else(|| input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+            .ok_or_else(|| ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
         Token::Number { value: 0.0, .. } => Ok(0.0),
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
@@ -286,9 +287,9 @@ fn parse_length<'i>(input: &mut Parser<'i, '_>) -> Result<f32, ParseError<'i, ()
 /// lives in a separate `cssparser-color` crate. Adding that dependency is
 /// out of scope for this targeted fix (hard-constrained to this file), so
 /// we implement the two functional forms directly on top of the tokenizer.
-fn parse_color<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<'i, ()>> {
+fn parse_color<'i>(input: &mut Parser<'i>) -> Result<[u8; 4], ParseError<()>> {
     let token = input.next()?.clone();
-    let err = || input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid);
+    let err = || ParseError::<()>::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid);
     match token {
         Token::IDHash(ref s) | Token::Hash(ref s) => {
             let (r, g, b, a) = parse_hash_color(s.as_bytes()).map_err(|_| err())?;
@@ -317,7 +318,7 @@ fn parse_color<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<'i,
                 "hsl" | "hsla" => input.parse_nested_block(parse_hsl_args),
                 _ => return Err(err()),
             };
-            nested.map_err(|_| input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
+            nested.map_err(|_| ParseError::<()>::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid))
         }
         _ => Err(err()),
     }
@@ -326,27 +327,27 @@ fn parse_color<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<'i,
 /// Parse a single rgb/rgba channel as either an integer 0..255 number or a
 /// percentage. Clamps to `[0, 255]` on overflow, matching the CSS Color
 /// spec's "clamp on compute" rule.
-fn parse_rgb_channel<'i>(input: &mut Parser<'i, '_>) -> Result<u8, ParseError<'i, ()>> {
+fn parse_rgb_channel<'i>(input: &mut Parser<'i>) -> Result<u8, ParseError<()>> {
     let token = input.next()?.clone();
     match token {
         Token::Number { value, .. } => Ok(value.round().clamp(0.0, 255.0) as u8),
         Token::Percentage { unit_value, .. } => {
             Ok((unit_value * 255.0).round().clamp(0.0, 255.0) as u8)
         }
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
 /// Parse an alpha value as either a 0..1 number or a percentage. Scales to
 /// 0..255 and rounds. Clamps to `[0, 255]`.
-fn parse_alpha_value<'i>(input: &mut Parser<'i, '_>) -> Result<u8, ParseError<'i, ()>> {
+fn parse_alpha_value<'i>(input: &mut Parser<'i>) -> Result<u8, ParseError<()>> {
     let token = input.next()?.clone();
     match token {
         Token::Number { value, .. } => Ok((value * 255.0).round().clamp(0.0, 255.0) as u8),
         Token::Percentage { unit_value, .. } => {
             Ok((unit_value * 255.0).round().clamp(0.0, 255.0) as u8)
         }
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
@@ -354,7 +355,7 @@ fn parse_alpha_value<'i>(input: &mut Parser<'i, '_>) -> Result<u8, ParseError<'i
 /// only. Accepts `rgb(r, g, b)` or `rgb(r, g, b, a)` (alpha optional; the
 /// name distinction between `rgb` and `rgba` has not mattered since CSS
 /// Color 4).
-fn parse_rgb_args<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<'i, ()>> {
+fn parse_rgb_args<'i>(input: &mut Parser<'i>) -> Result<[u8; 4], ParseError<()>> {
     let r = parse_rgb_channel(input)?;
     input.expect_comma()?;
     let g = parse_rgb_channel(input)?;
@@ -372,20 +373,20 @@ fn parse_rgb_args<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<
 /// Parse the arguments of `hsl(...)` / `hsla(...)` — legacy comma syntax
 /// only. Hue is a number in degrees; saturation and lightness are required
 /// percentages. Converts to sRGB using the CSS Color 3 formula.
-fn parse_hsl_args<'i>(input: &mut Parser<'i, '_>) -> Result<[u8; 4], ParseError<'i, ()>> {
+fn parse_hsl_args<'i>(input: &mut Parser<'i>) -> Result<[u8; 4], ParseError<()>> {
     let hue_deg = match input.next()?.clone() {
         Token::Number { value, .. } => value,
-        _ => return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => return Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     };
     input.expect_comma()?;
     let s = match input.next()?.clone() {
         Token::Percentage { unit_value, .. } => unit_value.clamp(0.0, 1.0),
-        _ => return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => return Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     };
     input.expect_comma()?;
     let l = match input.next()?.clone() {
         Token::Percentage { unit_value, .. } => unit_value.clamp(0.0, 1.0),
-        _ => return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => return Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     };
     let a = if input.try_parse(|i| i.expect_comma()).is_ok() {
         parse_alpha_value(input)?
@@ -459,15 +460,15 @@ fn parse_rule_style_ident(ident: &str) -> Option<ColumnRuleStyle> {
 }
 
 fn parse_column_fill_value<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<ColumnFill, ParseError<'i, ()>> {
+    input: &mut Parser<'i>,
+) -> Result<ColumnFill, ParseError<()>> {
     let ident = input.expect_ident()?.clone();
     if ident.eq_ignore_ascii_case("auto") {
         Ok(ColumnFill::Auto)
     } else if ident.eq_ignore_ascii_case("balance") {
         Ok(ColumnFill::Balance)
     } else {
-        Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid))
+        Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid))
     }
 }
 
@@ -476,35 +477,35 @@ fn parse_column_fill_value<'i>(
 /// `auto` as `BreakInside::Auto`. Other idents (`avoid-region`,
 /// `left`, `right`, typos …) drop the declaration so siblings still apply.
 fn parse_break_inside_value<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<BreakInside, ParseError<'i, ()>> {
+    input: &mut Parser<'i>,
+) -> Result<BreakInside, ParseError<()>> {
     let ident = input.expect_ident()?.clone();
     match ident.as_ref().to_ascii_lowercase().as_str() {
         "avoid" | "avoid-page" | "avoid-column" => Ok(BreakInside::Avoid),
         "auto" => Ok(BreakInside::Auto),
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
 fn parse_break_after_value<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<BreakAfter, ParseError<'i, ()>> {
+    input: &mut Parser<'i>,
+) -> Result<BreakAfter, ParseError<()>> {
     let ident = input.expect_ident()?.clone();
     match ident.as_ref().to_ascii_lowercase().as_str() {
         "always" | "page" | "left" | "right" | "recto" | "verso" => Ok(BreakAfter::Page),
         "auto" => Ok(BreakAfter::Auto),
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
 fn parse_break_before_value<'i>(
-    input: &mut Parser<'i, '_>,
-) -> Result<BreakBefore, ParseError<'i, ()>> {
+    input: &mut Parser<'i>,
+) -> Result<BreakBefore, ParseError<()>> {
     let ident = input.expect_ident()?.clone();
     match ident.as_ref().to_ascii_lowercase().as_str() {
         "always" | "page" | "left" | "right" | "recto" | "verso" => Ok(BreakBefore::Page),
         "auto" => Ok(BreakBefore::Auto),
-        _ => Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid)),
+        _ => Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid)),
     }
 }
 
@@ -514,7 +515,7 @@ fn parse_break_before_value<'i>(
 /// Anything else (numbers, function calls, multiple tokens) drops the
 /// declaration silently per the project-wide "no panic on bad CSS"
 /// invariant.
-fn parse_page_value<'i>(input: &mut Parser<'i, '_>) -> Result<PageName, ParseError<'i, ()>> {
+fn parse_page_value<'i>(input: &mut Parser<'i>) -> Result<PageName, ParseError<()>> {
     let ident = input.expect_ident()?.clone();
     let s = ident.as_ref();
     if s.eq_ignore_ascii_case("auto") {
@@ -529,7 +530,7 @@ fn parse_page_value<'i>(input: &mut Parser<'i, '_>) -> Result<PageName, ParseErr
             lower.as_str(),
             "inherit" | "initial" | "unset" | "revert" | "revert-layer"
         ) {
-            Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid))
+            Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid))
         } else {
             // Bound the retained name length: a CSS `<custom-ident>` is
             // unbounded and this string is cloned into the column style table
@@ -565,9 +566,9 @@ fn parse_page_value<'i>(input: &mut Parser<'i, '_>) -> Result<PageName, ParseErr
 /// `parse_value` the tokens up to the `;`, `!important` included, so `page-break-inside: avoid !important`
 /// (every rule of the real-world previews) failed the exhaustion check and was dropped.
 fn parse_entirely_with_important<'i, 't, T>(
-    input: &mut Parser<'i, 't>,
-    f: impl for<'a> FnOnce(&mut Parser<'i, 'a>) -> Result<T, ParseError<'i, ()>>,
-) -> Result<T, ParseError<'i, ()>> {
+    input: &mut Parser<'i>,
+    f: impl for<'a> FnOnce(&mut Parser<'i>) -> Result<T, ParseError<()>>,
+) -> Result<T, ParseError<()>> {
     input.parse_entirely(|input| {
         let v = f(input)?;
         let _ = input.try_parse(cssparser::parse_important);
@@ -577,8 +578,7 @@ fn parse_entirely_with_important<'i, 't, T>(
 
 pub(crate) fn parse_declaration_block(css: &str) -> ColumnStyleProps {
     let mut props = ColumnStyleProps::default();
-    let mut input = ParserInput::new(css);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(css);
 
     let mut decl_parser = ColumnDeclParser { props: &mut props };
     // `RuleBodyParser` walks `decl; decl; decl;` and feeds each declaration
@@ -600,12 +600,12 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
     type Declaration = ();
     type Error = ();
 
-    fn parse_value<'t>(
+    fn parse_value(
         &mut self,
         name: CowRcStr<'i>,
-        input: &mut Parser<'i, 't>,
+        input: &mut Parser<'i>,
         _decl_start: &cssparser::ParserState,
-    ) -> Result<(), ParseError<'i, ()>> {
+    ) -> Result<(), ParseError<()>> {
         if name.eq_ignore_ascii_case("column-rule") {
             if let Some(spec) = parse_column_rule_shorthand(input) {
                 // A shorthand with `style: None` is equivalent to "don't
@@ -623,7 +623,7 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
             let result = input.parse_entirely(|input| {
                 let ident = input.expect_ident()?.clone();
                 parse_rule_style_ident(&ident)
-                    .ok_or_else(|| input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
+                    .ok_or_else(|| ParseError::<()>::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid))
             });
             if let Ok(style) = result {
                 let mut spec = self.props.rule.unwrap_or_default();
@@ -672,7 +672,7 @@ impl<'i, 'a> DeclarationParser<'i> for ColumnDeclParser<'a> {
         } else if name.eq_ignore_ascii_case("-htmlpdf-collapse-adjacent-breaks") {
             if let Ok(v) = input.parse_entirely(|input| {
                 let n = input.expect_integer()?;
-                Ok::<_, ParseError<'i, ()>>(n != 0)
+                Ok::<_, ParseError<()>>(n != 0)
             }) {
                 self.props.collapse_adjacent_breaks = Some(v);
             }
@@ -710,7 +710,7 @@ impl<'i, 'a> RuleBodyItemParser<'i, (), ()> for ColumnDeclParser<'a> {
 /// — per CSS rules a malformed shorthand is "ignored entirely" and we
 /// mirror that strict behaviour. Missing components fall back to the
 /// defaults in [`ColumnRuleSpec::default`].
-fn parse_column_rule_shorthand(input: &mut Parser<'_, '_>) -> Option<ColumnRuleSpec> {
+fn parse_column_rule_shorthand(input: &mut Parser<'_>) -> Option<ColumnRuleSpec> {
     let mut width: Option<f32> = None;
     let mut style: Option<ColumnRuleStyle> = None;
     let mut color: Option<[u8; 4]> = None;
@@ -736,7 +736,7 @@ fn parse_column_rule_shorthand(input: &mut Parser<'_, '_>) -> Option<ColumnRuleS
             let parsed = input.try_parse(|input| {
                 let ident = input.expect_ident()?.clone();
                 parse_rule_style_ident(&ident)
-                    .ok_or_else(|| input.new_error::<()>(BasicParseErrorKind::QualifiedRuleInvalid))
+                    .ok_or_else(|| ParseError::<()>::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid))
             });
             if let Ok(s) = parsed {
                 style = Some(s);
@@ -785,8 +785,7 @@ fn parse_column_rule_shorthand(input: &mut Parser<'_, '_>) -> Option<ColumnRuleS
 /// discipline the whole rule is dropped silently so authors do not get a
 /// half-applied result. The adjacent-sibling combinator (`+`) is supported.
 pub(crate) fn parse_selector_list(input: &str) -> Vec<ComplexSelector> {
-    let mut parser_input = ParserInput::new(input);
-    let mut parser = Parser::new(&mut parser_input);
+    let mut parser = Parser::new(input);
 
     let mut selectors: Vec<ComplexSelector> = Vec::new();
     let mut current = CompoundSelector::default();
@@ -895,7 +894,7 @@ fn matches_compound(sel: &CompoundSelector, node: &blitz_dom::Node) -> bool {
     }
     sel.parts.iter().all(|part| match part {
         SimpleSelector::Universal => true,
-        SimpleSelector::Type(tag) => elem.name.local.as_ref().eq_ignore_ascii_case(tag),
+        SimpleSelector::Type(tag) => (&*elem.name.local).eq_ignore_ascii_case(tag),
         SimpleSelector::Class(want) => crate::blitz_adapter::get_attr(elem, "class")
             .is_some_and(|classes| classes.split_whitespace().any(|c| c == want)),
         SimpleSelector::Id(want) => {
@@ -1001,8 +1000,7 @@ fn previous_element_sibling<'a>(
 /// to save memory.
 pub(crate) fn parse_stylesheet(source: &str) -> Vec<StyleRule> {
     let mut rules = Vec::new();
-    let mut input = ParserInput::new(source);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(source);
 
     let mut sheet = SheetParser { rules: &mut rules };
     let iter = StyleSheetParser::new(&mut parser, &mut sheet);
@@ -1021,15 +1019,15 @@ impl<'i, 'a> AtRuleParser<'i> for SheetParser<'a> {
     type AtRule = ();
     type Error = ();
 
-    fn parse_prelude<'t>(
+    fn parse_prelude(
         &mut self,
         name: CowRcStr<'i>,
-        input: &mut Parser<'i, 't>,
-    ) -> Result<Self::Prelude, ParseError<'i, ()>> {
+        input: &mut Parser<'i>,
+    ) -> Result<Self::Prelude, ParseError<()>> {
         // Terminate every at-rule at the prelude — `StyleSheetParser` will
         // then skip the associated block. GCPM's parser takes `@page` but
         // we are strictly after qualified rules.
-        Err(input.new_error(BasicParseErrorKind::AtRuleInvalid(name)))
+        Err(ParseError::from_basic_kind(BasicParseErrorKind::AtRuleInvalid))
     }
 }
 
@@ -1038,10 +1036,10 @@ impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
     type QualifiedRule = ();
     type Error = ();
 
-    fn parse_prelude<'t>(
+    fn parse_prelude(
         &mut self,
-        input: &mut Parser<'i, 't>,
-    ) -> Result<Self::Prelude, ParseError<'i, ()>> {
+        input: &mut Parser<'i>,
+    ) -> Result<Self::Prelude, ParseError<()>> {
         // Slice out the raw selector text and hand it to the standalone
         // selector parser. This keeps cssparser's error recovery simple:
         // on an unsupported selector we return an empty list, which the
@@ -1066,19 +1064,19 @@ impl<'i, 'a> QualifiedRuleParser<'i> for SheetParser<'a> {
                 })
                 .collect();
             if chains.iter().any(|c| c.len() < 2) {
-                return Err(input.new_error(BasicParseErrorKind::QualifiedRuleInvalid));
+                return Err(ParseError::from_basic_kind(BasicParseErrorKind::QualifiedRuleInvalid));
             }
             return Ok((Vec::new(), chains));
         }
         Ok((selectors, Vec::new()))
     }
 
-    fn parse_block<'t>(
+    fn parse_block(
         &mut self,
         (selectors, descendants): Self::Prelude,
         _start: &cssparser::ParserState,
-        input: &mut Parser<'i, 't>,
-    ) -> Result<Self::QualifiedRule, ParseError<'i, ()>> {
+        input: &mut Parser<'i>,
+    ) -> Result<Self::QualifiedRule, ParseError<()>> {
         let mut props = ColumnStyleProps::default();
         let mut decl_parser = ColumnDeclParser { props: &mut props };
         let iter = RuleBodyParser::new(input, &mut decl_parser);
@@ -1122,8 +1120,8 @@ pub(crate) fn build_column_style_table(
 /// the marker value is never observed and the result is unchanged.
 fn walk(
     doc: &blitz_html::HtmlDocument,
-    node_id: usize,
-    previous_element_sibling_id: Option<usize>,
+    node_id: NodeId,
+    previous_element_sibling_id: Option<NodeId>,
     rules: &[StyleRule],
     table: &mut ColumnStyleTable,
     depth: usize,
@@ -1484,17 +1482,17 @@ mod tests {
         crate::blitz_adapter::parse(html, 400.0, &[])
     }
 
-    fn find_node_with<F>(doc: &blitz_html::HtmlDocument, pred: F) -> Option<usize>
+    fn find_node_with<F>(doc: &blitz_html::HtmlDocument, pred: F) -> Option<NodeId>
     where
         F: Fn(&blitz_dom::Node) -> bool + Copy,
     {
         let root = doc.root_element();
         fn rec<F: Fn(&blitz_dom::Node) -> bool + Copy>(
             doc: &blitz_html::HtmlDocument,
-            id: usize,
+            id: NodeId,
             depth: usize,
             pred: F,
-        ) -> Option<usize> {
+        ) -> Option<NodeId> {
             if depth > 64 {
                 return None;
             }
@@ -1513,15 +1511,15 @@ mod tests {
     }
 
     /// Collect every node id (in document order) whose node satisfies `pred`.
-    fn collect_in_document_order<F>(doc: &blitz_html::HtmlDocument, pred: F) -> Vec<usize>
+    fn collect_in_document_order<F>(doc: &blitz_html::HtmlDocument, pred: F) -> Vec<NodeId>
     where
         F: Fn(&blitz_dom::Node) -> bool + Copy,
     {
         fn rec<F: Fn(&blitz_dom::Node) -> bool + Copy>(
             doc: &blitz_html::HtmlDocument,
-            id: usize,
+            id: NodeId,
             pred: F,
-            out: &mut Vec<usize>,
+            out: &mut Vec<NodeId>,
         ) {
             let Some(node) = doc.get_node(id) else {
                 return;
@@ -1548,7 +1546,7 @@ mod tests {
         );
         let div_id = find_node_with(&doc, |n| {
             n.element_data()
-                .is_some_and(|e| e.name.local.as_ref() == "div")
+                .is_some_and(|e| (&*e.name.local) == "div")
         })
         .expect("div");
         let div = doc.get_node(div_id).unwrap();
@@ -1585,7 +1583,7 @@ mod tests {
         let doc = build_doc("<html><body><span></span></body></html>");
         let span_id = find_node_with(&doc, |n| {
             n.element_data()
-                .is_some_and(|e| e.name.local.as_ref() == "span")
+                .is_some_and(|e| (&*e.name.local) == "span")
         })
         .expect("span");
         let span = doc.get_node(span_id).unwrap();
@@ -1745,7 +1743,7 @@ mod tests {
 
         let divs = collect_in_document_order(&doc, |n| {
             n.element_data()
-                .is_some_and(|e| e.name.local.as_ref() == "div")
+                .is_some_and(|e| (&*e.name.local) == "div")
         });
         assert_eq!(divs.len(), N, "all {N} divs must be present in the DOM");
 
@@ -1900,7 +1898,7 @@ mod tests {
 
         let div_id = find_node_with(&doc, |n| {
             n.element_data()
-                .is_some_and(|e| e.name.local.as_ref() == "div")
+                .is_some_and(|e| (&*e.name.local) == "div")
         })
         .expect("div");
         let a_id = find_node_with(&doc, |n| {

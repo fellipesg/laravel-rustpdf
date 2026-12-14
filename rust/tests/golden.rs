@@ -41,9 +41,11 @@ fn font_face_family_that_differs_from_the_font_file_name_is_reported() {
     let d = o.find("font_family_mismatch").expect("mismatch reported");
     assert_eq!(d["declared"], "Brand");
     assert_eq!(d["actual"][0], "Pacifico");
+    // Blitz 0.2 ignored the @font-face alias, so "Brand" fell back to DejaVu Sans. Blitz 0.3 draws with
+    // the font file named by the rule for that alias (Chrome does the same); the mismatch
+    // is still reported (htmlpdf registers the file under its own family name).
     let names = base_font_names(&o.stdout);
-    assert!(!names.iter().any(|n| n.contains("Pacifico")), "the alias does not match the Pacifico file: {names:?}");
-    assert!(names.iter().any(|n| n.ends_with("DejaVuSans")), "so the text falls back to the embedded DejaVu Sans: {names:?}");
+    assert!(names.iter().any(|n| n.contains("Pacifico")), "the @font-face alias draws with the Pacifico file: {names:?}");
 }
 
 #[test]
@@ -693,10 +695,13 @@ fn a_tall_tfoot_is_not_repeated_and_the_table_still_paginates() {
     }
 }
 
-/// A `tfoot` written before the `tbody` is laid out in place by the engine (no reordering); it stays an
-/// ordinary body group rather than being repeated, and keeps its content.
+/// A `tfoot` written before the `tbody` is displayed after it (CSS 2.1 17.5.1) and, like any `tfoot`,
+/// repeated at the bottom of every page: Chrome prints TOTAL once per page (checked with Chromium's
+/// print-to-pdf: 3 pages, 3 TOTAL). Blitz 0.2 laid it out in place and htmlpdf then treated it as an
+/// ordinary body group (one TOTAL); Blitz 0.3 reorders it, so this now matches Chrome. Every body
+/// row still appears exactly once.
 #[test]
-fn a_tfoot_before_the_tbody_stays_in_place() {
+fn a_tfoot_before_the_tbody_is_displayed_after_it_and_repeats_like_chrome() {
     let body: String = (1..=8).map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>")).collect();
     let html = format!(
         r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -706,7 +711,8 @@ fn a_tfoot_before_the_tbody_stays_in_place() {
     );
     let pdf = rendered(&html, &json!({}));
     let texts = page_texts(&pdf);
-    assert_eq!(texts.join(" ").matches("TOTAL").count(), 1, "{texts:?}");
+    assert_eq!(texts.join(" ").matches("TOTAL").count(), texts.len(), "TOTAL on every page: {texts:?}");
+    assert_eq!(texts.len(), 3, "{texts:?}");
     for i in 1..=8 {
         assert_eq!(texts.join(" ").matches(&format!("r{i}")).count(), 1, "r{i} once: {texts:?}");
     }
@@ -1041,6 +1047,43 @@ fn table_column_widths_follow_percentages_min_content_and_the_table_width() {
     widths_are(&band(&rects, 6, 0), &[100.0, 509.1, 190.9]);
     widths_are(&band(&rects, 7, 0), &[666.7, 133.3]);
     widths_are(&band(&rects, 7, 1), &[333.3, 333.3, 133.3]);
+}
+
+/// `min-width` on a table cell is a floor of its column (the real-world estimate price column has
+/// `min-width: 18rem`): without it the column was sized by its content and the cell then overflowed the
+/// table to the right, past the page edge. Chrome (`getBoundingClientRect`, 600px tables, `@page` and body
+/// margin 0, no spacing / padding): a 100px column next to a `min-width: 300px` one: 150 / 450 (the surplus is
+/// shared in proportion to max-content); `min-width: 18rem` (288px) on the first of three columns holding
+/// 10 / 50 / 150px: 354.1 / 61.5 / 184.4.
+#[test]
+fn a_cell_min_width_is_a_floor_of_its_column() {
+    let html = r#"<!DOCTYPE html><html><head><style>
+        @page { margin: 0 } body { margin: 0 } table { border-spacing: 0; margin: 0 0 10px 0 } td { padding: 0; height: 20px }
+        td:nth-child(1){background:#f00} td:nth-child(2){background:#0f0} td:nth-child(3){background:#00f}
+        div { height: 20px }
+        </style></head><body>
+        <table style="width:600px"><tr><td><div style="width:100px"></div></td><td style="min-width:300px"><div style="width:20px"></div></td></tr></table>
+        <table style="width:600px"><tr><td style="min-width:18rem"><div style="width:10px"></div></td><td><div style="width:50px"></div></td><td><div style="width:150px"></div></td></tr></table>
+        </body></html>"#;
+    let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
+    widths_are(&band(&rects, 0, 0), &[150.0, 450.0]);
+    widths_are(&band(&rects, 1, 0), &[354.1, 61.5, 184.4]);
+}
+
+/// The last lines of a short paragraph at the end of a page: a block of 3 lines (`<br>` first) that does not
+/// fit under the bottom margin cannot be split without breaking widows / orphans (2 + 2), so Chrome moves it
+/// whole to the next page. It used to be drawn in place, its last line below the page end, where nothing is
+/// painted ("Thank you." of the real-world terms block was lost). A5, 10mm margins, 15px lines, a 711px filler.
+#[test]
+fn a_short_paragraph_that_does_not_fit_the_page_end_moves_whole_to_the_next_page() {
+    let html = r#"<!DOCTYPE html><html><head><style>@page{size:A5;margin:10mm} body{margin:0;font:12px/15px Arial}</style></head>
+        <body><div style="height:711px"></div><div style="margin-top:5px"><div><br>LINEa<br>LINEb</div></div><p>END</p></body></html>"#;
+    let texts = page_texts(&rendered(html, &json!({})));
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    for w in ["LINEa", "LINEb", "END"] {
+        assert_eq!(texts.join(" ").matches(w).count(), 1, "{w} once: {texts:?}");
+    }
+    assert!(texts[1].contains("LINEa") && texts[1].contains("LINEb"), "moved whole (Chrome): {texts:?}");
 }
 
 /// An element with `position: running(name)` is taken out of the flow (CSS GCPM): the text after it
@@ -1538,19 +1581,20 @@ fn a_float_left_box_has_its_block_neighbour_on_its_right() {
 
 /// Left floats first, right floats at the end (the first in the source is the outermost), in-flow text
 /// between them on the same line. Chrome (300px): L at 0, R1 right edge 300, R2 right edge at R1's left.
+/// (Real float layout since Blitz 0.3: the text before and after the left float are two runs.)
 #[test]
 fn left_and_right_floats_and_the_text_between_them_share_a_line() {
     let html = float_page(
         r#"<div style="width:300px">mid text <span style="float:left;width:40px">LEFT</span> more <span style="float:right">R1</span><span style="float:right">R2</span></div>"#,
     );
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
-    assert_eq!(runs.len(), 4, "{runs:?}");
+    assert_eq!(runs.len(), 5, "{runs:?}");
     let base = runs[0].baseline_from_top;
     assert!(runs.iter().all(|r| (r.baseline_from_top - base).abs() < 1.0), "one line: {runs:?}");
-    // Left to right: L, the in-flow text, R2, R1.
+    // Left to right: L, "mid text", "more", R2, R1.
     assert!(runs[0].x < 1.0, "L at the left edge: {runs:?}");
     assert!((runs[1].x - 30.0).abs() < 1.0, "the text starts after the 40px (30pt) float: {runs:?}");
-    let (r2, r1) = (&runs[2], &runs[3]);
+    let (r2, r1) = (&runs[3], &runs[4]);
     assert!((r1.x + r1.width - 225.0).abs() < 1.5, "R1 ends at the right edge: {runs:?}");
     assert!((r2.x + r2.width - r1.x).abs() < 3.0, "R2 touches R1's left side: {runs:?}");
 }
@@ -1588,21 +1632,241 @@ fn a_row_group_outside_a_table_ignores_its_padding_border_and_margin() {
     assert!((runs[1].x - 12.0).abs() < 1.0, "BODY under HEAD: {runs:?}");
 }
 
-/// Floats that do not fit in one row, and a `clear` inside the container, are not laid out as a row: they
-/// stay as they were (blocks one under the other); nothing is lost or overlaps.
+/// Floats that do not fit beside each other wrap to the next line, and `clear` moves a block below them.
+/// Chrome (`pdftotext -layout`): line 1 `WIDE1 ... text`, line 2 `WIDE2 ... RIGHT`, line 3 `CLEARED`. The second
+/// container starts at the top again (the floats of the first one do not give it height), so its text
+/// flows beside WIDE1 (x = 150pt) and its right float cannot go above WIDE2.
 #[test]
-fn floats_that_do_not_fit_one_row_or_that_clear_stay_stacked() {
+fn floats_that_do_not_fit_one_row_wrap_and_clear_moves_below() {
     let html = float_page(
         r#"<div style="width:300px"><div style="float:left;width:200px">WIDE1</div><div style="float:left;width:200px">WIDE2</div></div>
         <div style="width:300px"><span style="float:right">RIGHT</span>text<div style="clear:both">CLEARED</div></div>"#,
     );
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 5, "{runs:?}");
-    // WIDE1 above WIDE2, same x.
-    assert!(runs[1].baseline_from_top > runs[0].baseline_from_top + 8.0 && (runs[1].x - runs[0].x).abs() < 1.0, "{runs:?}");
-    // The cleared block is the last line.
-    let last = runs.last().unwrap();
-    assert!(runs.iter().all(|r| r.baseline_from_top <= last.baseline_from_top + 0.5), "{runs:?}");
+    let (wide1, text, wide2, right, cleared) = (&runs[0], &runs[1], &runs[2], &runs[3], &runs[4]);
+    assert!(wide1.x < 1.0 && wide2.x < 1.0 && cleared.x < 1.0, "{runs:?}");
+    assert!((text.baseline_from_top - wide1.baseline_from_top).abs() < 1.0 && (text.x - 150.0).abs() < 1.5, "text beside WIDE1: {runs:?}");
+    assert!((wide2.baseline_from_top - wide1.baseline_from_top - 10.5).abs() < 1.5, "WIDE2 one line (14px) below WIDE1: {runs:?}");
+    assert!((right.baseline_from_top - wide2.baseline_from_top).abs() < 1.0 && (right.x + right.width - 225.0).abs() < 1.5, "RIGHT on WIDE2's line at the right edge: {runs:?}");
+    assert!(cleared.baseline_from_top > wide2.baseline_from_top + 8.0, "CLEARED below the floats: {runs:?}");
+}
+
+/// Float pages measured against Chromium (`pdftotext -bbox` of its print-to-pdf, A5, 12px/15px Arial,
+/// `<br>`-separated lines so the line breaks do not depend on font widths). Lines are 11.25pt apart.
+fn float_lines_page(body: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        @page {{ size: A5; margin: 0 }} body {{ margin: 0; font: 12px/15px Arial }} p {{ margin: 0 }}
+        </style></head><body>{body}</body></html>"#
+    )
+}
+
+fn float_img(side: &str, h: u32, margin: &str) -> String {
+    format!(r#"<img src="assets/logo.png" style="float:{side};width:60px;height:{h}px;margin:{margin}">"#)
+}
+
+fn float_lines(prefix: &str, n: u32) -> String {
+    (1..=n).map(|i| format!("{prefix}{i}")).collect::<Vec<_>>().join("<br>")
+}
+
+fn float_opts() -> serde_json::Value {
+    json!({"base_path": fixtures().to_str().unwrap()})
+}
+
+fn assert_steps(runs: &[TextRun], from: usize, to: usize, step: f32) {
+    for w in runs[from..=to].windows(2) {
+        assert!((w[1].baseline_from_top - w[0].baseline_from_top - step).abs() < 0.8, "line step {step}: {runs:?}");
+    }
+}
+
+/// A paragraph beside a `float: left` image: the lines next to it (the image and its margin are 45px = 3
+/// lines tall) start after the float's margin box (70px = 52.5pt), the rest start at the left edge. Chrome:
+/// x 52.5 for LA1-LA3, 0 for LA4-LA7 and AFTER.
+#[test]
+fn text_wraps_around_a_left_float_and_resumes_below_it() {
+    let html = float_lines_page(&format!(r#"<div style="width:300px">{}<p>{}</p></div><p>AFTER</p>"#, float_img("left", 40, "0 10px 5px 0"), float_lines("LA", 7)));
+    let pdf = rendered(&html, &float_opts());
+    assert_eq!(image_count(&pdf), 1);
+    let runs = runs_in_reading_order(&pdf);
+    assert_eq!(runs.len(), 8, "{runs:?}");
+    for (i, r) in runs.iter().enumerate() {
+        let want = if i < 3 { 52.5 } else { 0.0 };
+        assert!((r.x - want).abs() < 1.0, "line {i} starts at {want}: {runs:?}");
+    }
+    assert_steps(&runs, 0, 7, 11.25);
+}
+
+/// The same with `float: right` and right-aligned text: the lines beside the image end at 230px (172.5pt),
+/// the others at the right edge of the 300px column (225pt). Chrome: 172.5 / 225.
+#[test]
+fn text_wraps_around_a_right_float_and_resumes_below_it() {
+    let html = float_lines_page(&format!(r#"<div style="width:300px;text-align:right">{}<p>{}</p></div><p>AFTER</p>"#, float_img("right", 40, "0 0 5px 10px"), float_lines("RB", 7)));
+    let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
+    assert_eq!(runs.len(), 8, "{runs:?}");
+    for (i, r) in runs.iter().take(7).enumerate() {
+        let want = if i < 3 { 172.5 } else { 225.0 };
+        assert!((r.x + r.width - want).abs() < 1.0, "line {i} ends at {want}: {runs:?}");
+    }
+    assert!(runs[7].x < 1.0, "AFTER at the left edge: {runs:?}");
+    assert_steps(&runs, 0, 7, 11.25);
+}
+
+/// `clear: both` puts the paragraph below the float even when the float is taller than the text before
+/// it (2 lines beside a 40px = 30pt image). Chrome: LC1/LC2 at x 52.5, CLEARED 18.75pt under LC2 (the
+/// float's bottom), LAST one line further.
+#[test]
+fn clear_moves_a_block_below_the_float() {
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px">{}<p>{}</p><p style="clear:both">CLEARED</p><p>LAST</p></div>"#,
+        float_img("left", 40, "0 10px 0 0"),
+        float_lines("LC", 2)
+    ));
+    let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
+    assert_eq!(runs.len(), 4, "{runs:?}");
+    assert!((runs[0].x - 52.5).abs() < 1.0 && (runs[1].x - 52.5).abs() < 1.0, "{runs:?}");
+    assert!(runs[2].x < 1.0 && runs[3].x < 1.0, "{runs:?}");
+    assert!((runs[2].baseline_from_top - runs[1].baseline_from_top - 18.75).abs() < 1.0, "CLEARED at the float's bottom: {runs:?}");
+    assert!((runs[3].baseline_from_top - runs[2].baseline_from_top - 11.25).abs() < 0.8, "{runs:?}");
+}
+
+/// Four 90px floats in a 300px column: three fit in a row (x = 0 / 67.5 / 135pt), the fourth wraps below
+/// the row (20px = 15pt lower) and `clear: both` text follows it. Chrome: rows 15pt apart.
+#[test]
+fn floats_in_a_row_wrap_to_the_next_row_when_they_do_not_fit() {
+    let boxes: String = (1..=4).map(|i| format!(r#"<div style="float:left;width:90px;height:20px;background:#ccc">F{i}</div>"#)).collect();
+    let html = float_lines_page(&format!(r#"<div style="width:300px">{boxes}<p style="clear:both">AFTERROW</p></div>"#));
+    let runs = runs_in_reading_order(&rendered(&html, &json!({})));
+    assert_eq!(runs.len(), 5, "{runs:?}");
+    for (r, x) in runs.iter().zip([0.0, 67.5, 135.0]) {
+        assert!((r.x - x).abs() < 1.0 && (r.baseline_from_top - runs[0].baseline_from_top).abs() < 0.8, "row 1: {runs:?}");
+    }
+    assert!(runs[3].x < 1.0 && (runs[3].baseline_from_top - runs[0].baseline_from_top - 15.0).abs() < 1.0, "F4 wraps: {runs:?}");
+    assert!(runs[4].x < 1.0 && (runs[4].baseline_from_top - runs[3].baseline_from_top - 15.0).abs() < 1.0, "AFTERROW below F4: {runs:?}");
+}
+
+/// A float taller (100px = 75pt) than the paragraph it sits in: the following block keeps flowing beside
+/// it until the float ends (6 lines after SHORT), then returns to the left edge. Chrome: x 52.5 for SHORT
+/// and NB1-NB6, 0 for NB7 and NB8.
+#[test]
+fn a_float_taller_than_its_paragraph_pushes_the_next_block_aside() {
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px">{}<p>SHORT</p></div><p>{}</p>"#,
+        float_img("left", 100, "0 10px 0 0"),
+        float_lines("NB", 8)
+    ));
+    let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
+    assert_eq!(runs.len(), 9, "{runs:?}");
+    for (i, r) in runs.iter().enumerate() {
+        let want = if i < 7 { 52.5 } else { 0.0 };
+        assert!((r.x - want).abs() < 1.0, "line {i} starts at {want}: {runs:?}");
+    }
+    assert_steps(&runs, 0, 8, 11.25);
+}
+
+/// Floats inside table cells: a `float: left` image in the first cell (46px = 34.5pt wide float + margin: the
+/// lines beside it start at 49.5pt, the line below it at the cell's left edge) and a `float: right` price in
+/// the second cell that ends at the right edge. Chrome: C1-C3 at x 49.5, C4 at 0, price right edge 225,
+/// the table is as tall as the cell with the 4 lines.
+#[test]
+fn floats_inside_table_cells_wrap_text_and_stay_in_their_cell() {
+    let html = float_lines_page(&format!(
+        r#"<table cellspacing="0" cellpadding="0" style="width:300px"><tr><td style="width:150px;vertical-align:top">{}{}</td><td style="vertical-align:top"><span style="float:right">$9.00</span>cell two name</td></tr></table><p>AFTERTABLE</p>"#,
+        float_img("left", 40, "0 6px 0 0"),
+        float_lines("C", 4)
+    ));
+    let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
+    assert_eq!(runs.len(), 7, "{runs:?}");
+    // First line: C1, "cell two name", "$9.00" (sorted by x: C1 first, price last).
+    assert!((runs[0].x - 49.5).abs() < 1.0, "C1 beside the float: {runs:?}");
+    let price = runs.iter().take(3).max_by(|a, b| a.x.partial_cmp(&b.x).unwrap()).unwrap();
+    assert!((price.x + price.width - 225.0).abs() < 1.5, "price at the right edge: {runs:?}");
+    assert!((runs[3].x - 49.5).abs() < 1.0 && (runs[4].x - 49.5).abs() < 1.0, "C2 and C3 beside the float: {runs:?}");
+    assert!(runs[5].x < 1.0, "C4 below the float at the cell's left edge: {runs:?}");
+    assert!((runs[6].baseline_from_top - runs[5].baseline_from_top - 11.25).abs() < 0.8 && runs[6].x < 1.0, "AFTERTABLE: {runs:?}");
+}
+
+/// A float that is a sibling of the paragraph (not inside it), near the page end. Chrome fragments the paragraph (PB1-PB6 on page 1) and moves the
+/// float to page 2, where PB7-PB12 flow beside it. fulgur's paginator treats a paragraph that holds a
+/// float as one unit: the whole paragraph (with its float) moves to page 2, so page 1 is empty. Known
+/// difference; what is checked is that nothing is lost, the lines beside the float are indented by it
+/// (8 lines = 120px) and the text after the block follows on page 2.
+#[test]
+fn a_float_near_the_page_end_moves_with_its_paragraph_to_the_next_page() {
+    let html = float_lines_page(&format!(
+        r#"<div style="height:700px"></div><div style="width:300px">{}<p>{}</p></div><p>AFTERBREAK</p>"#,
+        float_img("left", 120, "0 10px 0 0"),
+        float_lines("PB", 12)
+    ));
+    let pdf = rendered(&html, &float_opts());
+    assert_eq!(image_count(&pdf), 1);
+    let texts = page_texts(&pdf);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    for i in 1..=12 {
+        assert_eq!(texts.join(" ").matches(&format!("PB{i} ")).count(), 1, "PB{i} once: {texts:?}");
+    }
+    assert!(texts[0].trim().is_empty(), "known difference: page 1 stays empty: {texts:?}");
+    assert!(texts[1].contains("PB12") && texts[1].contains("AFTERBREAK"), "{texts:?}");
+}
+
+/// A paragraph that holds a float is split at the page end like any other paragraph (Chrome: the same line count per
+/// page as without the float, the float drawn once on page 1). It used to be one unit: a paragraph taller than a page lost
+/// its float and, shorter, moved whole. A float that sits across the page end goes to the next page with the
+/// line it is anchored to (Chrome also keeps the lines after the float on page 1; here they follow it).
+#[test]
+fn a_paragraph_holding_a_float_splits_at_the_page_end() {
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px"><p>{}{}</p></div><p>AFTERBREAK</p>"#,
+        float_img("left", 120, "0 10px 0 0"),
+        float_lines("PB", 100)
+    ));
+    let pdf = rendered(&html, &float_opts());
+    assert_eq!(image_count(&pdf), 1, "the float is drawn");
+    let texts = page_texts(&pdf);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    for i in 1..=100 {
+        assert_eq!(texts.join(" ").split_whitespace().filter(|w| *w == format!("PB{i}")).count(), 1, "PB{i} once");
+    }
+    assert!(texts[0].contains("PB1 ") && texts[0].contains("PB52 ") && !texts[0].contains("PB53 "), "{texts:?}");
+    assert!(texts[1].contains("PB100") && texts[1].contains("AFTERBREAK"), "{texts:?}");
+
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px"><p>{}{}{}</p></div><p>AFTERBREAK</p>"#,
+        float_lines("PB", 44),
+        float_img("left", 120, "0 10px 0 0"),
+        float_lines("PC", 26)
+    ));
+    let pdf = rendered(&html, &float_opts());
+    assert_eq!(image_count(&pdf), 1, "the float is drawn once");
+    let texts = page_texts(&pdf);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    let all = texts.join(" ");
+    for i in 1..=44 {
+        assert_eq!(all.split_whitespace().filter(|w| *w == format!("PB{i}")).count(), 1, "PB{i} once: {texts:?}");
+    }
+    for i in 1..=26 {
+        assert_eq!(all.split_whitespace().filter(|w| *w == format!("PC{i}")).count(), 1, "PC{i} once: {texts:?}");
+    }
+    assert!(texts[0].contains("PB1 "), "the paragraph starts on page 1: {texts:?}");
+    assert!(texts[1].contains("AFTERBREAK"), "{texts:?}");
+}
+
+/// Inline images are placed even when none of the document's font families resolves to a font (Blitz 0.3 shapes
+/// text, and so places inline boxes, only with a font; fulgur-blitz registers a blank last-resort font for
+/// that case and never draws runs set in it): no font registered at all, or only Pacifico registered while the
+/// document asks for another family. The text of such a document is still not drawn and no font reaches the
+/// PDF, as in v0.3.0.
+#[test]
+fn inline_images_are_placed_when_no_font_family_resolves() {
+    let html = r#"<html><body style="font-family: Nonexistent"><p>Texto</p><img src="assets/logo.png" width="40" height="20"> <img src="assets/photo.jpg" width="40" height="20"></body></html>"#;
+    for opts in [
+        json!({"base_path": fixtures().to_str().unwrap(), "default_fonts": false}),
+        json!({"base_path": fixtures().to_str().unwrap(), "default_fonts": false, "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]}),
+    ] {
+        let pdf = rendered(html, &opts);
+        assert_eq!(image_count(&pdf), 2, "both inline images are drawn: {opts}");
+        assert!(base_font_names(&pdf).is_empty(), "no font is embedded: {:?}", base_font_names(&pdf));
+    }
 }
 
 /// `<p>` blocks around the real-world `page-break-pdf` div: an empty block with a forced break both
@@ -1670,7 +1934,7 @@ fn collapse_adjacent_breaks_keeps_a_break_that_has_content_in_between() {
 /// Baseline distances between the rows of a three-row table.
 fn row_steps(doctype: &str, table_rule: &str) -> Vec<f32> {
     let html = format!(
-        r#"{doctype}<html><head><style>@page {{ size: letter; margin: 0 }} body {{ margin: 0; font-size: 14px; line-height: 2 }}
+        r#"{doctype}<html><head><style>@page {{ size: letter; margin: 0 }} body {{ margin: 0; font-size: 14px; line-height: 3 }}
         table {{ font-size: 13px; {table_rule} }}</style></head><body>
         <table><tr><td>T1</td></tr><tr><td>T2</td></tr><tr><td>T3</td></tr></table></body></html>"#
     );
@@ -1682,7 +1946,8 @@ fn row_steps(doctype: &str, table_rule: &str) -> Vec<f32> {
 #[test]
 fn tables_of_a_document_without_a_doctype_do_not_inherit_the_line_height() {
     // Chrome (quirks mode): the rows are 14.2pt apart with `body { line-height: 2 }`, i.e. `line-height: normal`
-    // inside the table; with a doctype the table inherits the 2.
+    // inside the table; with a doctype the table inherits the 2. (The body line-height is 3 here: Pacifico's
+    // `normal` is about 1.8 em with the real font metrics Blitz 0.3 uses, so 2 no longer separated the two.)
     let quirks = row_steps("", "");
     let standards = row_steps("<!DOCTYPE html>", "");
     let normal = row_steps("<!DOCTYPE html>", "line-height: normal");
@@ -1690,7 +1955,7 @@ fn tables_of_a_document_without_a_doctype_do_not_inherit_the_line_height() {
     assert!(quirks.iter().zip(&normal).all(|(a, b)| (a - b).abs() < 0.05), "quirks {quirks:?} == normal {normal:?}");
     assert!(quirks[0] + 3.0 < standards[0], "quirks {quirks:?} standards {standards:?}");
     // The author's own rule still wins in quirks mode.
-    let own = row_steps("", "line-height: 2");
+    let own = row_steps("", "line-height: 3");
     assert!((own[0] - standards[0]).abs() < 0.05, "{own:?} {standards:?}");
 }
 

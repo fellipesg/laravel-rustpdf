@@ -28,9 +28,7 @@
 //! cleaned CSS still contains every other declaration, so cascade,
 //! specificity and `@import` resolution remain delegated to stylo.
 
-use crate::blitz_adapter::net::{
-    BoxedHandler, Bytes, NetProvider, Request, Resource, SharedCallback,
-};
+use crate::blitz_adapter::net::{Bytes, NetHandler, NetProvider, Request};
 use crate::gcpm::GcpmContext;
 use crate::gcpm::parser::parse_gcpm;
 use std::path::{Path, PathBuf};
@@ -81,7 +79,7 @@ struct Inner {
     /// walking the post-rewrite `doc` must not assume a key here still
     /// identifies the same node for a media-restricted `<link>` — see
     /// `apply_link_media_rewrites`'s doc comment in `blitz_adapter.rs`.
-    gcpm_by_link_node: Vec<(usize, GcpmContext)>,
+    gcpm_by_link_url: Vec<(String, GcpmContext)>,
     /// Recursion depth through nested `@import` fetches — 0 outside any
     /// fetch, incremented on entry to `fetch()`, decremented on exit. A
     /// fetch that finds depth 0 on entry was not reached via a parent CSS
@@ -91,7 +89,6 @@ struct Inner {
     /// contributes an entry — see the callback-firing note in `fetch()`
     /// below).
     import_depth: usize,
-    pending_resources: Vec<Resource>,
     /// fulgur-s5ro: raw CSS text harvested from every successfully-loaded
     /// `<link rel=stylesheet>` / `@import` payload, tagged with the DOM
     /// node id that triggered the fetch (`Resource::Css(node_id, _)`'s own
@@ -102,7 +99,7 @@ struct Inner {
     /// linked stylesheet's declarations land in the same relative
     /// position as its `<link>` element would if it were an inline
     /// `<style>` block.
-    column_css_texts: Vec<(usize, String)>,
+    column_css_by_url: Vec<(String, String)>,
 }
 
 impl FulgurNetProvider {
@@ -116,14 +113,6 @@ impl FulgurNetProvider {
         }
     }
 
-    /// Take the queued [`Resource`] objects loaded so far. The caller
-    /// is expected to apply each one to the document via
-    /// `BaseDocument::load_resource`.
-    pub fn drain_pending_resources(&self) -> Vec<Resource> {
-        let mut inner = self.inner.lock().unwrap();
-        std::mem::take(&mut inner.pending_resources)
-    }
-
     /// Take the GCPM contexts extracted from CSS payloads. The caller
     /// is expected to merge each one into the engine-level context.
     pub fn drain_gcpm_contexts(&self) -> Vec<GcpmContext> {
@@ -135,9 +124,9 @@ impl FulgurNetProvider {
     /// `<link>` fetch (fulgur-smlr). Unlike [`Self::drain_gcpm_contexts`],
     /// each entry here already has its `@import` subtree folded in and is
     /// tagged with the `<link>` element's own node id.
-    pub fn drain_gcpm_by_link_node(&self) -> Vec<(usize, GcpmContext)> {
+    pub fn drain_gcpm_by_link_url(&self) -> Vec<(String, GcpmContext)> {
         let mut inner = self.inner.lock().unwrap();
-        std::mem::take(&mut inner.gcpm_by_link_node)
+        std::mem::take(&mut inner.gcpm_by_link_url)
     }
 
     /// Take the `(node_id, raw_css_text)` pairs harvested from CSS
@@ -145,9 +134,9 @@ impl FulgurNetProvider {
     /// `column_css`'s side-table, keyed by `node_id`, and must apply the
     /// same `rewrite_node_ids` dedup filter it already applies to
     /// [`Self::drain_pending_resources`] before doing so.
-    pub fn drain_column_css_texts(&self) -> Vec<(usize, String)> {
+    pub fn drain_column_css_by_url(&self) -> Vec<(String, String)> {
         let mut inner = self.inner.lock().unwrap();
-        std::mem::take(&mut inner.column_css_texts)
+        std::mem::take(&mut inner.column_css_by_url)
     }
 
     /// Resolve a request URL to a real, canonicalised path inside the
@@ -182,7 +171,7 @@ impl FulgurNetProvider {
 
     fn looks_like_css(request: &Request, path: &Path) -> bool {
         // Strict MIME match — `text/cssfoo` must not be treated as CSS.
-        let ct = request.content_type.as_str();
+        let ct = request.content_type.as_deref().unwrap_or("");
         if ct == "text/css" || ct.starts_with("text/css;") {
             return true;
         }
@@ -192,12 +181,16 @@ impl FulgurNetProvider {
     }
 }
 
-impl NetProvider<Resource> for FulgurNetProvider {
-    fn fetch(&self, doc_id: usize, request: Request, handler: BoxedHandler<Resource>) {
+impl NetProvider for FulgurNetProvider {
+    fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
+        // Blitz 0.3 holds back styling and layout while a linked stylesheet is "pending": every
+        // refused fetch has to be answered with an error or the document is never laid out.
         let Some(canonical_path) = self.resolve_local_path(&request) else {
+            handler.error(request.url.to_string(), "not a file inside the base directory".to_string());
             return;
         };
         let Ok(raw_bytes) = std::fs::read(&canonical_path) else {
+            handler.error(request.url.to_string(), "cannot read the file".to_string());
             return;
         };
 
@@ -205,13 +198,10 @@ impl NetProvider<Resource> for FulgurNetProvider {
         // never sees `@page` / `position: running(...)` constructs.
         // The GCPM context is pushed into our buffer *after* the
         // handler returns (see below). `column_css_text` retains the raw
-        // (uncleaned) payload — `column_css`'s tiny parser only looks for
+        // (uncleaned) payload: `column_css`'s tiny parser only looks for
         // a handful of properties (`break-*`, `column-*`) and silently
-        // drops anything it doesn't recognise (fulgur-s5ro), so feeding
-        // it the same un-stripped text `walk_for_column_styles` already
-        // reads from inline `<style>` text nodes keeps both sources
-        // parsed identically.
-        let (bytes_for_blitz, gcpm_to_push, column_css_text, raw_text_fallback) =
+        // drops anything it doesn't recognise (fulgur-s5ro).
+        let (bytes_for_blitz, gcpm_to_push, column_css_text) =
             if Self::looks_like_css(&request, &canonical_path) {
                 if let Ok(text) = std::str::from_utf8(&raw_bytes) {
                     let gcpm = parse_gcpm(text);
@@ -220,24 +210,16 @@ impl NetProvider<Resource> for FulgurNetProvider {
                         Bytes::from(cleaned.into_bytes()),
                         Some(gcpm),
                         Some(text.to_string()),
-                        None,
                     )
                 } else {
-                    (Bytes::from(raw_bytes), None, None, None)
+                    (Bytes::from(raw_bytes), None, None)
                 }
             } else {
-                // codex P2: `looks_like_css` under-detects a stylesheet
-                // served with no `.css` extension (e.g. `<link
-                // rel="stylesheet" href="theme">`) — `request.content_type`
-                // is always empty for local `file://` fetches (Blitz never
-                // populates it in this offline pathway), so the extension
-                // check is the only signal, and it misses here. Blitz's own
-                // callback still reliably reports `Resource::Css` once its
-                // stylo parser accepts the bytes, so keep the raw text
-                // around as a fallback the callback can use to backfill
-                // `column_css_texts` when this upfront guess was wrong.
+                // `looks_like_css` under-detects a stylesheet served with no
+                // `.css` extension (e.g. `<link rel="stylesheet" href="theme">`).
+                // Keep the raw text so the column-CSS side table still sees it.
                 let fallback = std::str::from_utf8(&raw_bytes).ok().map(str::to_string);
-                (Bytes::from(raw_bytes), None, None, fallback)
+                (Bytes::from(raw_bytes), None, fallback)
             };
 
         // Blitz parses any payload it cannot decode as a raster image with
@@ -249,7 +231,10 @@ impl NetProvider<Resource> for FulgurNetProvider {
         let bytes_for_blitz = match crate::svg::sanitize_svg_payload(&bytes_for_blitz) {
             crate::svg::SvgPayload::Unchanged => bytes_for_blitz,
             crate::svg::SvgPayload::Sanitized(sanitized) => Bytes::from(sanitized),
-            crate::svg::SvgPayload::Rejected => return,
+            crate::svg::SvgPayload::Rejected => {
+                handler.error(request.url.to_string(), "rejected svg payload".to_string());
+                return;
+            }
         };
 
         let is_top_level_import_root = {
@@ -259,47 +244,19 @@ impl NetProvider<Resource> for FulgurNetProvider {
             top
         };
         let gcpm_start = self.inner.lock().unwrap().gcpm_contexts.len();
-
-        // Set by the callback below when Blitz reports this fetch's own
-        // `Resource::Css(node_id, _)` — read back after `handler.bytes`
-        // returns, the same way `column_css_text`/`raw_text_fallback` are
-        // captured by the closure and consumed after the call.
-        let node_id_slot: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
-
-        let inner = self.inner.clone();
-        let node_id_slot_cb = node_id_slot.clone();
-        let callback: SharedCallback<Resource> = Arc::new(
-            move |_doc_id: usize, result: Result<Resource, Option<String>>| {
-                if let Ok(res) = result {
-                    let mut guard = inner.lock().unwrap();
-                    if let Resource::Css(node_id, _) = &res {
-                        *node_id_slot_cb.lock().unwrap() = Some(*node_id);
-                        if let Some(text) = column_css_text
-                            .clone()
-                            .or_else(|| raw_text_fallback.clone())
-                        {
-                            guard.column_css_texts.push((*node_id, text));
-                        }
-                    }
-                    guard.pending_resources.push(res);
-                }
-            },
-        );
+        let url_key = request.url.to_string();
 
         // `handler.bytes` parses the CSS via stylo, which synchronously
         // triggers `fetch()` again for every `@import` before returning.
         // When it does return, every imported child stylesheet has
         // already pushed its own `GcpmContext`.
-        handler.bytes(doc_id, bytes_for_blitz, callback);
+        handler.bytes(url_key.clone(), bytes_for_blitz);
 
         // Post-order push: the parent context goes into the buffer
         // *after* its children, so the eventual `cleaned_css`
         // concatenation is `child_rules + parent_rules`. This matches
-        // CSS cascade ordering — `@import` is semantically equivalent
-        // to inlining the child stylesheet at the top of the parent,
-        // so the parent's own declarations must override the imported
-        // ones in the margin-box mini-documents rendered from
-        // `gcpm.cleaned_css`.
+        // CSS cascade ordering: `@import` is semantically equivalent
+        // to inlining the child stylesheet at the top of the parent.
         if let Some(gcpm) = gcpm_to_push {
             self.inner.lock().unwrap().gcpm_contexts.push(gcpm);
         }
@@ -315,18 +272,12 @@ impl NetProvider<Resource> for FulgurNetProvider {
                         acc
                     },
                 );
-                // `Resource::Css` is only ever reported for a `<link>`
-                // element's own fetch, never for one reached via
-                // `@import` (verified empirically) — so a fetch with no
-                // `node_id_slot` here is either a failed/non-CSS fetch,
-                // or an `@import`-reached one (including the top-level
-                // `@import` inside a media-rewritten `<link>`'s synthetic
-                // `<style>`, which is why THAT case ends up tagged with
-                // the *original* `<link>`'s node id from its own,
-                // wrong-media fetch instead — see
-                // `parse_html_with_local_resources`'s doc comment).
-                if let Some(node_id) = *node_id_slot.lock().unwrap() {
-                    inner.gcpm_by_link_node.push((node_id, merged));
+                // Blitz 0.3 reports no node id for a fetch, so the entries are keyed by
+                // the request URL; `parse_html_with_local_resources` maps them onto the
+                // `<link>` elements that name the same URL.
+                inner.gcpm_by_link_url.push((url_key.clone(), merged));
+                if let Some(text) = column_css_text {
+                    inner.column_css_by_url.push((url_key, text));
                 }
             }
         }

@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::*;
 use crate::units::{F32Units, Pt, Px};
 
@@ -17,7 +18,7 @@ use crate::units::{F32Units, Pt, Px};
 ///     `build_absolute_*_children` paths.
 pub(super) fn walk_children_into_drawables(
     doc: &BaseDocument,
-    child_ids: &[usize],
+    child_ids: &[NodeId],
     ctx: &mut ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -29,7 +30,7 @@ pub(super) fn walk_children_into_drawables(
         let Some(child_node) = doc.get_node(child_id) else {
             continue;
         };
-        if matches!(&child_node.data, NodeData::Comment) {
+        if matches!(&child_node.data, NodeData::Comment { .. }) {
             continue;
         }
         if is_non_visual_element(child_node) {
@@ -48,21 +49,21 @@ pub(super) fn walk_children_into_drawables(
 /// Whether `node`'s computed `position` is `absolute` or `fixed`.
 pub(super) fn is_absolutely_positioned(node: &Node) -> bool {
     node.primary_styles()
-        .is_some_and(|s| s.get_box().clone_position().is_absolutely_positioned())
+        .is_some_and(|s| s.get_box().slow_clone_position().is_absolutely_positioned())
 }
 
 /// Whether `node`'s computed `position` is `fixed` (as opposed to `absolute`).
 fn is_position_fixed(node: &Node) -> bool {
     use ::style::properties::longhands::position::computed_value::T as Pos;
     node.primary_styles()
-        .is_some_and(|s| matches!(s.get_box().clone_position(), Pos::Fixed))
+        .is_some_and(|s| matches!(s.get_box().slow_clone_position(), Pos::Fixed))
 }
 
 /// Whether `node`'s computed `position` is `static`.
 fn is_position_static(node: &Node) -> bool {
     use ::style::properties::longhands::position::computed_value::T as Pos;
     node.primary_styles()
-        .is_none_or(|s| matches!(s.get_box().clone_position(), Pos::Static))
+        .is_none_or(|s| matches!(s.get_box().slow_clone_position(), Pos::Static))
 }
 
 /// Resolved containing block for an absolutely-positioned descendant.
@@ -86,8 +87,8 @@ fn cb_padding_box(node: &Node) -> ((Px, Px), (Px, Px)) {
     // attacker-controlled `box-shadow` lists. `resolve_cb_for_absolute` calls
     // this per ancestor per node with an absolute pseudo, so a full-style
     // extraction here amplifies box-shadow processing by the ancestor walk.
-    let border = node.final_layout.border;
-    let sz = node.final_layout.size;
+    let border = node.final_layout().border;
+    let sz = node.final_layout().size;
     let pb_w = (sz.width - border.left - border.right).max(0.0).as_px();
     let pb_h = (sz.height - border.top - border.bottom).max(0.0).as_px();
     ((pb_w, pb_h), (border.left.as_px(), border.top.as_px()))
@@ -121,7 +122,7 @@ fn resolve_cb_for_absolute(
             });
         }
         if let Some(elem) = cur.element_data() {
-            if elem.name.local.as_ref() == "body" {
+            if (&*elem.name.local) == "body" {
                 let (mut padding_box_size, border_top_left) = cb_padding_box(cur);
                 if let Some((vw, vh)) = viewport_size_px {
                     if padding_box_size.0 <= Px::ZERO {
@@ -138,8 +139,8 @@ fn resolve_cb_for_absolute(
                 });
             }
         }
-        offset_x += cur.final_layout.location.x;
-        offset_y += cur.final_layout.location.y;
+        offset_x += cur.final_layout().location.x;
+        offset_y += cur.final_layout().location.y;
         cur_id = cur.parent;
         depth += 1;
     }
@@ -200,8 +201,8 @@ fn resolve_inset_px(
 ///     other Fragment in the table.
 fn maybe_apply_abs_pseudo_inset_correction(
     pseudo: &Node,
-    pseudo_id: usize,
-    parent_id: usize,
+    pseudo_id: NodeId,
+    parent_id: NodeId,
     cb: AbsCb,
     pseudo_w: Pt,
     pseudo_h: Pt,
@@ -330,7 +331,7 @@ pub(super) fn walk_absolute_pseudo_children(
     node: &Node,
     ctx: &mut ConvertContext<'_>,
     depth: usize,
-    slots: &[Option<usize>],
+    slots: &[Option<NodeId>],
     out: &mut crate::drawables::Drawables,
 ) {
     let parent_is_static = is_position_static(node);
@@ -368,7 +369,7 @@ pub(super) fn walk_absolute_pseudo_children(
         if let Some(img) = try_build_absolute_pseudo_image(pseudo, node, _cb, ctx.assets) {
             // PR 8i regression fix: when the pseudo specifies `right` /
             // `bottom`, Taffy resolves them against
-            // `pseudo.final_layout.size = (0, 0)` (textless pseudos)
+            // `pseudo.final_layout_mut().size = (0, 0)` (textless pseudos)
             // and shifts the image off by its own w/h. Re-apply the
             // inset against the pseudo's effective image size and
             // overwrite the fragmenter's wrong placement.
@@ -428,9 +429,9 @@ pub(super) fn walk_absolute_children(
     depth: usize,
     out: &mut crate::drawables::Drawables,
 ) {
-    walk_absolute_pseudo_children(doc, node, ctx, depth, &[node.before], out);
+    walk_absolute_pseudo_children(doc, node, ctx, depth, &[node.before()], out);
     walk_absolute_non_pseudo_children(doc, node, ctx, depth, out);
-    walk_absolute_pseudo_children(doc, node, ctx, depth, &[node.after], out);
+    walk_absolute_pseudo_children(doc, node, ctx, depth, &[node.after()], out);
 }
 
 /// Shortcut for the textless `content: url(...)` abs pseudo case, returning
@@ -451,8 +452,8 @@ pub(super) fn try_build_absolute_pseudo_image(
         cb.padding_box_size
     } else {
         (
-            parent.final_layout.size.width.as_px(),
-            parent.final_layout.size.height.as_px(),
+            parent.final_layout().size.width.as_px(),
+            parent.final_layout().size.height.as_px(),
         )
     };
     pseudo::build_pseudo_image_entry(pseudo, basis_w, basis_h, assets)
@@ -480,11 +481,11 @@ mod tests {
         )
     }
 
-    fn find_first_by_tag(doc: &BaseDocument, start_id: usize, tag: &str) -> Option<usize> {
+    fn find_first_by_tag(doc: &BaseDocument, start_id: NodeId, tag: &str) -> Option<NodeId> {
         let node = doc.get_node(start_id)?;
         if node
             .element_data()
-            .is_some_and(|e| e.name.local.as_ref() == tag)
+            .is_some_and(|e| (&*e.name.local) == tag)
         {
             return Some(start_id);
         }
@@ -496,7 +497,7 @@ mod tests {
         None
     }
 
-    fn find_tag(doc: &HtmlDocument, tag: &str) -> usize {
+    fn find_tag(doc: &HtmlDocument, tag: &str) -> NodeId {
         let root = doc.root_element();
         find_first_by_tag(doc.deref(), root.id, tag)
             .unwrap_or_else(|| panic!("<{tag}> not found in document"))
@@ -744,9 +745,9 @@ mod tests {
             false,
         );
         let div_id = find_tag(&doc, "div");
-        let child_ids: Vec<usize> = doc
+        let child_ids: Vec<NodeId> = doc
             .get_node(div_id)
-            .map(|n| n.children.clone())
+            .map(|n| n.children.to_vec())
             .unwrap_or_default();
         let running_store = RunningElementStore::new();
         let mut ctx = make_ctx(&mut doc, &running_store);
@@ -789,9 +790,9 @@ mod tests {
         let section_id = find_tag(&doc, "section");
         // Snapshot the children while we still hold the node ref, before
         // borrowing doc as immutable for walk_children_into_drawables.
-        let child_ids: Vec<usize> = doc
+        let child_ids: Vec<NodeId> = doc
             .get_node(section_id)
-            .map(|n| n.children.clone())
+            .map(|n| n.children.to_vec())
             .unwrap_or_default();
 
         walk_children_into_drawables(doc.deref(), &child_ids, &mut ctx, 0, &mut out);
@@ -827,9 +828,9 @@ mod tests {
         let mut out = crate::drawables::Drawables::new();
 
         let section_id = find_tag(&doc, "section");
-        let child_ids: Vec<usize> = doc
+        let child_ids: Vec<NodeId> = doc
             .get_node(section_id)
-            .map(|n| n.children.clone())
+            .map(|n| n.children.to_vec())
             .unwrap_or_default();
 
         walk_children_into_drawables(doc.deref(), &child_ids, &mut ctx, 0, &mut out);
@@ -865,7 +866,7 @@ mod tests {
         let node = doc.get_node(div_id).unwrap();
         let ((pb_w, pb_h), (bl, bt)) = cb_padding_box(node);
         let (pb_w, pb_h, bl, bt) = (pb_w.to_f32(), pb_h.to_f32(), bl.to_f32(), bt.to_f32());
-        let sz = node.final_layout.size;
+        let sz = node.final_layout().size;
         // No border → pb_w == sz.width, pb_h == sz.height.
         assert!(
             (pb_w - sz.width).abs() < 0.01,
@@ -900,7 +901,7 @@ mod tests {
         let node = doc.get_node(div_id).unwrap();
         let ((pb_w, _pb_h), (bl, bt)) = cb_padding_box(node);
         let (pb_w, bl, bt) = (pb_w.to_f32(), bl.to_f32(), bt.to_f32());
-        let sz = node.final_layout.size;
+        let sz = node.final_layout().size;
         // With 10px border on each side, the border-box is 120×120px and the
         // padding box (content) is 100×100px.
         assert!(
@@ -1337,7 +1338,7 @@ mod tests {
         let div_id = find_tag(&doc, "div");
         let div_node = doc.get_node(div_id).unwrap();
         let before_id = div_node
-            .before
+            .before()
             .expect("::before pseudo-element should exist");
         let before_node = doc
             .get_node(before_id)
@@ -1359,7 +1360,7 @@ mod tests {
     fn try_build_absolute_pseudo_image_cb_none_uses_parent_layout_size() {
         // A ::before pseudo with content:url but no background (no visual style).
         // Passing cb=None forces the else-branch: basis is taken from
-        // parent.final_layout.size rather than cb.padding_box_size.
+        // parent.final_layout().size rather than cb.padding_box_size.
         // assets=None means build_pseudo_image_entry returns None, but the
         // else-branch is still exercised for coverage.
         let doc = parse_doc(
@@ -1377,12 +1378,12 @@ mod tests {
         let div_id = find_tag(&doc, "div");
         let div_node = doc.get_node(div_id).unwrap();
         let before_id = div_node
-            .before
+            .before()
             .expect("::before pseudo-element should exist");
         let before_node = doc
             .get_node(before_id)
             .expect("::before node should be retrievable");
-        // cb=None → else branch uses parent.final_layout.size as basis
+        // cb=None → else branch uses parent.final_layout().size as basis
         let result = try_build_absolute_pseudo_image(before_node, div_node, None, None);
         // assets=None → build_pseudo_image_entry returns None,
         // but the else branch was exercised.
@@ -1449,7 +1450,7 @@ mod tests {
 
     fn frag_xy(
         geometry: &crate::pagination_layout::PaginationGeometryTable,
-        node_id: usize,
+        node_id: NodeId,
     ) -> (f32, f32) {
         let geom = geometry.get(&node_id).expect("node missing from geometry");
         let frag = geom.fragments.first().expect("node has no fragments");

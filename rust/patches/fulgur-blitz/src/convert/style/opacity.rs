@@ -19,8 +19,8 @@ pub(in crate::convert) fn extract_opacity_visible(node: &Node) -> (f32, bool) {
     use style::properties::longhands::visibility::computed_value::T as Visibility;
     node.primary_styles()
         .map(|s| {
-            let opacity = s.clone_opacity();
-            let v = s.clone_visibility();
+            let opacity = s.slow_clone_opacity();
+            let v = s.slow_clone_visibility();
             let visible = v != Visibility::Hidden && v != Visibility::Collapse;
             (opacity, visible)
         })

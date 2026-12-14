@@ -126,6 +126,9 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
             bundle.add_css(fonts::MONO_ELEMENTS_CSS.to_string());
         }
     }
+    // Chrome's UA sheet gives check boxes and radios `box-sizing: border-box` (Blitz's does not), so a
+    // `width: 20px` check box is 20px wide, not 26.
+    bundle.add_css(render::CONTROL_BOX_SIZING_CSS.to_string());
     let html = if opts.collapse_adjacent_breaks { render::inject_collapse_marker(html) } else { html };
     if render::is_quirks_mode(&html) {
         bundle.add_css(render::QUIRKS_TABLE_CSS.to_string());

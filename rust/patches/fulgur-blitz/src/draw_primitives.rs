@@ -1,4 +1,5 @@
 //! Primitive geometry, canvas, style, and drawing-helper types.
+use blitz_dom::NodeId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

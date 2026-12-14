@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::*;
 use super::{positioned, pseudo};
 
@@ -8,7 +9,7 @@ use super::{positioned, pseudo};
 /// behaviour where the dispatcher had no per-NodeId payload to record.
 pub(super) fn convert(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut super::ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -16,10 +17,10 @@ pub(super) fn convert(
     let Some(node) = doc.get_node(node_id) else {
         return;
     };
-    let (width, height) = size_in_pt(node.final_layout.size);
+    let (width, height) = size_in_pt(node.final_layout().size);
 
     let layout_children_guard = node.layout_children.borrow();
-    let children: &[usize] = layout_children_guard.as_deref().unwrap_or(&node.children);
+    let children: &[NodeId] = layout_children_guard.as_deref().unwrap_or(&node.children);
 
     if children.is_empty() {
         let style = extract_block_style(node, ctx.assets);
@@ -59,7 +60,7 @@ pub(super) fn convert(
     pseudo::register_pseudo_content(doc, node, ctx, depth, content_box, out);
 
     if let Some(mark) = mark {
-        let descendants: Vec<usize> = out
+        let descendants: Vec<NodeId> = out
             .drawn_since(mark)
             .into_iter()
             .filter(|&id| id != node_id)

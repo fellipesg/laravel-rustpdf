@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::*;
 
 /// Dispatcher entry for replaced elements (img / svg / `content: url(...)`).
@@ -8,7 +9,7 @@ use super::*;
 /// through to the next dispatch stage.
 pub(super) fn try_convert(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut super::ConvertContext<'_>,
     out: &mut crate::drawables::Drawables,
 ) -> bool {
@@ -16,7 +17,7 @@ pub(super) fn try_convert(
         return false;
     };
     if let Some(elem_data) = node.element_data() {
-        let tag = elem_data.name.local.as_ref();
+        let tag = (&*elem_data.name.local);
         // Fall through to the generic / content-url paths below when the
         // asset can't be resolved (missing in bundle, unsupported format,
         // or `ImageData::None` from upstream SVG parse failure).
@@ -47,7 +48,7 @@ fn maybe_insert_block_for_replaced(
     assets: Option<&AssetBundle>,
     out: &mut crate::drawables::Drawables,
 ) -> (f32, f32, f32, bool) {
-    let (width, height) = size_in_pt(node.final_layout.size);
+    let (width, height) = size_in_pt(node.final_layout().size);
     let style = extract_block_style(node, assets);
     let (opacity, visible) = extract_opacity_visible(node);
 
@@ -225,10 +226,7 @@ fn convert_svg(
     assets: Option<&AssetBundle>,
     out: &mut crate::drawables::Drawables,
 ) -> bool {
-    let Some(elem) = node.element_data() else {
-        return false;
-    };
-    let Some(tree) = extract_inline_svg_tree(elem) else {
+    let Some(tree) = extract_inline_svg_tree(node) else {
         return false;
     };
 
@@ -381,10 +379,10 @@ mod tests {
         )
     }
 
-    fn find_by_tag_inner(doc: &BaseDocument, id: usize, tag: &str) -> Option<usize> {
+    fn find_by_tag_inner(doc: &BaseDocument, id: NodeId, tag: &str) -> Option<NodeId> {
         let n = doc.get_node(id)?;
         if n.element_data()
-            .is_some_and(|e| e.name.local.as_ref() == tag)
+            .is_some_and(|e| (&*e.name.local) == tag)
         {
             return Some(id);
         }
@@ -396,7 +394,7 @@ mod tests {
         None
     }
 
-    fn find_tag(doc: &HtmlDocument, tag: &str) -> usize {
+    fn find_tag(doc: &HtmlDocument, tag: &str) -> NodeId {
         let root = doc.root_element();
         find_by_tag_inner(doc, root.id, tag)
             .unwrap_or_else(|| panic!("<{tag}> not found in document"))
@@ -541,7 +539,7 @@ mod tests {
         );
         let img_id = find_tag(&doc, "img");
         let node = doc.get_node(img_id).unwrap();
-        let (layout_w, layout_h) = size_in_pt(node.final_layout.size);
+        let (layout_w, layout_h) = size_in_pt(node.final_layout().size);
         let (layout_w, layout_h) = (layout_w.to_f32(), layout_h.to_f32());
         let mut out = Drawables::new();
         let (content_w, content_h, _opacity, _visible) =

@@ -1,5 +1,6 @@
 //! `ParagraphRender` — renders text via the Parley→Krilla glyph bridge.
 
+use blitz_dom::NodeId;
 use std::sync::Arc;
 
 use skrifa::MetadataProvider;
@@ -226,7 +227,7 @@ pub struct InlineImage {
 /// inline-table) within a shaped line.
 #[derive(Clone, Debug)]
 pub struct InlineBoxItem {
-    pub node_id: Option<usize>,
+    pub node_id: Option<NodeId>,
     pub width: crate::units::Pt,
     pub height: crate::units::Pt,
     pub x_offset: crate::units::Pt,
@@ -276,7 +277,7 @@ pub struct ParagraphRender {
     pub id: Option<Arc<String>>,
     /// fulgur-r6we (Phase 3.2.a): DOM NodeId for `slice_for_page`
     /// geometry lookup.
-    pub node_id: Option<usize>,
+    pub node_id: Option<NodeId>,
 }
 
 impl ParagraphRender {
@@ -298,7 +299,7 @@ impl ParagraphRender {
         self
     }
 
-    pub fn with_node_id(mut self, node_id: Option<usize>) -> Self {
+    pub fn with_node_id(mut self, node_id: Option<NodeId>) -> Self {
         self.node_id = node_id;
         self
     }

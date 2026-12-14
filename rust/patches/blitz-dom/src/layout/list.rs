@@ -1,19 +1,26 @@
+use blitz_traits::node_id::NodeId;
 use markup5ever::local_name;
-use parley::FontStack;
-use style::computed_values::list_style_position::T as ListStylePosition;
+use parley::FontFamily;
+use parley_web::{CaseTransform, InlineBuilder};
 use style::computed_values::list_style_type::T as ListStyleType;
+use style::{
+    computed_values::list_style_position::T as ListStylePosition, counter_style::CounterStyle,
+};
+use stylo_taffy::CopyStyleGetters;
 
 use crate::{
     BaseDocument,
     node::{ListItemLayout, ListItemLayoutPosition, Marker},
-    stylo_to_parley,
+    text::parley::stylo_to_parley,
 };
+
+pub(super) const BULLET_FONT_FAMILY: &str = "Bullet, monospace, sans-serif";
 
 pub(super) fn collect_list_item_children(
     doc: &mut BaseDocument,
     index: &mut usize,
     reversed: bool,
-    node_id: usize,
+    node_id: NodeId,
 ) {
     let mut children = doc.nodes[node_id].children.clone();
     if reversed {
@@ -38,7 +45,7 @@ pub(super) fn collect_list_item_children(
 // Return a child node which is of display: list-item
 fn node_list_item_child(
     doc: &mut BaseDocument,
-    child_id: usize,
+    child_id: NodeId,
     index: usize,
 ) -> Option<ListItemLayout> {
     let node = &doc.nodes[child_id];
@@ -66,7 +73,7 @@ fn node_list_item_child(
     };
 
     let styles = node.primary_styles().unwrap();
-    let list_style_type = styles.clone_list_style_type();
+    let list_style_type = styles.get_list_style_type();
     let list_style_position = styles.clone_list_style_position();
     let marker = marker_for_style(list_style_type, index)?;
 
@@ -74,29 +81,36 @@ fn node_list_item_child(
         ListStylePosition::Inside => ListItemLayoutPosition::Inside,
         ListStylePosition::Outside => {
             let mut parley_style = stylo_to_parley::style(child_id, &styles);
+            // The UA stylesheet gives `::marker` `white-space: pre` (CSS Lists 3
+            // §3.1). Without it the builder collapses the trailing space of
+            // "1. " away and an outside marker ends flush against the item text.
+            parley_style.white_space_collapse = parley::WhiteSpaceCollapse::Preserve;
 
-            if let Some(font_stack) = font_for_bullet_style(list_style_type) {
-                parley_style.font_stack = font_stack;
+            if let Some(font_family) = font_for_bullet_style(list_style_type) {
+                parley_style.font_family = font_family;
             }
 
-            // Create a parley tree builder
             let mut font_ctx = doc.font_ctx.lock().unwrap();
-            let mut builder = doc.layout_ctx.tree_builder(
-                &mut font_ctx,
-                doc.viewport.scale(),
-                true,
-                &parley_style,
+            let runs = doc
+                .layout_ctx
+                .style_run_builder(&mut font_ctx, doc.viewport.scale(), true);
+            let mut builder = InlineBuilder::new(
+                runs,
+                &mut doc.inline_scratch,
+                parley_style,
+                CaseTransform::NONE,
+                String::new(),
             );
-
             match &marker {
                 Marker::Char(char) => {
                     let mut buf = [0u8; 4];
-                    builder.push_text(char.encode_utf8(&mut buf));
+                    builder.push_generated_text(child_id, char.encode_utf8(&mut buf));
                 }
-                Marker::String(str) => builder.push_text(str),
+                Marker::String(str) => builder.push_generated_text(child_id, str),
             };
 
-            let mut layout = builder.build().0;
+            let mut layout = parley::Layout::new();
+            builder.build_into(&mut layout);
             let width = layout.calculate_content_widths().max;
             layout.break_all_lines(Some(width));
 
@@ -104,47 +118,81 @@ fn node_list_item_child(
         }
     };
 
-    Some(ListItemLayout { marker, position })
-}
-
-// Determine the marker to render for a given list style type
-fn marker_for_style(list_style_type: ListStyleType, index: usize) -> Option<Marker> {
-    if list_style_type == ListStyleType::None {
-        return None;
-    }
-
-    Some(match list_style_type {
-        ListStyleType::LowerAlpha => {
-            let mut marker = String::new();
-            build_alpha_marker(index, &mut marker);
-            Marker::String(format!("{marker}. "))
-        }
-        ListStyleType::UpperAlpha => {
-            let mut marker = String::new();
-            build_alpha_marker(index, &mut marker);
-            Marker::String(format!("{}. ", marker.to_ascii_uppercase()))
-        }
-        ListStyleType::Decimal => Marker::String(format!("{}. ", index + 1)),
-        ListStyleType::Disc => Marker::Char('•'),
-        ListStyleType::Circle => Marker::Char('◦'),
-        ListStyleType::Square => Marker::Char('▪'),
-        ListStyleType::DisclosureOpen => Marker::Char('▾'),
-        ListStyleType::DisclosureClosed => Marker::Char('▸'),
-        _ => Marker::Char('□'),
+    Some(ListItemLayout {
+        marker,
+        position,
+        content_box_subpixel_offset: taffy::Point::ZERO,
     })
 }
 
-// Override the font to our specific bullet font when rendering bullets
-fn font_for_bullet_style(list_style_type: ListStyleType) -> Option<FontStack<'static>> {
-    let bullet_font = Some("Bullet, monospace, sans-serif".into());
-    match list_style_type {
-        ListStyleType::Disc
-        | ListStyleType::Circle
-        | ListStyleType::Square
-        | ListStyleType::DisclosureOpen
-        | ListStyleType::DisclosureClosed => bullet_font,
-        _ => None,
+// Determine the marker to render for a given list style type
+fn marker_for_style(list_style_type: &ListStyleType, index: usize) -> Option<Marker> {
+    Some(match &list_style_type.0 {
+        CounterStyle::None => return None,
+        CounterStyle::Name(name) => match &*name.0 {
+            "lower-alpha" => {
+                let mut marker = String::new();
+                build_alpha_marker(index, &mut marker);
+                Marker::String(format!("{marker}. "))
+            }
+            "upper-alpha" => {
+                let mut marker = String::new();
+                build_alpha_marker(index, &mut marker);
+                Marker::String(format!("{}. ", marker.to_ascii_uppercase()))
+            }
+            "decimal" => Marker::String(format!("{}. ", index + 1)),
+            "cjk-decimal" => Marker::String(cjk_decimal_marker(index + 1)),
+            "disc" => Marker::Char('•'),
+            "circle" => Marker::Char('◦'),
+            "square" => Marker::Char('▪'),
+            "disclosure-open" => Marker::Char('▾'),
+            "disclosure-closed" => Marker::Char('▸'),
+            _ => Marker::Char('□'),
+        },
+        CounterStyle::String(atom_string) => Marker::String(atom_string.as_ref().to_string()),
+        CounterStyle::Symbols { symbols, .. } => {
+            // Use symbols from counter-style definition
+            let syms = &symbols.0;
+            let len = syms.len();
+            if len == 0 {
+                Marker::Char('•')
+            } else {
+                // Cycle through symbols based on index: 1st, 2nd, 1st, 2nd, etc.
+                let idx = if len > 1 { index % len } else { 0 };
+                // Symbol is String or Ident variant, extract the string value
+                let sym = &syms[idx];
+                let marker_str = match sym {
+                    style::counter_style::Symbol::String(s) => s.to_string(),
+                    style::counter_style::Symbol::Ident(id) => id.0.to_string(),
+                };
+                Marker::String(marker_str)
+            }
+        }
+    })
+}
+
+fn cjk_decimal_marker(ordinal: usize) -> String {
+    const DIGITS: [char; 10] = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+    let exponent = ordinal.checked_ilog10().unwrap_or(0);
+    // The digits and suffix each occupy three UTF-8 bytes.
+    let mut marker = String::with_capacity(3 * (exponent as usize + 2));
+    let mut divisor = 10usize.pow(exponent);
+    while divisor != 0 {
+        marker.push(DIGITS[(ordinal / divisor) % 10]);
+        divisor /= 10;
     }
+    marker.push('、');
+    marker
+}
+
+// Override the font to our specific bullet font when rendering bullets
+fn font_for_bullet_style(list_style_type: &ListStyleType) -> Option<FontFamily<'static>> {
+    if list_style_type.0.is_bullet() {
+        return Some(BULLET_FONT_FAMILY.into());
+    }
+
+    None
 }
 
 const ALPHABET: [char; 26] = [
@@ -163,40 +211,56 @@ fn build_alpha_marker(index: usize, str: &mut String) {
     }
 }
 
-#[test]
-fn test_marker_for_disc() {
-    let result = marker_for_style(ListStyleType::Disc, 0);
-    assert_eq!(result, Some(Marker::Char('•')));
-}
+#[cfg(test)]
+mod tests {
+    use crate::node::Marker;
+    use style::{
+        Atom,
+        counter_style::CounterStyle,
+        values::{CustomIdent, computed::ListStyleType},
+    };
 
-#[test]
-fn test_marker_for_decimal() {
-    let result_1 = marker_for_style(ListStyleType::Decimal, 0);
-    let result_2 = marker_for_style(ListStyleType::Decimal, 1);
-    assert_eq!(result_1, Some(Marker::String("1. ".to_string())));
-    assert_eq!(result_2, Some(Marker::String("2. ".to_string())));
-}
+    use super::marker_for_style;
 
-#[test]
-fn test_marker_for_lower_alpha() {
-    let result_1 = marker_for_style(ListStyleType::LowerAlpha, 0);
-    let result_2 = marker_for_style(ListStyleType::LowerAlpha, 1);
-    let result_extended_1 = marker_for_style(ListStyleType::LowerAlpha, 26);
-    let result_extended_2 = marker_for_style(ListStyleType::LowerAlpha, 27);
-    assert_eq!(result_1, Some(Marker::String("a. ".to_string())));
-    assert_eq!(result_2, Some(Marker::String("b. ".to_string())));
-    assert_eq!(result_extended_1, Some(Marker::String("aa. ".to_string())));
-    assert_eq!(result_extended_2, Some(Marker::String("ab. ".to_string())));
-}
+    fn list_style(s: &str) -> ListStyleType {
+        ListStyleType(CounterStyle::Name(CustomIdent(Atom::from(s))))
+    }
 
-#[test]
-fn test_marker_for_upper_alpha() {
-    let result_1 = marker_for_style(ListStyleType::UpperAlpha, 0);
-    let result_2 = marker_for_style(ListStyleType::UpperAlpha, 1);
-    let result_extended_1 = marker_for_style(ListStyleType::UpperAlpha, 26);
-    let result_extended_2 = marker_for_style(ListStyleType::UpperAlpha, 27);
-    assert_eq!(result_1, Some(Marker::String("A. ".to_string())));
-    assert_eq!(result_2, Some(Marker::String("B. ".to_string())));
-    assert_eq!(result_extended_1, Some(Marker::String("AA. ".to_string())));
-    assert_eq!(result_extended_2, Some(Marker::String("AB. ".to_string())));
+    #[test]
+    fn test_marker_for_disc() {
+        let result = marker_for_style(&ListStyleType::disc(), 0);
+        assert_eq!(result, Some(Marker::Char('•')));
+    }
+
+    #[test]
+    fn test_marker_for_decimal() {
+        let result_1 = marker_for_style(&list_style("decimal"), 0);
+        let result_2 = marker_for_style(&list_style("decimal"), 1);
+        assert_eq!(result_1, Some(Marker::String("1. ".to_string())));
+        assert_eq!(result_2, Some(Marker::String("2. ".to_string())));
+    }
+
+    #[test]
+    fn test_marker_for_lower_alpha() {
+        let result_1 = marker_for_style(&list_style("lower-alpha"), 0);
+        let result_2 = marker_for_style(&list_style("lower-alpha"), 1);
+        let result_extended_1 = marker_for_style(&list_style("lower-alpha"), 26);
+        let result_extended_2 = marker_for_style(&list_style("lower-alpha"), 27);
+        assert_eq!(result_1, Some(Marker::String("a. ".to_string())));
+        assert_eq!(result_2, Some(Marker::String("b. ".to_string())));
+        assert_eq!(result_extended_1, Some(Marker::String("aa. ".to_string())));
+        assert_eq!(result_extended_2, Some(Marker::String("ab. ".to_string())));
+    }
+
+    #[test]
+    fn test_marker_for_upper_alpha() {
+        let result_1 = marker_for_style(&list_style("upper-alpha"), 0);
+        let result_2 = marker_for_style(&list_style("upper-alpha"), 1);
+        let result_extended_1 = marker_for_style(&list_style("upper-alpha"), 26);
+        let result_extended_2 = marker_for_style(&list_style("upper-alpha"), 27);
+        assert_eq!(result_1, Some(Marker::String("A. ".to_string())));
+        assert_eq!(result_2, Some(Marker::String("B. ".to_string())));
+        assert_eq!(result_extended_1, Some(Marker::String("AA. ".to_string())));
+        assert_eq!(result_extended_2, Some(Marker::String("AB. ".to_string())));
+    }
 }

@@ -1,6 +1,7 @@
 //! SvgRender — renders inline <svg> elements to PDF as vector graphics
 //! via krilla-svg's SurfaceExt::draw_svg.
 
+use blitz_dom::NodeId;
 use std::sync::Arc;
 
 use usvg::Tree;
@@ -18,7 +19,15 @@ use crate::draw_primitives::Canvas;
 /// (they are self-contained, and usvg forbids images inside nested SVG) and
 /// drops every other reference.
 pub(crate) fn sandboxed_options() -> usvg::Options<'static> {
+    // Blitz 0.2 parsed inline SVG with the system fonts; the tree is now parsed here, so the text of
+    // an `<svg>` (chart labels) needs the same database.
+    static FONT_DB: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::LazyLock::new(|| {
+        let mut db = usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    });
     usvg::Options {
+        fontdb: std::sync::Arc::clone(&FONT_DB),
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
             resolve_string: Box::new(|_, _| None),
@@ -42,7 +51,7 @@ pub struct SvgRender {
     pub visible: bool,
     /// fulgur-3vwx (Phase 3.2.b): DOM NodeId for `slice_for_page`
     /// geometry lookup.
-    pub node_id: Option<usize>,
+    pub node_id: Option<NodeId>,
 }
 
 impl SvgRender {
@@ -57,7 +66,7 @@ impl SvgRender {
         }
     }
 
-    pub fn with_node_id(mut self, node_id: Option<usize>) -> Self {
+    pub fn with_node_id(mut self, node_id: Option<NodeId>) -> Self {
         self.node_id = node_id;
         self
     }

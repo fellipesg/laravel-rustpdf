@@ -1,336 +1,25 @@
-diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
---- a/src/layout/construct.rs
-+++ b/src/layout/construct.rs
-@@ -13,6 +13,7 @@
-     values::{
-         computed::{Content, ContentItem, Display},
-         specified::box_::{DisplayInside, DisplayOutside},
-+        specified::text::TextTransformCase,
-     },
- };
+diff -ruN a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -24,6 +24,85 @@
  
-@@ -187,6 +188,18 @@
-             doc.nodes[container_node_id].children = children;
-         }
-         DisplayInside::Flow | DisplayInside::FlowRoot | DisplayInside::TableCell => {
-+            // Floats and in-flow content on one line: a flex row (see `float_row_of`).
-+            let block_level = container_display.outside() == DisplayOutside::Block
-+                || container_display.inside() == DisplayInside::TableCell;
-+            if block_level
-+                && !container_display.is_list_item()
-+                && matches!(doc.nodes[container_node_id].data, NodeData::Element(_))
-+            {
-+                if let Some(plan) = float_row_of(doc, container_node_id) {
-+                    return apply_float_row(doc, container_node_id, plan, layout_children);
-+                }
-+            }
-+
-             // TODO: make "all_inline" detection work in the presence of display:contents nodes
-             let mut all_block = true;
-             let mut all_inline = true;
-@@ -403,6 +416,219 @@
-     }
- }
+ type Builder<'a> = InlineBuilder<'a, TextBrush, NodeId>;
  
-+/// Creates an anonymous block box that is a layout child of `container_node_id`. The caller adds it to
-+/// `layout_children` and puts the nodes it wraps into its `children`.
-+fn create_anonymous_block(doc: &mut BaseDocument, container_node_id: usize) -> usize {
-+    use style::selector_parser::PseudoElement;
-+
-+    const NAME: QualName = QualName {
-+        prefix: None,
-+        ns: ns!(html),
-+        local: local_name!("div"),
-+    };
-+    let node_id = doc.create_node(NodeData::AnonymousBlock(ElementData::new(NAME, Vec::new())));
-+
-+    // Set style data
-+    let parent_style = doc.nodes[container_node_id].primary_styles().unwrap();
-+    let read_guard = doc.guard.read();
-+    let guards = StylesheetGuards::same(&read_guard);
-+    let style = doc.stylist.style_for_anonymous::<&Node>(
-+        &guards,
-+        &PseudoElement::ServoAnonymousBox,
-+        &parent_style,
-+    );
-+    let mut stylo_element_data = StyloElementData {
-+        damage: ALL_DAMAGE,
-+        ..Default::default()
-+    };
-+    drop(parent_style);
-+
-+    stylo_element_data.styles.primary = Some(style);
-+    stylo_element_data.set_restyled();
-+    *doc.nodes[node_id].stylo_element_data.borrow_mut() = Some(stylo_element_data);
-+    doc.nodes[node_id].parent = Some(container_node_id);
-+    doc.nodes[node_id]
-+        .layout_parent
-+        .set(Some(container_node_id));
-+    node_id
-+}
-+
-+/// What a block container's children are when it holds `float: left | right` boxes in a shape that
-+/// `apply_float_row` can lay out exactly (the float shim).
-+struct FloatRow {
-+    /// `float: left` children in source order.
-+    left: Vec<usize>,
-+    /// `float: right` children in source order.
-+    right: Vec<usize>,
-+    /// Children that stay in the flow: text, inline boxes, comments, hidden boxes (source order).
-+    inflow: Vec<usize>,
-+    /// The in-flow children draw something (non-blank text, an inline box or a block).
-+    has_content: bool,
-+    /// The in-flow content is this one block that establishes a block formatting context.
-+    block: Option<usize>,
-+}
-+
-+/// Blitz has no float layout, so a floated box was a plain block: `Name <span style="float:right">$5</span>`
-+/// put the price under the name, and a `float: left` checkbox put its title under it. A block container
-+/// whose children are floats and in-flow content on one line can be laid out exactly as a row: left floats
-+/// first, the in-flow content in the remaining width, right floats at the end (the first one in the source
-+/// outermost). `Some` only for such a container; anything else keeps the old layout:
-+/// - a `clear` on a child, `::before` / `::after` boxes, `display: contents` children, `float: inline-*`;
-+/// - in-flow content that is a mix of text and blocks, several blocks, a block that does not establish its
-+///   own formatting context (its box would run under the floats), an absolutely positioned child;
-+/// - a `<br>` in the content before a float (the float would sit on the second line).
-+fn float_row_of(doc: &BaseDocument, container_id: usize) -> Option<FloatRow> {
-+    use style::properties::generated::longhands::position::computed_value::T as Position;
-+    use style::values::specified::box_::{Clear, Float};
-+
-+    let container = &doc.nodes[container_id];
-+    if container.before.is_some() || container.after.is_some() {
-+        return None;
-+    }
-+    let is_float = |child_id: usize| {
-+        doc.nodes[child_id]
-+            .primary_styles()
-+            .is_some_and(|s| s.get_box().float != Float::None)
-+    };
-+    if !container.children.iter().copied().any(is_float) {
-+        return None;
-+    }
-+
-+    let mut plan = FloatRow {
-+        left: Vec::new(),
-+        right: Vec::new(),
-+        inflow: Vec::new(),
-+        has_content: false,
-+        block: None,
-+    };
-+    let mut blocks = Vec::new();
-+    let mut inline_content = false;
-+    let mut seen_br = false;
-+    for child_id in container.children.iter().copied() {
-+        let child = &doc.nodes[child_id];
-+        match &child.data {
-+            NodeData::Text(text) => {
-+                inline_content |= !text.content.chars().all(|c| c.is_ascii_whitespace());
-+                plan.inflow.push(child_id);
-+                continue;
-+            }
-+            NodeData::Comment => {
-+                plan.inflow.push(child_id);
-+                continue;
-+            }
-+            NodeData::Element(_) => {}
-+            _ => return None,
-+        }
-+        let style = child.primary_styles()?;
-+        let display = style.clone_display();
-+        if display.inside() == DisplayInside::Contents {
-+            return None;
-+        }
-+        if display.outside() == DisplayOutside::None {
-+            plan.inflow.push(child_id);
-+            continue;
-+        }
-+        let box_style = style.get_box();
-+        if box_style.clear != Clear::None {
-+            return None;
-+        }
-+        match box_style.float {
-+            Float::Left | Float::Right => {
-+                if seen_br {
-+                    return None;
-+                }
-+                if box_style.float == Float::Left {
-+                    plan.left.push(child_id);
-+                } else {
-+                    plan.right.push(child_id);
-+                }
-+            }
-+            Float::InlineStart | Float::InlineEnd => return None,
-+            Float::None => {
-+                if !matches!(style.clone_position(), Position::Static | Position::Relative) {
-+                    return None;
-+                }
-+                if child.is_or_contains_block() {
-+                    blocks.push(child_id);
-+                } else {
-+                    inline_content = true;
-+                }
-+                seen_br |= child
-+                    .data
-+                    .downcast_element()
-+                    .is_some_and(|el| el.name.local == local_name!("br"));
-+                plan.inflow.push(child_id);
-+            }
-+        }
-+    }
-+
-+    if blocks.is_empty() {
-+        plan.has_content = inline_content;
-+    } else {
-+        // One block next to the floats and nothing else: it must not run under them, which only a block
-+        // that establishes its own formatting context (`overflow: hidden`, `display: flow-root`) avoids.
-+        let [block_id] = blocks[..] else { return None };
-+        if inline_content {
-+            return None;
-+        }
-+        let style = doc.nodes[block_id].primary_styles()?;
-+        let display = style.clone_display();
-+        let box_style = style.get_box();
-+        let own_context = box_style.overflow_x.is_scrollable()
-+            || box_style.overflow_y.is_scrollable()
-+            || display.inside() == DisplayInside::FlowRoot;
-+        if !own_context || display.outside() != DisplayOutside::Block {
-+            return None;
-+        }
-+        plan.block = Some(block_id);
-+        plan.has_content = true;
-+    }
-+    Some(plan)
-+}
-+
-+/// Lays the container out as a flex row (`flush_styles_to_layout` gives it and its children the flex
-+/// styles from the flags set here): left floats, the in-flow content, right floats in reverse source order.
-+fn apply_float_row(
-+    doc: &mut BaseDocument,
-+    container_id: usize,
-+    plan: FloatRow,
-+    layout_children: &mut Vec<usize>,
-+) {
-+    doc.nodes[container_id].flags.insert(NodeFlags::IS_FLOAT_ROW);
-+    let float_flags = NodeFlags::FLOAT_ROW_FLOAT | NodeFlags::FLOAT_ROW_FILL;
-+
-+    for child_id in plan.left.iter().copied() {
-+        doc.nodes[child_id].flags.remove(float_flags);
-+        doc.nodes[child_id].flags.insert(NodeFlags::FLOAT_ROW_FLOAT);
-+        layout_children.push(child_id);
-+    }
-+
-+    // The in-flow content takes the width the floats leave. With none, and floats on the right, an empty
-+    // box does it, so they still end at the right edge.
-+    let fill_id = if let Some(block_id) = plan.block {
-+        Some(block_id)
-+    } else if plan.has_content || !plan.right.is_empty() {
-+        let wrapper_id = create_anonymous_block(doc, container_id);
-+        if plan.has_content {
-+            doc.nodes[wrapper_id].children = plan.inflow;
-+        }
-+        Some(wrapper_id)
-+    } else {
-+        None
-+    };
-+    if let Some(fill_id) = fill_id {
-+        doc.nodes[fill_id].flags.remove(float_flags);
-+        doc.nodes[fill_id].flags.insert(NodeFlags::FLOAT_ROW_FILL);
-+        layout_children.push(fill_id);
-+    }
-+
-+    for child_id in plan.right.iter().rev().copied() {
-+        doc.nodes[child_id].flags.remove(float_flags);
-+        doc.nodes[child_id].flags.insert(NodeFlags::FLOAT_ROW_FLOAT);
-+        layout_children.push(child_id);
-+    }
-+}
-+
- /// Handles the cases where there are text nodes or inline nodes that need to be wrapped in an anonymous block node
- fn collect_complex_layout_children(
-     doc: &mut BaseDocument,
-@@ -461,39 +687,8 @@
-         // Push nodes that need wrapping into the current "anonymous block container".
-         // If there is not an open one then we create one.
-         else if needs_wrap(child_node_kind, display_outside) {
--            use style::selector_parser::PseudoElement;
--
-             if anonymous_block_id.is_none() {
--                const NAME: QualName = QualName {
--                    prefix: None,
--                    ns: ns!(html),
--                    local: local_name!("div"),
--                };
--                let node_id =
--                    doc.create_node(NodeData::AnonymousBlock(ElementData::new(NAME, Vec::new())));
--
--                // Set style data
--                let parent_style = doc.nodes[container_node_id].primary_styles().unwrap();
--                let read_guard = doc.guard.read();
--                let guards = StylesheetGuards::same(&read_guard);
--                let style = doc.stylist.style_for_anonymous::<&Node>(
--                    &guards,
--                    &PseudoElement::ServoAnonymousBox,
--                    &parent_style,
--                );
--                let mut stylo_element_data = StyloElementData {
--                    damage: ALL_DAMAGE,
--                    ..Default::default()
--                };
--                drop(parent_style);
--
--                stylo_element_data.styles.primary = Some(style);
--                stylo_element_data.set_restyled();
--                *doc.nodes[node_id].stylo_element_data.borrow_mut() = Some(stylo_element_data);
--                doc.nodes[node_id].parent = Some(container_node_id);
--                doc.nodes[node_id]
--                    .layout_parent
--                    .set(Some(container_node_id));
-+                let node_id = create_anonymous_block(doc, container_node_id);
- 
-                 layout_children.push(node_id);
-                 *anonymous_block_id = Some(node_id);
-@@ -712,6 +907,108 @@
-     }
- }
- 
-+/// `text-transform: capitalize`: the first letter of every word in upper case (a word starts after
-+/// anything that is not a letter, a digit or an apostrophe: "pre-emergent" is "Pre-Emergent",
-+/// "don't" is "Don't").
-+fn capitalize_words(text: &str) -> String {
-+    let mut out = String::with_capacity(text.len());
-+    let mut at_start = true;
-+    for c in text.chars() {
-+        if c.is_alphanumeric() {
-+            if at_start {
-+                out.extend(c.to_uppercase());
-+            } else {
-+                out.push(c);
-+            }
-+            at_start = false;
-+        } else {
-+            out.push(c);
-+            if !matches!(c, '\'' | '\u{2019}') {
-+                at_start = true;
-+            }
-+        }
-+    }
-+    out
-+}
-+
 +thread_local! {
-+    /// Node id of the `<br>` that ends the inline context being built, which must not break a line.
-+    static SKIP_TRAILING_BR: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
++    /// Node id of the `<br>` that ends the inline context being built, which must not break a line
++    /// (htmlpdf patch, see rust/patches/README.md).
++    static SKIP_TRAILING_BR: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
 +}
 +
 +/// The `<br>` that is the last content of the inline context rooted at `root_id`, when something
 +/// else (text, an inline box or another `<br>`) comes before it. White space after it does not count.
-+fn trailing_br_id(nodes: &Slab<Node>, root_id: usize) -> Option<usize> {
++fn trailing_br_id(nodes: &crate::NodeTree, root_id: NodeId) -> Option<NodeId> {
 +    #[derive(Clone, Copy)]
 +    enum Item {
 +        Content,
-+        Br(usize),
++        Br(NodeId),
 +    }
-+    fn walk(nodes: &Slab<Node>, id: usize, out: &mut Vec<Item>, depth: usize) {
++    fn walk(nodes: &crate::NodeTree, id: NodeId, out: &mut Vec<Item>, depth: usize) {
 +        if depth > 64 {
 +            return;
 +        }
@@ -346,7 +35,7 @@ diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
 +                match (display.outside(), display.inside()) {
 +                    (DisplayOutside::None, DisplayInside::None) => {}
 +                    (DisplayOutside::None, DisplayInside::Contents) => {
-+                        for &c in &node.children {
++                        for &c in node.children.iter() {
 +                            walk(nodes, c, out, depth + 1);
 +                        }
 +                    }
@@ -361,13 +50,13 @@ diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
 +                        {
 +                            out.push(Item::Content);
 +                        } else {
-+                            if let Some(b) = node.before {
++                            if let Some(b) = node.before() {
 +                                walk(nodes, b, out, depth + 1);
 +                            }
-+                            for &c in &node.children {
++                            for &c in node.children.iter() {
 +                                walk(nodes, c, out, depth + 1);
 +                            }
-+                            if let Some(a) = node.after {
++                            if let Some(a) = node.after() {
 +                                walk(nodes, a, out, depth + 1);
 +                            }
 +                        }
@@ -380,13 +69,13 @@ diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
 +    }
 +    let root = &nodes[root_id];
 +    let mut items = Vec::new();
-+    if let Some(b) = root.before {
++    if let Some(b) = root.before() {
 +        walk(nodes, b, &mut items, 0);
 +    }
-+    for &c in &root.children {
++    for &c in root.children.iter() {
 +        walk(nodes, c, &mut items, 0);
 +    }
-+    if let Some(a) = root.after {
++    if let Some(a) = root.after() {
 +        walk(nodes, a, &mut items, 0);
 +    }
 +    match items.as_slice() {
@@ -396,609 +85,231 @@ diff -ruN a/src/layout/construct.rs b/src/layout/construct.rs
 +}
 +
  pub(crate) fn build_inline_layout_into(
-     nodes: &Slab<Node>,
+     nodes: &crate::NodeTree,
      layout_ctx: &mut LayoutContext<TextBrush>,
-@@ -759,6 +1056,11 @@
-         }
-     };
+@@ -99,7 +178,9 @@
+     let boxes = &mut text_layout.boxes;
+     boxes.clear();
  
-+    // A `<br>` that ends the inline context (after some content) does not start a new line:
-+    // `a<br>` is one line in a browser (`a<br><br>` two). Parley would add an empty line for the
-+    // trailing "\n", so that one `<br>` is skipped.
 +    SKIP_TRAILING_BR.with(|c| c.set(trailing_br_id(nodes, inline_context_root_node_id)));
-+
-     if let Some(before_id) = root_node.before {
-         build_inline_layout_recursive(
-             &mut builder,
-@@ -790,6 +1092,7 @@
-         );
-     }
- 
+     build_inline_children(&mut builder, boxes, nodes, root_node);
 +    SKIP_TRAILING_BR.with(|c| c.set(None));
-     text_layout.text = builder.build_into(&mut text_layout.layout);
-     return;
  
-@@ -860,6 +1163,9 @@
-                                 height: 0.0,
-                             });
-                         } else if *tag_name == local_name!("br") {
-+                            if SKIP_TRAILING_BR.with(|c| c.get()) == Some(node_id) {
-+                                return;
+     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
+     text_layout.text = text;
+@@ -176,8 +257,11 @@
+                         if !is_inline_box_element(tag_name) =>
+                     {
+                         if *tag_name == local_name!("br") {
+-                            // TODO: update span id for br spans
+-                            builder.push_line_break(node_id);
++                            // A `<br>` that ends the inline context does not start a line.
++                            if SKIP_TRAILING_BR.with(|c| c.get()) != Some(node_id) {
++                                // TODO: update span id for br spans
++                                builder.push_line_break(node_id);
 +                            }
-                             // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
-                             // TODO: update span id for br spans
-                             builder.push_style_modification_span(&[]);
-@@ -941,7 +1247,18 @@
-             NodeData::Text(data) => {
-                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
-                 // dbg!(&data.content);
--                builder.push_text(&data.content);
-+                // `text-transform` (inherited): the text is transformed before shaping, so the glyphs
-+                // and the extracted text are the transformed ones, as in a browser.
-+                let case = nodes[parent_id]
-+                    .primary_styles()
-+                    .or_else(|| nodes[parent_id].parent.and_then(|p| nodes[p].primary_styles()))
-+                    .map(|s| s.get_inherited_text().text_transform.case());
-+                match case {
-+                    Some(TextTransformCase::Uppercase) => builder.push_text(&data.content.to_uppercase()),
-+                    Some(TextTransformCase::Lowercase) => builder.push_text(&data.content.to_lowercase()),
-+                    Some(TextTransformCase::Capitalize) => builder.push_text(&capitalize_words(&data.content)),
-+                    _ => builder.push_text(&data.content),
-+                }
-             }
-             NodeData::Comment => {
-                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
-diff -ruN a/src/layout/damage.rs b/src/layout/damage.rs
---- a/src/layout/damage.rs
-+++ b/src/layout/damage.rs
-@@ -2,6 +2,7 @@
- use crate::node::NodeFlags;
- use crate::{BaseDocument, net::ImageHandler, node::BackgroundImageData, util::ImageType};
- use blitz_traits::net::Request;
-+use markup5ever::local_name;
- use style::properties::ComputedValues;
- use style::properties::generated::longhands::position::computed_value::T as Position;
- use style::selector_parser::RestyleDamage;
-@@ -261,6 +262,12 @@
-     pub fn flush_styles_to_layout(&mut self, node_id: usize) {
-         let doc_id = self.id();
- 
-+        // Child of a container that lays its floats out as a flex row (`construct::float_row_of`)?
-+        let in_float_row = self.nodes[node_id]
-+            .layout_parent
-+            .get()
-+            .is_some_and(|parent_id| self.nodes[parent_id].flags.is_float_row());
-+
-         let display = {
-             let node = self.nodes.get_mut(node_id).unwrap();
-             let _damage = node.damage().unwrap_or(ALL_DAMAGE);
-@@ -275,6 +282,57 @@
- 
-             // if damage.intersects(RestyleDamage::RELAYOUT | CONSTRUCT_BOX) {
-             node.style = stylo_taffy::to_taffy_style(style);
-+            // A row group (or row) whose children are not rows (or cells), or that is not inside
-+            // a table at all, gets an anonymous row and ONE anonymous cell around its consecutive
-+            // children (CSS 2.1 17.2.1): they stack like blocks in that cell. Taffy has no such
-+            // display and its fallback laid the children out side by side, each as a column (the
-+            // package cards of the real-world previews). The table builder (`build_table_context`)
-+            // reads the real rows and groups from the stylo style, not from this one.
-+            if matches!(
-+                style.clone_display().inside(),
-+                style::values::specified::box_::DisplayInside::TableRowGroup
-+                    | style::values::specified::box_::DisplayInside::TableHeaderGroup
-+                    | style::values::specified::box_::DisplayInside::TableFooterGroup
-+            ) {
-+                node.style.display = taffy::Display::Block;
-+                // A row group has no margin, border or padding (CSS 2.1 17.5.1; Chrome wraps it in an
-+                // anonymous table and ignores all three: the cards' `padding: 25px` is not applied).
-+                node.style.padding = taffy::style_helpers::zero();
-+                node.style.border = taffy::style_helpers::zero();
-+                node.style.margin = taffy::style_helpers::zero();
-+            }
-+            // Float shim: a block whose children are floats and in-flow content on one line is a flex
-+            // row (left floats, the content filling the rest, right floats). Floats keep their size
-+            // (`float` boxes shrink-wrap, they do not shrink with the line).
-+            if node.flags.is_float_row() {
-+                node.style.display = taffy::Display::Flex;
-+                node.style.flex_direction = taffy::FlexDirection::Row;
-+                node.style.flex_wrap = taffy::FlexWrap::NoWrap;
-+                node.style.align_items = Some(taffy::AlignItems::FlexStart);
-+                node.style.align_content = None;
-+                node.style.justify_content = None;
-+            }
-+            if in_float_row {
-+                if node.flags.contains(NodeFlags::FLOAT_ROW_FLOAT) {
-+                    node.style.flex_grow = 0.0;
-+                    node.style.flex_shrink = 0.0;
-+                    // Browsers size a checkbox / radio as a border box (`width: 20px` is 20px wide); Blitz's
-+                    // `input` rule (1px border, 2px padding) made a floated `width: 20px` one 26px wide.
-+                    let is_check = node.data.downcast_element().is_some_and(|el| {
-+                        el.name.local == local_name!("input")
-+                            && matches!(el.attr(local_name!("type")), Some("checkbox" | "radio"))
-+                    });
-+                    if is_check {
-+                        node.style.box_sizing = taffy::BoxSizing::BorderBox;
-+                    }
-+                } else if node.flags.contains(NodeFlags::FLOAT_ROW_FILL) {
-+                    // A block with its own `width` keeps it, as it would next to a float.
-+                    if node.style.size.width.tag() == taffy::CompactLength::AUTO_TAG {
-+                        node.style.flex_grow = 1.0;
-+                    }
-+                    node.style.flex_shrink = 1.0;
-+                }
-+            }
-             node.display_constructed_as = style.clone_display();
-             // }
- 
-diff -ruN a/src/layout/inline.rs b/src/layout/inline.rs
---- a/src/layout/inline.rs
-+++ b/src/layout/inline.rs
-@@ -43,6 +43,9 @@
-                     parent_size: available_space.into_options(),
-                     ..inputs
-                 };
-+                // Full margin-box height of each inline box (scaled) and the part of it that lies
-+                // below the baseline, for the boxes whose baseline is not their bottom edge.
-+                let mut below_baseline: Vec<(u64, f32)> = Vec::new();
-                 for ibox in inline_layout.layout.inline_boxes_mut() {
-                     let style = &self.nodes[ibox.id as usize].style;
-                     let margin = style
-@@ -53,9 +56,36 @@
-                         ibox.width = 0.0;
-                         ibox.height = 0.0;
-                     } else {
-+                        let overflow_visible = style.overflow.x == taffy::Overflow::Visible
-+                            && style.overflow.y == taffy::Overflow::Visible;
-+                        let top_inset = margin.top
-+                            + style.padding.resolve_or_zero(inputs.parent_size, resolve_calc_value).top
-+                            + style.border.resolve_or_zero(inputs.parent_size, resolve_calc_value).top;
-                         let output = self.compute_child_layout(NodeId::from(ibox.id), child_inputs);
-                         ibox.width = (margin.left + margin.right + output.size.width) * scale;
-                         ibox.height = (margin.top + margin.bottom + output.size.height) * scale;
-+
-+                        // CSS 2.1 10.8.1: the baseline of an `inline-block` is the baseline of its
-+                        // last line box, not its bottom margin edge. Parley puts the whole box above
-+                        // the baseline, so a box with text (a badge with padding and a margin) made
-+                        // its line taller above and too short below, and the box, drawn with its
-+                        // own baseline on the line's, hung over the next block. Hand Parley only
-+                        // the part above the baseline and add the rest to the block height.
-+                        let baseline = if overflow_visible {
-+                            self.nodes[ibox.id as usize]
-+                                .element_data()
-+                                .and_then(|e| e.inline_layout_data.as_deref())
-+                                .and_then(|l| l.layout.lines().last().map(|line| line.metrics().baseline))
-+                        } else {
-+                            None
-+                        };
-+                        if let Some(bo) = baseline.map(|b| b + top_inset * scale)
-+                            && bo > 0.0
-+                            && bo < ibox.height
-+                        {
-+                            below_baseline.push((ibox.id, ibox.height - bo));
-+                            ibox.height = bo;
-+                        }
-                     }
-                 }
- 
-@@ -234,8 +264,13 @@
-                                 let layout = &mut node.unrounded_layout;
-                                 layout.size.width =
-                                     (ibox.width / scale) - margin.left - margin.right;
-+                                let below = below_baseline
-+                                    .iter()
-+                                    .find(|(id, _)| *id == ibox.id)
-+                                    .map(|(_, b)| *b)
-+                                    .unwrap_or(0.0);
-                                 layout.size.height =
--                                    (ibox.height / scale) - margin.top - margin.bottom;
-+                                    ((ibox.height + below) / scale) - margin.top - margin.bottom;
-                                 layout.location.x =
-                                     (ibox.x / scale) + margin.left + container_pb.left;
-                                 layout.location.y =
-@@ -253,9 +288,24 @@
-                 // println!("known_dimensions: w: {:?} h: {:?}", inputs.known_dimensions.width, inputs.known_dimensions.height);
-                 // println!("\n");
- 
-+                // The part of an inline box below its baseline that the last line did not make room
-+                // for (see above).
-+                let mut extra_below = 0.0f32;
-+                if let Some(last) = inline_layout.layout.lines().last() {
-+                    let m = last.metrics();
-+                    let line_below = m.max_coord - m.baseline;
-+                    for item in last.items() {
-+                        if let parley::layout::PositionedLayoutItem::InlineBox(ibox) = item
-+                            && let Some((_, below)) = below_baseline.iter().find(|(id, _)| *id == ibox.id)
-+                        {
-+                            extra_below = extra_below.max(*below - line_below);
-+                        }
-+                    }
-+                }
-+
-                 inputs.known_dimensions.unwrap_or(taffy::Size {
-                     width: inline_layout.layout.width().ceil() / scale,
--                    height: inline_layout.layout.height() / scale,
-+                    height: (inline_layout.layout.height() + extra_below.max(0.0)) / scale,
-                 })
-             },
-         );
-@@ -270,3 +320,5 @@
-         output
-     }
- }
-+
-+
+                         } else if node.before().is_some()
+                             || !node.children.is_empty()
+                             || node.after().is_some()
 diff -ruN a/src/layout/mod.rs b/src/layout/mod.rs
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
-@@ -26,7 +26,7 @@
- pub(crate) mod table;
+@@ -574,15 +574,15 @@
+                     };
+                     let context = Arc::clone(context);
  
- use self::replaced::{ReplacedContext, replaced_measure_function};
--use self::table::TableTreeWrapper;
-+use self::table::compute_table_layout;
+-                    let mut table_wrapper = TableTreeWrapper {
+-                        doc: self,
+-                        ctx: context,
+-                    };
+-                    let mut output = compute_grid_layout(&mut table_wrapper, node_id, inputs);
++                    let mut output = table::compute_table_layout(
++                        self,
++                        node_id,
++                        Arc::clone(&context),
++                        inputs,
++                    );
  
- pub(crate) fn resolve_calc_value(calc_ptr: *const (), parent_size: f32) -> f32 {
-     let calc = unsafe { &*(calc_ptr as *const CalcLengthPercentage) };
-@@ -289,17 +289,17 @@
-                         };
-                         let context = Arc::clone(context);
- 
--                        let mut table_wrapper = TableTreeWrapper {
--                            doc: tree,
--                            ctx: context,
--                        };
--                        return compute_grid_layout(&mut table_wrapper, node_id, inputs);
-+                        return compute_table_layout(tree, node_id, context, inputs);
-                     }
- 
-                     if node.flags.is_inline_root() {
-                         return tree.compute_inline_layout(usize::from(node_id), inputs);
-                     }
- 
-+                    if node.flags.is_float_row() {
-+                        return compute_float_row_layout(tree, node_id, inputs);
-+                    }
-+
-                     // The default CSS file will set
-                     match node.style.display {
-                         Display::Block => compute_block_layout(tree, node_id, inputs),
-@@ -316,6 +316,65 @@
-     }
- }
- 
-+/// A block whose floats and in-flow content are laid out as a flex row (see `construct::float_row_of`).
-+/// When the row does not fit its width (floats that CSS would wrap onto a second line), the container is
-+/// laid out as plain blocks, one under the other, as it was before the shim: nothing runs past the edge.
-+fn compute_float_row_layout(
-+    tree: &mut BaseDocument,
-+    node_id: NodeId,
-+    inputs: taffy::tree::LayoutInput,
-+) -> taffy::LayoutOutput {
-+    let id = usize::from(node_id);
-+
-+    // A block stretches to the available width when laid out as a root (`taffy::compute_root_layout`,
-+    // which fulgur uses for `position: fixed` boxes); a flex container does not and would shrink to its
-+    // content. The row has to fill the width the block did (the `position: fixed` page header).
-+    let mut inputs = inputs;
-+    if inputs.run_mode == taffy::RunMode::PerformLayout
-+        && inputs.sizing_mode == taffy::tree::SizingMode::InherentSize
-+        && inputs.known_dimensions.width.is_none()
-+    {
-+        if let AvailableSpace::Definite(available) = inputs.available_space.width {
-+            let style = &tree.nodes[id].style;
-+            if style.size.width.tag() == taffy::CompactLength::AUTO_TAG
-+                && style.min_size.width.tag() == taffy::CompactLength::AUTO_TAG
-+                && style.max_size.width.tag() == taffy::CompactLength::AUTO_TAG
-+            {
-+                let margin = style
-+                    .margin
-+                    .resolve_or_zero(inputs.parent_size.width, resolve_calc_value);
-+                inputs.known_dimensions.width =
-+                    Some((available - margin.left - margin.right).max(0.0));
-+            }
-+        }
-+    }
-+
-+    let row = compute_flexbox_layout(tree, node_id, inputs);
-+    if inputs.run_mode != taffy::RunMode::PerformLayout
-+        || row.content_size.width <= row.size.width + 0.5
-+    {
-+        return row;
-+    }
-+
-+    // The right floats are in reverse source order for the row; blocks stack in source order.
-+    let reverse_right_floats = |tree: &BaseDocument| {
-+        if let Some(children) = tree.nodes[id].layout_children.borrow_mut().as_mut() {
-+            let fill = children
-+                .iter()
-+                .position(|&child| tree.nodes[child].flags.contains(crate::node::NodeFlags::FLOAT_ROW_FILL));
-+            if let Some(fill) = fill {
-+                children[fill + 1..].reverse();
-+            }
-+        }
-+    };
-+    reverse_right_floats(tree);
-+    tree.nodes[id].style.display = Display::Block;
-+    let stacked = compute_block_layout(tree, node_id, inputs);
-+    tree.nodes[id].style.display = Display::Flex;
-+    reverse_right_floats(tree);
-+    stacked
-+}
-+
- impl taffy::CacheTree for BaseDocument {
-     #[inline]
-     fn cache_get(
+                     // Absolutely positioned children take no part in the table grid. Their
+                     // static position is the top-left of the table's content box.
+-                    let context = table_wrapper.ctx;
+                     if inputs.run_mode == RunMode::PerformLayout && !context.oof_children.is_empty()
+                     {
+                         let style = &context.style;
 diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 --- a/src/layout/table.rs
 +++ b/src/layout/table.rs
-@@ -2,9 +2,12 @@
- 
- use markup5ever::local_name;
- use style::values::specified::box_::{DisplayInside, DisplayOutside};
--use style::{Atom, computed_values::table_layout::T as TableLayout};
-+use style::{
-+    Atom,
-+    computed_values::{border_collapse::T as BorderCollapse, table_layout::T as TableLayout},
-+};
- use taffy::{
--    Dimension, LayoutPartialTree as _, ResolveOrZero, TrackSizingFunction, compute_leaf_layout,
-+    LayoutPartialTree as _, ResolveOrZero, TrackSizingFunction, compute_leaf_layout,
-     style_helpers,
- };
- 
-@@ -16,12 +19,26 @@
- pub struct TableTreeWrapper<'doc> {
-     pub(crate) doc: &'doc mut BaseDocument,
+@@ -35,6 +35,8 @@
+ pub struct TableTreeWrapper<'a, 'doc> {
+     pub(crate) doc: &'a mut LayoutPassState<'doc>,
      pub(crate) ctx: Arc<TableContext>,
 +    /// The container style with the column widths of this layout pass (see `compute_table_layout`).
 +    pub(crate) container: Option<taffy::Style<Atom>>,
-+}
-+
-+/// What the author asked of a column: the widest `width` of its single-column cells.
-+#[derive(Debug, Clone, Copy, PartialEq)]
-+pub(crate) enum ColumnSpec {
-+    Auto,
-+    /// Border-box width in px.
-+    Fixed(f32),
-+    /// Fraction of the table width (0.3 = 30%).
-+    Percent(f32),
  }
  
- #[derive(Debug, Clone)]
- pub struct TableContext {
+ // Deliberately not `Clone`: `style` may hold raw pointers into `calc_values`.
+@@ -50,6 +52,10 @@
+     pub computed_grid_info: AtomicRefCell<Option<DetailedGridInfo<Atom>>>,
+     pub border_style: Option<ServoArc<Border>>,
+     pub border_collapse: BorderCollapse,
++    /// What the cells ask of each column (htmlpdf patch).
++    pub(crate) col_specs: Vec<ColumnSpec>,
++    /// `table-layout: fixed` with a definite width.
++    pub(crate) fixed_layout: bool,
+     /// Backing storage for `calc()` track sizes synthesised by the table layout code.
+     /// Taffy stores calc values as raw pointers, so these must outlive the `style`.
+     #[allow(dead_code)]
+@@ -70,6 +76,8 @@
+     pub row: u16,
+     /// Index of the column the cell originates in
+     pub column: u16,
++    /// Number of columns the cell spans
++    pub span: u16,
      style: taffy::Style<Atom>,
-     items: Vec<TableItem>,
-+    columns: Vec<ColumnSpec>,
-+    fixed_layout: bool,
  }
  
- #[derive(Debug, Clone, Eq, PartialEq)]
-@@ -35,6 +52,9 @@
-     kind: TableItemKind,
-     node_id: usize,
-     style: taffy::Style<Atom>,
-+    /// First column and number of columns (cells only).
-+    col: u16,
-+    span: u16,
+@@ -84,6 +92,13 @@
+     num_columns: u16,
+     /// For each column, the number of further rows it is occupied by a rowspan cell
+     rowspans: Vec<u16>,
++    /// htmlpdf patch: the (1-based) last row of the row group being walked. A `rowspan` never
++    /// leaves its row group (HTML table model), and `rowspan="0"` runs to it.
++    group_end: Option<u16>,
++    /// htmlpdf patch: what the single-column cells ask of each column.
++    specs: Vec<ColumnSpec>,
++    /// Only the first row decides the columns (`table-layout: fixed`).
++    first_row_only: bool,
  }
  
- pub(crate) fn build_table_context(
-@@ -62,9 +82,32 @@
-         TableLayout::Auto => false,
+ impl ColumnCursor {
+@@ -257,6 +272,7 @@
+             }
+         }
+     }
++    cursor.first_row_only = is_fixed;
+     let mut first_cell_border: Option<ServoArc<Border>> = None;
+     // Percentage widths set on first-row cells: (column index, percentage, padding + border)
+     let mut percent_columns: Vec<(u16, f32, f32)> = Vec::new();
+@@ -388,31 +404,14 @@
+                 height: style_helpers::length(spacing_y),
+             }
+         }
+-        BorderCollapse::Collapse => first_cell_border
+-            .as_ref()
+-            .map(|border| {
+-                let x = side_width(border.border_left_width.0, border.border_left_style).max(
+-                    side_width(border.border_right_width.0, border.border_right_style),
+-                );
+-                let y = side_width(border.border_top_width.0, border.border_top_style).max(
+-                    side_width(border.border_bottom_width.0, border.border_bottom_style),
+-                );
+-                taffy::Size {
+-                    width: style_helpers::length(x),
+-                    height: style_helpers::length(y),
+-                }
+-            })
+-            .unwrap_or(taffy::Size::ZERO.map(style_helpers::length)),
++        // htmlpdf patch: fulgur-blitz's `table_collapse` resolves collapsed borders itself (half of
++        // the winning width on each side of a shared edge, written into the cells' own borders), so
++        // the table keeps Taffy's box model: no gutters, cells keep their borders.
++        BorderCollapse::Collapse => taffy::Size::ZERO.map(style_helpers::length),
      };
  
-+    // `border-spacing` (separate-borders model only; with `border-collapse: collapse` it has no
-+    // effect). Between cells it is the grid gap; it also applies between the outer cells and the
-+    // table's own border edge, which Taffy has no concept of, so it is added to the table padding.
-+    // Stylo's UA sheet (assets/default.css) gives `table` 2px, like Chrome.
-+    if stylo_styles.clone_border_collapse() == BorderCollapse::Separate {
-+        let spacing = stylo_styles.clone_border_spacing();
-+        let horizontal = spacing.0.width.0.px();
-+        let vertical = spacing.0.height.0.px();
-+        style.gap = taffy::Size {
-+            width: style_helpers::length(horizontal),
-+            height: style_helpers::length(vertical),
-+        };
-+        add_to_length_padding(&mut style.padding.left, horizontal);
-+        add_to_length_padding(&mut style.padding.right, horizontal);
-+        add_to_length_padding(&mut style.padding.top, vertical);
-+        add_to_length_padding(&mut style.padding.bottom, vertical);
-+    }
-+
-     drop(stylo_styles);
+-    if border_collapse == BorderCollapse::Collapse {
+-        style.border = taffy::Rect {
+-            left: style.gap.width,
+-            right: style.gap.width,
+-            top: style.gap.height,
+-            bottom: style.gap.height,
+-        };
+-    }
++    let mut col_specs = std::mem::take(&mut cursor.specs);
++    col_specs.resize(num_columns as usize, ColumnSpec::Auto);
  
--    let mut column_sizes: Vec<taffy::Dimension> = Vec::new();
-+    let mut column_sizes: Vec<ColumnSpec> = Vec::new();
-+    // Cells of earlier rows that a `rowspan` extends into later ones (HTML "table model": the
-+    // occupied-slot matrix). `occupied[r][c]` is the slot of 0-based row `r`, column `c`.
-+    let mut occupied: Vec<Vec<bool>> = Vec::new();
-+    // A `rowspan` never reaches past its row group; rows outside any group count as one group.
-+    let total_rows = count_rows(doc, &children);
-     for child_id in children.iter().copied() {
-         collect_table_cells(
-             doc,
-@@ -74,13 +117,22 @@
-             &mut col,
-             &mut items,
-             &mut column_sizes,
-+            &mut occupied,
-+            total_rows,
-         );
-     }
--    column_sizes.resize(col as usize, style_helpers::auto());
--
--    style.grid_template_columns = column_sizes
--        .into_iter()
--        .map(|dim| TrackSizingFunction::from(dim).into())
-+    // One column per slot used by a cell (a `colspan` counts all its columns).
-+    let n_cols = items
-+        .iter()
-+        .filter(|item| item.kind == TableItemKind::Cell)
-+        .map(|item| item.col as usize + item.span as usize)
-+        .max()
-+        .unwrap_or(0);
-+    column_sizes.resize(n_cols, ColumnSpec::Auto);
-+
-+    // Placeholder tracks: `compute_table_layout` replaces them with the widths of each layout pass.
-+    style.grid_template_columns = (0..n_cols)
-+        .map(|_| TrackSizingFunction::from(style_helpers::auto::<taffy::Dimension>()).into())
-         .collect();
-     style.grid_template_rows = vec![style_helpers::auto(); row as usize];
- 
-@@ -92,9 +144,77 @@
-     let root_node = &mut doc.nodes[table_root_node_id];
-     root_node.children = children;
- 
--    (TableContext { style, items }, layout_children)
-+    (
-+        TableContext {
-+            style,
-+            items,
-+            columns: column_sizes,
+     let layout_children = cells
+         .iter()
+@@ -432,6 +431,8 @@
+             computed_grid_info: AtomicRefCell::new(None),
+             border_collapse,
+             border_style: first_cell_border,
++            col_specs,
 +            fixed_layout: is_fixed,
-+        },
-+        layout_children,
-+    )
-+}
-+
-+/// Adds `extra` px to a padding side. Percentage / calc paddings (rare on a table) are left alone.
-+fn add_to_length_padding(side: &mut taffy::LengthPercentage, extra: f32) {
-+    let raw = side.into_raw();
-+    if raw.tag() == taffy::CompactLength::LENGTH_TAG {
-+        *side = style_helpers::length(raw.value() + extra);
-+    }
-+}
-+
-+/// Largest `rowspan` / `colspan` honoured (the HTML spec limits are 65534 and 1000).
-+const MAX_ROWSPAN: u16 = 65534;
-+const MAX_COLSPAN: u16 = 1000;
-+
-+fn is_table_row(doc: &BaseDocument, id: usize) -> bool {
-+    let node = &doc.nodes[id];
-+    node.is_element()
-+        && node.primary_styles().is_some_and(|s| {
-+            let d = s.clone_display();
-+            d.outside() != DisplayOutside::None && d.inside() == DisplayInside::TableRow
-+        })
-+}
-+
-+/// Number of rows among `children` (a table's or a row group's), looking through row groups.
-+fn count_rows(doc: &BaseDocument, children: &[usize]) -> u16 {
-+    let mut n = 0u32;
-+    for &id in children {
-+        if is_table_row(doc, id) {
-+            n += 1;
-+        } else if let Some(d) = doc.nodes[id].primary_styles().map(|s| s.clone_display()) {
-+            if doc.nodes[id].is_element()
-+                && matches!(
-+                    d.inside(),
-+                    DisplayInside::TableRowGroup
-+                        | DisplayInside::TableHeaderGroup
-+                        | DisplayInside::TableFooterGroup
-+                        | DisplayInside::Contents
-+                )
-+                && d.outside() != DisplayOutside::None
-+            {
-+                n += count_rows(doc, &doc.nodes[id].children) as u32;
-+            }
-+        }
-+    }
-+    n.min(u16::MAX as u32) as u16
-+}
-+
-+/// `rowspan` of a cell: absent / invalid is 1, `0` means "to the end of the row group", values are
-+/// clamped to the rows left in the group (`rows_left`, counting the cell's own row).
-+fn row_span_of(node: &crate::node::Node, rows_left: u16) -> u16 {
-+    let rows_left = rows_left.max(1);
-+    match node
-+        .attr(local_name!("rowspan"))
-+        .and_then(|v| v.trim().parse::<i64>().ok())
-+    {
-+        Some(0) => rows_left,
-+        Some(n) if n > 0 => (n.min(MAX_ROWSPAN as i64) as u16).min(rows_left),
-+        _ => 1,
-+    }
- }
- 
-+#[allow(clippy::too_many_arguments)]
- pub(crate) fn collect_table_cells(
-     doc: &mut BaseDocument,
-     node_id: usize,
-@@ -102,7 +222,9 @@
-     row: &mut u16,
-     col: &mut u16,
-     cells: &mut Vec<TableItem>,
--    columns: &mut Vec<Dimension>,
-+    columns: &mut Vec<ColumnSpec>,
-+    occupied: &mut Vec<Vec<bool>>,
-+    group_end: u16,
- ) {
-     let node = &doc.nodes[node_id];
- 
-@@ -126,10 +248,18 @@
-         | DisplayInside::TableFooterGroup
+             calc_values,
+         },
+         layout_children,
+@@ -562,6 +563,18 @@
          | DisplayInside::Contents => {
+             let first_row = rows.len();
              let children = std::mem::take(&mut doc.nodes[node_id].children);
-+            // A real row group is its own rowspan boundary; `display: contents` is transparent.
-+            let group_end = if display.inside() == DisplayInside::Contents {
-+                group_end
-+            } else {
-+                row.saturating_add(count_rows(doc, &children))
-+            };
++            let outer_group_end = cursor.group_end;
++            if display.inside() != DisplayInside::Contents {
++                let rows_in_group = children
++                    .iter()
++                    .filter(|&&c| {
++                        doc.nodes[c].display_style().is_some_and(|d| {
++                            d.inside() == DisplayInside::TableRow && d.outside() != DisplayOutside::None
++                        })
++                    })
++                    .count() as u16;
++                cursor.group_end = Some(*row + rows_in_group);
++            }
              for child_id in children.iter().copied() {
                  doc.nodes[child_id]
                      .remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
--                collect_table_cells(doc, child_id, is_fixed, row, col, cells, columns);
-+                collect_table_cells(
-+                    doc, child_id, is_fixed, row, col, cells, columns, occupied, group_end,
-+                );
+@@ -582,6 +595,7 @@
+                 );
              }
              doc.nodes[node_id].children = children;
-         }
-@@ -153,12 +283,16 @@
-                     kind: TableItemKind::Row,
-                     node_id,
-                     style,
-+                    col: 0,
-+                    span: 0,
-                 });
-             }
- 
-             let children = std::mem::take(&mut doc.nodes[node_id].children);
-             for child_id in children.iter().copied() {
--                collect_table_cells(doc, child_id, is_fixed, row, col, cells, columns);
-+                collect_table_cells(
-+                    doc, child_id, is_fixed, row, col, cells, columns, occupied, group_end,
-+                );
-             }
-             doc.nodes[node_id].children = children;
-         }
-@@ -167,38 +301,51 @@
-             let stylo_style = &node.primary_styles().unwrap();
-             let colspan: u16 = node
++            cursor.group_end = outer_group_end;
+             if display.inside() != DisplayInside::Contents {
+                 for row in &mut rows[first_row..] {
+                     row.group.get_or_insert(node_id);
+@@ -631,20 +645,22 @@
                  .attr(local_name!("colspan"))
--                .and_then(|val| val.parse().ok())
+                 .and_then(|val| val.parse().ok())
+                 .unwrap_or(1);
+-            let rowspan: u16 = node
++            let rows_left_in_group = cursor
++                .group_end
++                .map(|end| end.saturating_sub(*row).saturating_add(1).max(1));
++            let rowspan: u16 = match node
+                 .attr(local_name!("rowspan"))
+                 .and_then(|val| val.parse::<u16>().ok())
+-                .map(|v| v.clamp(1, 65534))
 -                .unwrap_or(1);
-+                .and_then(|val| val.trim().parse::<u16>().ok())
-+                .unwrap_or(1)
-+                .clamp(1, MAX_COLSPAN);
-+            let rowspan = row_span_of(node, group_end.saturating_sub(*row).saturating_add(1));
-+            // Skip the slots taken by cells of earlier rows that span into this one.
-+            let r0 = (*row as usize).saturating_sub(1);
-+            while occupied
-+                .get(r0)
-+                .is_some_and(|o| o.get(*col as usize).copied().unwrap_or(false))
 +            {
-+                *col += 1;
-+            }
-             let mut style = stylo_taffy::to_taffy_style(stylo_style);
++                // `rowspan="0"` runs to the end of the row group.
++                Some(0) => rows_left_in_group.unwrap_or(1),
++                Some(v) => v.clamp(1, 65534),
++                None => 1,
++            };
++            let rowspan = rows_left_in_group.map_or(rowspan, |left| rowspan.min(left));
+             let mut style = table_taffy_style(stylo_style, wm);
+             let col = cursor.next_free();
  
--            // TODO: account for padding/border/margin
--            if *row == 1 {
--                let column = match style.size.width.tag() {
+-            // In the collapsed borders model the borders are laid out as gutters between
+-            // the cells (see the table's `gap`) rather than as part of the cells
+-            if border_collapse == BorderCollapse::Collapse {
+-                style.border = taffy::Rect::ZERO.map(style_helpers::length);
+-            }
+-
+             if first_cell_border.is_none() {
+                 *first_cell_border = Some(stylo_style.clone_border());
+             }
+@@ -729,11 +745,51 @@
+                 }
+             }
+ 
++            // htmlpdf patch: a cell's `height` is a minimum (CSS 2.1 17.5.3). As a hard height it
++            // stopped a `rowspan` cell from stretching over the rows it spans.
++            if rowspan > 1 && style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
++                style.min_size.height = style_helpers::length(style.size.height.value());
++                style.size.height = style_helpers::auto();
++            }
++
 +            // What the cell asks of its column. A `colspan` cell does not size a single column. With
 +            // `table-layout: fixed` only the first row counts.
-+            if colspan == 1 && (!is_fixed || *row == 1) {
++            if colspan == 1 && (!cursor.first_row_only || *row == 1) {
 +                let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
 +                let border = style.border.resolve_or_zero(None, resolve_calc_value);
 +                let extra = if style.box_sizing == taffy::BoxSizing::ContentBox {
@@ -1007,38 +318,15 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +                    0.0
 +                };
 +                let spec = match style.size.width.tag() {
-                     taffy::CompactLength::LENGTH_TAG => {
--                        let len = style.size.width.value();
--                        let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
--                        style_helpers::length(len + padding.left + padding.right)
-+                        ColumnSpec::Fixed(style.size.width.value() + extra)
-                     }
-                     taffy::CompactLength::PERCENT_TAG => {
--                        style_helpers::percent(style.size.width.value())
-+                        ColumnSpec::Percent(style.size.width.value())
-                     }
--                    taffy::CompactLength::AUTO_TAG => style_helpers::auto(),
--                    _ => unreachable!(),
++                    taffy::CompactLength::LENGTH_TAG => ColumnSpec::Fixed(style.size.width.value() + extra),
++                    taffy::CompactLength::PERCENT_TAG => ColumnSpec::Percent(style.size.width.value()),
 +                    _ => ColumnSpec::Auto,
-                 };
--                columns.push(column);
--            } else if !is_fixed
--                && (*col as usize) < columns.len()
--                && taffy::CompactLength::LENGTH_TAG == style.size.width.tag()
--            {
--                let new_len = style.size.width.value();
--                let tag = columns[*col as usize].tag();
--                let value = columns[*col as usize].value();
--                columns[*col as usize] = match tag {
--                    taffy::CompactLength::LENGTH_TAG => style_helpers::length(value.max(new_len)),
--                    taffy::CompactLength::AUTO_TAG => style_helpers::length(new_len),
--                    taffy::CompactLength::PERCENT_TAG => style_helpers::percent(value),
--                    _ => unreachable!(),
-+                let c = *col as usize;
-+                if columns.len() <= c {
-+                    columns.resize(c + 1, ColumnSpec::Auto);
-                 }
-+                columns[c] = match (columns[c], spec) {
++                };
++                let c = col as usize;
++                if cursor.specs.len() <= c {
++                    cursor.specs.resize(c + 1, ColumnSpec::Auto);
++                }
++                cursor.specs[c] = match (cursor.specs[c], spec) {
 +                    (ColumnSpec::Percent(a), ColumnSpec::Percent(b)) => ColumnSpec::Percent(a.max(b)),
 +                    (ColumnSpec::Percent(a), _) => ColumnSpec::Percent(a),
 +                    (_, ColumnSpec::Percent(b)) => ColumnSpec::Percent(b),
@@ -1046,55 +334,35 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +                    (ColumnSpec::Fixed(a), ColumnSpec::Auto) => ColumnSpec::Fixed(a),
 +                    (ColumnSpec::Auto, spec) => spec,
 +                };
-             }
- 
-             style.grid_column = taffy::Line {
-@@ -207,13 +354,40 @@
-             };
-             style.grid_row = taffy::Line {
-                 start: style_helpers::line(*row as i16),
--                end: style_helpers::span(1),
-+                end: style_helpers::span(rowspan),
-             };
++            }
++
              style.size.width = style_helpers::auto();
 +            // `max-width` has no defined meaning on a table cell and browsers ignore it; as a grid item
-+            // it would cap the cell at that share of its column (`.notes-column { max-width: 50% }` made
-+            // a 50% column half as wide as it should be).
++            // it would cap the cell at that share of its column (`.notes-column { max-width: 50% }`).
 +            style.max_size.width = style_helpers::auto();
-+            // CSS: a table cell's `height` is a minimum. As a fixed height it would also stop a
-+            // `rowspan` cell from stretching over the rows it spans (and clip content that needs more).
-+            if style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
-+                let min = style.size.height;
-+                style.min_size.height = style_helpers::length(
-+                    min.value().max(
-+                        style.min_size.height.into_option().unwrap_or(0.0),
-+                    ),
-+                );
-+                style.size.height = style_helpers::auto();
-+            }
-+            for r in r0..r0 + rowspan as usize {
-+                if occupied.len() <= r {
-+                    occupied.resize(r + 1, Vec::new());
-+                }
-+                let end = (*col + colspan) as usize;
-+                if occupied[r].len() < end {
-+                    occupied[r].resize(end, false);
-+                }
-+                occupied[r][*col as usize..end].fill(true);
-+            }
-             cells.push(TableItem {
-                 kind: TableItemKind::Cell,
+             cells.push(TableCell {
                  node_id,
-                 style,
-+                col: *col,
+                 row: row.saturating_sub(1),
+                 column: col,
 +                span: colspan,
+                 style,
              });
  
-             *col += colspan;
-@@ -240,6 +414,303 @@
+@@ -768,6 +824,332 @@
      }
  }
  
++/// What the author asked of a column: the widest `width` of its single-column cells
++/// (htmlpdf patch: table column widths, see rust/patches/README.md).
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub(crate) enum ColumnSpec {
++    Auto,
++    /// Border-box width in px.
++    Fixed(f32),
++    /// Fraction of the table width (0.3 = 30%).
++    Percent(f32),
++}
++
 +/// Content-based and specified width of one column, all border-box px.
 +#[derive(Debug, Clone, Copy)]
 +pub(crate) struct ColumnWidths {
@@ -1268,14 +536,14 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +/// grid place the cells in tracks of exactly those widths. Taffy's own track sizing cannot express "at
 +/// least min-content, at least N%, then share the rest", which is why the tracks are computed here.
 +pub(crate) fn compute_table_layout(
-+    doc: &mut BaseDocument,
++    doc: &mut LayoutPassState<'_>,
 +    node_id: taffy::NodeId,
 +    ctx: Arc<TableContext>,
 +    mut inputs: taffy::tree::LayoutInput,
 +) -> taffy::LayoutOutput {
 +    use taffy::{AvailableSpace, MaybeResolve};
 +
-+    let n = ctx.columns.len();
++    let n = ctx.col_specs.len();
 +    let mut container = None;
 +    if n > 0 {
 +        let style = &ctx.style;
@@ -1305,22 +573,23 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +        let definite = inputs.known_dimensions.width.or(preferred).map(clamp);
 +
 +        let widths = if ctx.fixed_layout && definite.is_some() {
-+            fixed_columns(&ctx.columns, (definite.unwrap() - pb - gaps).max(0.0))
++            fixed_columns(&ctx.col_specs, (definite.unwrap() - pb - gaps).max(0.0))
 +        } else {
 +            // Content-based widths: the widest cell of every column.
 +            let mut cols: Vec<ColumnWidths> = ctx
-+                .columns
++                .col_specs
 +                .iter()
 +                .map(|&spec| ColumnWidths { min: 0.0, max: 0.0, spec })
 +                .collect();
-+            let measure = |doc: &mut BaseDocument, cell: usize, space: AvailableSpace| {
++            let measure = |doc: &mut LayoutPassState<'_>, cell: NodeId, space: AvailableSpace| {
 +                doc.compute_child_layout(
-+                    taffy::NodeId::from(cell),
++                    crate::taffy_node_id(cell),
 +                    taffy::tree::LayoutInput {
 +                        run_mode: taffy::RunMode::ComputeSize,
 +                        sizing_mode: taffy::tree::SizingMode::ContentSize,
 +                        axis: taffy::RequestedAxis::Horizontal,
 +                        known_dimensions: taffy::Size::NONE,
++                        known_dimensions_are_definite: taffy::Size { width: false, height: false },
 +                        parent_size: taffy::Size::NONE,
 +                        available_space: taffy::Size {
 +                            width: space,
@@ -1333,20 +602,36 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +                .width
 +            };
 +            let mut spanning = Vec::new();
-+            for item in ctx.items.iter().filter(|i| i.kind == TableItemKind::Cell) {
-+                let min = measure(doc, item.node_id, AvailableSpace::MinContent);
-+                let max = measure(doc, item.node_id, AvailableSpace::MaxContent).max(min);
-+                if item.span == 1 {
-+                    let c = &mut cols[item.col as usize];
++            for cell in ctx.cells.iter() {
++                // A `min-width` on the cell (`min-width: 18rem` on a price column) is a floor of the
++                // column; the cell is measured with its content only.
++                let cell_min = {
++                    let st = &cell.style;
++                    let pad = st.padding.resolve_or_zero(parent_w, resolve_calc_value);
++                    let bor = st.border.resolve_or_zero(parent_w, resolve_calc_value);
++                    let extra = if st.box_sizing == taffy::BoxSizing::ContentBox {
++                        pad.left + pad.right + bor.left + bor.right
++                    } else {
++                        0.0
++                    };
++                    st.min_size.width.maybe_resolve(parent_w, resolve_calc_value).map(|w| w + extra).unwrap_or(0.0)
++                };
++                let min = measure(doc, cell.node_id, AvailableSpace::MinContent).max(cell_min);
++                let max = measure(doc, cell.node_id, AvailableSpace::MaxContent).max(min);
++                if cell.span == 1 {
++                    let Some(c) = cols.get_mut(cell.column as usize) else { continue };
 +                    c.min = c.min.max(min);
 +                    c.max = c.max.max(max);
 +                } else {
-+                    spanning.push((item.col as usize, item.span as usize, min, max));
++                    spanning.push((cell.column as usize, cell.span as usize, min, max));
 +                }
 +            }
 +            // A cell that spans columns widens them only when they are too narrow for it together.
 +            for (col, span, min, max) in spanning {
-+                let range = col..(col + span).min(n);
++                let range = col.min(n)..(col + span).min(n);
++                if range.is_empty() {
++                    continue;
++                }
 +                let have_min: f32 = cols[range.clone()].iter().map(|c| c.min).sum();
 +                let have_max: f32 = cols[range.clone()].iter().map(|c| c.max).sum();
 +                let len = range.len() as f32;
@@ -1381,6 +666,7 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +
 +        let total = widths.iter().sum::<f32>() + gaps + pb;
 +        inputs.known_dimensions.width = Some(definite.map_or(total, |d| d.max(total)));
++        inputs.known_dimensions_are_definite.width = true;
 +        let mut style = ctx.style.clone();
 +        style.grid_template_columns = widths
 +            .into_iter()
@@ -1395,7 +681,7 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
  pub struct RangeIter(Range<usize>);
  
  impl Iterator for RangeIter {
-@@ -282,7 +753,7 @@
+@@ -810,7 +1192,7 @@
      type CustomIdent = Atom;
  
      fn get_core_container_style(&self, _node_id: taffy::NodeId) -> &taffy::Style<Atom> {
@@ -1403,89 +689,17 @@ diff -ruN a/src/layout/table.rs b/src/layout/table.rs
 +        self.container.as_ref().unwrap_or(&self.ctx.style)
      }
  
-     fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
-diff -ruN a/src/mutator.rs b/src/mutator.rs
---- a/src/mutator.rs
-+++ b/src/mutator.rs
-@@ -200,14 +200,22 @@
-     pub fn set_attribute(&mut self, node_id: usize, name: QualName, value: &str) {
-         self.doc.snapshot_node(node_id);
- 
-+        // A `style` attribute is not matched by any selector, so only the element's own cascade
-+        // is redone (Stylo recascades the descendants when an inherited value changes). Treating
-+        // it like a class or id change restyled the whole subtree of the element and its parent.
-+        let style_only = name.local == local_name!("style");
-         let node = &mut self.doc.nodes[node_id];
-         if let Some(data) = &mut *node.stylo_element_data.borrow_mut() {
--            data.hint |= RestyleHint::restyle_subtree();
-+            data.hint |= if style_only {
-+                RestyleHint::RESTYLE_STYLE_ATTRIBUTE
-+            } else {
-+                RestyleHint::restyle_subtree()
-+            };
-             data.damage.insert(ALL_DAMAGE);
-         }
- 
-         // TODO: make this fine grained / conditional based on ElementSelectorFlags
--        let parent = node.parent;
-+        let parent = if style_only { None } else { node.parent };
-         if let Some(parent_id) = parent {
-             let parent = &mut self.doc.nodes[parent_id];
-             if let Some(data) = &mut *parent.stylo_element_data.borrow_mut() {
+     fn resolve_calc_value(&self, calc: CalcHandle, parent_size: f32) -> f32 {
 diff -ruN a/src/node/node.rs b/src/node/node.rs
 --- a/src/node/node.rs
 +++ b/src/node/node.rs
-@@ -44,6 +44,14 @@
-         const IS_TABLE_ROOT = 0b00000010;
-         /// Whether the node is "in the document" (~= has a parent and isn't a template node)
-         const IS_IN_DOCUMENT = 0b00000100;
-+        /// A block container whose `float: left | right` children are laid out as one flex row (float shim)
-+        const IS_FLOAT_ROW = 0b00001000;
-+        /// A floated child of an `IS_FLOAT_ROW` container
-+        const FLOAT_ROW_FLOAT = 0b00010000;
-+        /// The first right float in layout order of an `IS_FLOAT_ROW` container: takes the free space on its left
-+        const FLOAT_ROW_PUSH = 0b00100000;
-+        /// The in-flow content (an anonymous block, or a single block formatting context) of an `IS_FLOAT_ROW` container
-+        const FLOAT_ROW_FILL = 0b01000000;
-     }
- }
- 
-@@ -64,9 +72,15 @@
+@@ -214,7 +214,8 @@
+         match &self.data {
+             NodeData::Element(data) | NodeData::AnonymousBlock(data) => data.layout_data(),
+             NodeData::Document(data) => data.layout_data(),
+-            _ => panic!("`layout_data` is not available on this node kind"),
++            // htmlpdf patch: fulgur-blitz reads `final_layout()` of text nodes; they read as the default.
++            _ => &super::element::DEFAULT_LAYOUT_DATA,
+         }
      }
  
-     #[inline(always)]
-+    pub fn is_float_row(&self) -> bool {
-+        self.contains(Self::IS_FLOAT_ROW)
-+    }
-+
-+    #[inline(always)]
-     pub fn reset_construction_flags(&mut self) {
-         self.remove(Self::IS_INLINE_ROOT);
-         self.remove(Self::IS_TABLE_ROOT);
-+        self.remove(Self::IS_FLOAT_ROW);
-     }
- }
- 
-diff -ruN a/src/stylo.rs b/src/stylo.rs
---- a/src/stylo.rs
-+++ b/src/stylo.rs
-@@ -404,7 +404,18 @@
-             NonTSPseudoClass::Checked => self
-                 .data
-                 .downcast_element()
--                .and_then(|elem| elem.checkbox_input_checked())
-+                .map(|elem| {
-+                    // The checked state is only stored once layout construction has run, which is after
-+                    // the first style pass: read the attribute until then, so a checked radio or checkbox
-+                    // is styled as checked on the very first resolve.
-+                    elem.checkbox_input_checked().unwrap_or_else(|| {
-+                        elem.name.local == local_name!("input")
-+                            && elem.has_attr(local_name!("checked"))
-+                            && elem.attr(local_name!("type")).is_some_and(|t| {
-+                                t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio")
-+                            })
-+                    })
-+                })
-                 .unwrap_or(false),
-             NonTSPseudoClass::Valid => false,
-             NonTSPseudoClass::Invalid => false,

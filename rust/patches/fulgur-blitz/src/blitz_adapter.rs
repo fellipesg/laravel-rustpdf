@@ -20,8 +20,8 @@
 //! guaranteed. See `docs/plans/2026-04-11-blitz-thread-safety-investigation.md`
 //! for the full investigation and rationale.
 
+use blitz_dom::NodeId;
 use blitz_dom::DocumentConfig;
-use blitz_dom::net::Resource;
 use blitz_html::HtmlDocument;
 
 // Type re-exports for adapter isolation (fulgur-x92a)
@@ -120,10 +120,7 @@ use std::sync::Arc;
 /// has to be touched when the trait shape changes, but downstream call sites
 /// and tests no longer name the upstream crates directly.
 pub mod net {
-    pub use blitz_dom::net::Resource;
-    pub use blitz_traits::net::{
-        BoxedHandler, Bytes, NetHandler, NetProvider, Request, SharedCallback, Url,
-    };
+    pub use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request, Url};
 }
 
 /// Parse HTML and return a fully resolved document (styles + layout computed).
@@ -237,8 +234,8 @@ pub fn canonical_directory_url(path: &Path) -> Option<String> {
 pub(crate) type ParsedWithLocalResources = (
     HtmlDocument,
     crate::gcpm::GcpmContext,
-    Vec<(usize, String)>,
-    Vec<(usize, crate::gcpm::GcpmContext)>,
+    Vec<(NodeId, String)>,
+    Vec<(NodeId, crate::gcpm::GcpmContext)>,
 );
 
 /// Public, stable-shape entry point: parse `html` and return the document,
@@ -254,7 +251,7 @@ pub fn parse_html_with_local_resources(
     font_data: &[Arc<Vec<u8>>],
     system_fonts: bool,
     base_path: Option<&Path>,
-) -> (HtmlDocument, crate::gcpm::GcpmContext, Vec<(usize, String)>) {
+) -> (HtmlDocument, crate::gcpm::GcpmContext, Vec<(NodeId, String)>) {
     let (doc, gcpm, column_css_texts, _link_gcpm_by_node) =
         parse_html_with_local_resources_with_link_nodes(
             html,
@@ -299,13 +296,10 @@ pub(crate) fn parse_html_with_local_resources_with_link_nodes(
     system_fonts: bool,
     base_path: Option<&Path>,
 ) -> ParsedWithLocalResources {
-    use std::collections::HashMap;
-    use std::collections::HashSet;
-
     let net_provider = Arc::new(crate::net::FulgurNetProvider::new(
         base_path.map(|p| p.to_path_buf()),
     ));
-    let provider: Arc<dyn NetProvider<Resource>> = net_provider.clone();
+    let provider: Arc<dyn NetProvider> = net_provider.clone();
     let base_url = base_path.and_then(canonical_directory_url);
 
     let mut doc = parse_inner(
@@ -315,44 +309,14 @@ pub(crate) fn parse_html_with_local_resources_with_link_nodes(
         font_data,
         system_fonts,
         Some(provider),
-        base_url,
+        base_url.clone(),
     );
 
-    // Identify <link rel=stylesheet media=X> nodes *before* mutating so
-    // their attributes are stable, and before loading so we can filter
-    // out the (wrong-media) resources that blitz's parser already
-    // triggered for them.
-    let rewrites = collect_link_media_rewrites(&doc);
-    let rewrite_node_ids: HashSet<usize> = rewrites.iter().map(|r| r.link_node_id).collect();
-
-    // First drain: load resources that correspond to <link> elements
-    // WITHOUT a media rewrite. Discard resources for nodes we are about
-    // to rewrite — their @import replacements will re-fetch with the
-    // correct MediaList.
-    for resource in net_provider.drain_pending_resources() {
-        if let Resource::Css(node_id, _) = &resource {
-            if rewrite_node_ids.contains(node_id) {
-                continue;
-            }
-        }
-        doc.load_resource(resource);
-    }
-
-    // Apply the DOM rewrite. Mutator's `drop` synchronously triggers
-    // `process_style_element` for each new <style>, which parses the
-    // @import, calls StylesheetLoader → NetProvider::fetch → CssHandler
-    // with `MediaList` properly propagated, and pushes new Resources.
-    //
-    // `link_rewrite_map` pairs each rewritten `<link>`'s original node id
-    // with its freshly created replacement `<style>` node's id — needed
-    // below to remap `link_gcpm_by_node`'s keys (see the "Node id reuse
-    // hazard" doc comment on `apply_link_media_rewrites`).
-    let link_rewrite_map = apply_link_media_rewrites(&mut doc, &rewrites);
-
-    // Second drain: load the correctly-fetched stylesheets.
-    for resource in net_provider.drain_pending_resources() {
-        doc.load_resource(resource);
-    }
+    // Blitz 0.3 applies a loaded stylesheet itself (the provider hands the
+    // handler the cleaned bytes synchronously) and honours `<link media>`
+    // natively, so there is no resource queue to drain and no `<link media>`
+    // rewrite to do. Apply what the handlers sent so far.
+    doc.handle_messages();
 
     // Fold the per-stylesheet GCPM contexts into one. The caller still
     // has to merge this with its own AssetBundle-derived context.
@@ -361,49 +325,54 @@ pub(crate) fn parse_html_with_local_resources_with_link_nodes(
         gcpm.extend_from(ctx);
     }
 
-    // fulgur-smlr: unlike `gcpm_contexts` above and `column_css_texts`
-    // below, a media-rewritten `<link>`'s double fetch does NOT produce a
-    // duplicate here — see this function's doc comment for why (only the
-    // wrong-media, original-`<link>`-node-id entry ever exists) — so no
-    // `rewrite_node_ids` filter is applied.
-    //
-    // Node id remap (fulgur-smlr Part 0): `gcpm_by_link_node`'s keys were
-    // captured at fetch time, *before* `apply_link_media_rewrites` ran.
-    // `doc`'s node arena is a `slab::Slab`, so a media-rewritten `<link>`'s
-    // freed id can be immediately reused for an unrelated `<link>`'s
-    // replacement `<style>` node when 2+ media-restricted `<link>`s exist
-    // in one document — a pre-rewrite key can therefore identify the
-    // *wrong* node (or no live node at all) once `doc` is mutated. Remap
-    // every entry whose key is a rewritten `<link>`'s original node id to
-    // that rewrite's replacement `<style>` node id instead, so downstream
-    // consumers walking the post-rewrite `doc` (Part 1/2 of this plan)
-    // always resolve a live node. A non-rewritten `<link>`'s key is never
-    // present in `link_rewrite_map` and passes through unchanged.
-    let rewrite_id_map: HashMap<usize, usize> = link_rewrite_map.into_iter().collect();
-    let link_gcpm_by_node: Vec<(usize, crate::gcpm::GcpmContext)> = net_provider
-        .drain_gcpm_by_link_node()
-        .into_iter()
-        .map(|(node_id, ctx)| {
-            let remapped_id = rewrite_id_map.get(&node_id).copied().unwrap_or(node_id);
-            (remapped_id, ctx)
-        })
-        .collect();
-
-    // fulgur-s5ro: same dedup as the first resource drain above — a
-    // media-rewritten `<link>`'s original (wrong-media) fetch pushed a
-    // `column_css_texts` entry too, tagged with the *original* `<link>`
-    // node id, which is exactly what `rewrite_node_ids` holds. The
-    // replacement `<style>@import ...>`'s own fetch carries a different
-    // node id (the synthetic element's), so it survives this filter
-    // untouched — `extract_column_style_table`'s DOM walk will find it
-    // there instead once `apply_link_media_rewrites` has replaced the
-    // node in `doc`.
-    let column_css_texts: Vec<(usize, String)> = net_provider
-        .drain_column_css_texts()
-        .into_iter()
-        .filter(|(node_id, _)| !rewrite_node_ids.contains(node_id))
-        .collect();
+    // Blitz 0.3 does not report which `<link>` a fetch was for, so the provider keys
+    // its per-stylesheet data by request URL. Map it onto the `<link rel=stylesheet>`
+    // elements (document order) whose resolved `href` is that URL.
+    let by_url_gcpm = net_provider.drain_gcpm_by_link_url();
+    let by_url_css = net_provider.drain_column_css_by_url();
+    let mut link_gcpm_by_node: Vec<(NodeId, crate::gcpm::GcpmContext)> = Vec::new();
+    let mut column_css_texts: Vec<(NodeId, String)> = Vec::new();
+    if !by_url_gcpm.is_empty() || !by_url_css.is_empty() {
+        let base = base_url
+            .as_deref()
+            .and_then(|b| Url::parse(b).ok())
+            .or_else(|| Url::parse("file:///").ok());
+        for (node_id, href) in collect_stylesheet_links(&doc) {
+            let Some(url) = base.as_ref().and_then(|b| b.join(&href).ok()) else {
+                continue;
+            };
+            let key = url.to_string();
+            if let Some((_, ctx)) = by_url_gcpm.iter().find(|(u, _)| *u == key) {
+                link_gcpm_by_node.push((node_id, ctx.clone()));
+            }
+            if let Some((_, text)) = by_url_css.iter().find(|(u, _)| *u == key) {
+                column_css_texts.push((node_id, text.clone()));
+            }
+        }
+    }
     (doc, gcpm, column_css_texts, link_gcpm_by_node)
+}
+
+/// `(node id, href)` of every `<link rel=stylesheet href=...>` in document order.
+fn collect_stylesheet_links(doc: &HtmlDocument) -> Vec<(NodeId, String)> {
+    let mut out = Vec::new();
+    for (id, node) in doc.tree().iter() {
+        let Some(el) = node.element_data() else {
+            continue;
+        };
+        if &*el.name.local != "link" {
+            continue;
+        }
+        let rel_ok = get_attr(el, "rel").is_some_and(|rel| {
+            rel.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("stylesheet"))
+        });
+        let href = get_attr(el, "href").unwrap_or("").trim();
+        if rel_ok && !href.is_empty() {
+            out.push((id, href.to_string()));
+        }
+    }
+    out
 }
 
 /// The single primitive that actually constructs an `HtmlDocument`.
@@ -414,7 +383,7 @@ fn parse_inner(
     viewport_height_px: u32,
     font_data: &[Arc<Vec<u8>>],
     system_fonts: bool,
-    net_provider: Option<Arc<dyn NetProvider<Resource>>>,
+    net_provider: Option<Arc<dyn NetProvider>>,
     base_url: Option<String>,
 ) -> HtmlDocument {
     let viewport = Viewport::new(
@@ -440,6 +409,15 @@ fn parse_inner(
         for data in font_data {
             let blob: parley::fontique::Blob<u8> = (**data).clone().into();
             ctx.collection.register_fonts(blob, None);
+        }
+        // Parley shapes text, and so places inline boxes (images), only with a font: when none of the
+        // document's families resolves it falls back to the generic families, which are empty in a
+        // static binary. Register a blank font as their last entry; runs set in it are not drawn.
+        if let Some((family, _)) = ctx.collection.register_fonts(crate::blank_font::blob(), None).into_iter().next() {
+            use parley::fontique::GenericFamily as G;
+            for generic in [G::Serif, G::SansSerif, G::Monospace, G::Cursive, G::Fantasy, G::SystemUi, G::UiSansSerif, G::UiSerif, G::UiMonospace, G::UiRounded] {
+                ctx.collection.append_generic_families(generic, std::iter::once(family));
+            }
         }
         Some(ctx)
     };
@@ -485,7 +463,7 @@ pub fn resolve(doc: &mut HtmlDocument) {
     // copied onto their cells. Both only read computed styles (not the layout), so the styles are
     // resolved first, the cells are rewritten, and the document is laid out once. Laying it out
     // before and after the rewrite doubled the construct and layout time of table-heavy documents.
-    let has_root_element = doc.get_node(0).is_some_and(|document| {
+    let has_root_element = doc.get_node(doc.root_node().id).is_some_and(|document| {
         document
             .children
             .iter()
@@ -493,10 +471,11 @@ pub fn resolve(doc: &mut HtmlDocument) {
     });
     if has_root_element {
         doc.resolve_stylist(0.0);
+        crate::table_background::blockify_orphan_row_groups(doc);
         crate::table_collapse::apply(doc);
         crate::table_background::apply(doc);
     }
-    doc.resolve(0.0);
+    doc.resolve_at_time_origin();
 }
 
 /// Keep Blitz's inline `<svg>` parse from reading local files.
@@ -522,11 +501,11 @@ pub fn resolve(doc: &mut HtmlDocument) {
 fn sanitize_inline_svgs(doc: &mut HtmlDocument) {
     let is_svg = |node: &blitz_dom::Node| {
         node.element_data()
-            .is_some_and(|elem| elem.name.local.as_ref() == "svg")
+            .is_some_and(|elem| (&*elem.name.local) == "svg")
     };
     // Blitz parses only the outermost `<svg>`: construction stops there, so
     // a nested one is never parsed on its own and is covered by its root.
-    let svg_ids: Vec<usize> = doc
+    let svg_ids: Vec<NodeId> = doc
         .tree()
         .iter()
         .filter(|(_, node)| is_svg(node))
@@ -547,7 +526,7 @@ fn sanitize_inline_svgs(doc: &mut HtmlDocument) {
     }
 }
 
-fn sanitize_inline_svg(doc: &mut HtmlDocument, svg_id: usize) {
+fn sanitize_inline_svg(doc: &mut HtmlDocument, svg_id: NodeId) {
     let Some(scan) = crate::svg::scan_image_refs(&inline_svg_source(doc, svg_id)) else {
         return;
     };
@@ -569,10 +548,10 @@ fn sanitize_inline_svg(doc: &mut HtmlDocument, svg_id: usize) {
     for &node_id in &subtree {
         let node = doc.get_node(node_id).expect("collected above");
         if let Some(elem) = node.element_data() {
-            let element = elem.name.local.as_ref();
+            let element = (&*elem.name.local);
             if matches!(element, "image" | "feImage") {
                 for attr in elem.attrs() {
-                    if attr.name.local.as_ref() == "href"
+                    if (&*attr.name.local) == "href"
                         && !crate::svg::is_data_url_href(&attr.value)
                     {
                         attrs_to_clear.push((node_id, attr.name.clone()));
@@ -601,7 +580,7 @@ fn sanitize_inline_svg(doc: &mut HtmlDocument, svg_id: usize) {
 
 /// Last resort for [`sanitize_inline_svg`]: drop the children of `svg_id`
 /// when its serialized source still references local files.
-fn drop_inline_svg_content_if_unsafe(doc: &mut HtmlDocument, svg_id: usize) {
+fn drop_inline_svg_content_if_unsafe(doc: &mut HtmlDocument, svg_id: NodeId) {
     let still_unsafe = crate::svg::scan_image_refs(&inline_svg_source(doc, svg_id))
         .is_some_and(|scan| !scan.unsafe_attrs.is_empty());
     if still_unsafe {
@@ -612,7 +591,7 @@ fn drop_inline_svg_content_if_unsafe(doc: &mut HtmlDocument, svg_id: usize) {
 
 /// The source Blitz hands to usvg for an inline `<svg>` element, mirroring
 /// `blitz-dom` 0.2.4 `layout/construct.rs` (including its `xmlns` fix-up).
-fn inline_svg_source(doc: &HtmlDocument, svg_id: usize) -> String {
+fn inline_svg_source(doc: &HtmlDocument, svg_id: NodeId) -> String {
     let mut source = doc
         .get_node(svg_id)
         .map(|node| node.outer_html())
@@ -676,7 +655,7 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
     use ::style::values::generics::position::GenericInset;
     use std::ops::DerefMut;
 
-    let mut fixed_ids: Vec<usize> = Vec::new();
+    let mut fixed_ids: Vec<NodeId> = Vec::new();
     let root_id = doc.root_element().id;
     collect_position_fixed_ids(doc, root_id, &mut fixed_ids, 0);
     if fixed_ids.is_empty() {
@@ -740,9 +719,9 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
         inline_modes.push(mode);
     }
 
-    let base = doc.deref_mut();
+    let mut base = blitz_dom::LayoutPassState::new(doc.deref_mut());
     for (id, mode) in fixed_ids.into_iter().zip(inline_modes) {
-        let nid = taffy::NodeId::from(id);
+        let nid = blitz_dom::taffy_node_id(id);
         let width_avail = match mode {
             InlineMode::FillViewport => taffy::AvailableSpace::Definite(viewport_w_px),
             InlineMode::ShrinkToFit { available_w } => {
@@ -753,10 +732,10 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
                     width: taffy::AvailableSpace::MaxContent,
                     height: taffy::AvailableSpace::Definite(viewport_h_px),
                 };
-                taffy::compute_root_layout(base, nid, probe);
+                taffy::compute_root_layout(&mut base, nid, probe);
                 let max_content_w = base
                     .get_node(id)
-                    .map(|n| n.final_layout.size.width)
+                    .map(|n| n.final_layout().size.width)
                     .unwrap_or(available_w);
                 // §10.3.7: clamp max-content to the available width so
                 // wrappable content wraps at the viewport edge instead
@@ -768,14 +747,14 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
             width: width_avail,
             height: taffy::AvailableSpace::Definite(viewport_h_px),
         };
-        taffy::compute_root_layout(base, nid, avail);
-        taffy::round_layout(base, nid);
+        taffy::compute_root_layout(&mut base, nid, avail);
+        taffy::round_layout(&mut base, nid);
     }
 
     fn collect_position_fixed_ids(
         doc: &HtmlDocument,
-        node_id: usize,
-        out: &mut Vec<usize>,
+        node_id: NodeId,
+        out: &mut Vec<NodeId>,
         depth: usize,
     ) {
         if depth >= crate::MAX_DOM_DEPTH {
@@ -786,7 +765,7 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
         };
         let is_fixed = node
             .primary_styles()
-            .is_some_and(|s| matches!(s.get_box().clone_position(), Pos::Fixed));
+            .is_some_and(|s| matches!(s.get_box().slow_clone_position(), Pos::Fixed));
         if is_fixed {
             out.push(node_id);
         }
@@ -794,17 +773,17 @@ pub fn relayout_position_fixed(doc: &mut HtmlDocument, viewport_w_px: f32, viewp
         // be invalidated by the time the second-pass relayout runs, and we
         // want every styled fixed element regardless of whether the first
         // pass touched it. `::before` / `::after` pseudo-elements live in
-        // `node.before` / `node.after`, *not* in `node.children`, so we
+        // `node.before()` / `node.after()`, *not* in `node.children`, so we
         // must visit them explicitly or a `::before { position: fixed; ... }`
         // would keep the stale first-pass layout.
-        if let Some(before_id) = node.before {
+        if let Some(before_id) = node.before() {
             collect_position_fixed_ids(doc, before_id, out, depth + 1);
         }
-        let children = node.children.clone();
+        let children = node.children.to_vec();
         for child_id in children {
             collect_position_fixed_ids(doc, child_id, out, depth + 1);
         }
-        if let Some(after_id) = node.after {
+        if let Some(after_id) = node.after() {
             collect_position_fixed_ids(doc, after_id, out, depth + 1);
         }
     }
@@ -833,7 +812,7 @@ pub fn extract_gcpm_from_inline_styles(doc: &HtmlDocument) -> crate::gcpm::GcpmC
 
 fn walk_for_inline_styles(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     out: &mut crate::gcpm::GcpmContext,
     depth: usize,
 ) {
@@ -844,7 +823,7 @@ fn walk_for_inline_styles(
         return;
     };
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "style"
+        && (&*el.name.local) == "style"
     {
         let mut css = String::new();
         for &child_id in &node.children {
@@ -879,7 +858,7 @@ fn walk_for_inline_styles(
 fn collect_inline_gcpm_by_node(
     doc: &HtmlDocument,
     base_path: Option<&Path>,
-) -> std::collections::BTreeMap<usize, crate::gcpm::GcpmContext> {
+) -> std::collections::BTreeMap<NodeId, crate::gcpm::GcpmContext> {
     let mut out = std::collections::BTreeMap::new();
     let root = doc.root_element();
     walk_for_inline_styles_by_node(doc, root.id, &mut out, 0, base_path);
@@ -888,8 +867,8 @@ fn collect_inline_gcpm_by_node(
 
 fn walk_for_inline_styles_by_node(
     doc: &HtmlDocument,
-    node_id: usize,
-    out: &mut std::collections::BTreeMap<usize, crate::gcpm::GcpmContext>,
+    node_id: NodeId,
+    out: &mut std::collections::BTreeMap<NodeId, crate::gcpm::GcpmContext>,
     depth: usize,
     base_path: Option<&Path>,
 ) {
@@ -900,7 +879,7 @@ fn walk_for_inline_styles_by_node(
         return;
     };
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "style"
+        && (&*el.name.local) == "style"
     {
         let mut css = String::new();
         for &child_id in &node.children {
@@ -948,7 +927,7 @@ pub(crate) fn document_has_style_import(doc: &HtmlDocument) -> bool {
     walk_for_style_import_presence(doc, doc.root_element().id, 0)
 }
 
-fn walk_for_style_import_presence(doc: &HtmlDocument, node_id: usize, depth: usize) -> bool {
+fn walk_for_style_import_presence(doc: &HtmlDocument, node_id: NodeId, depth: usize) -> bool {
     if depth >= MAX_DOM_DEPTH {
         return false;
     }
@@ -956,7 +935,7 @@ fn walk_for_style_import_presence(doc: &HtmlDocument, node_id: usize, depth: usi
         return false;
     };
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "style"
+        && (&*el.name.local) == "style"
     {
         let mut css = String::new();
         for &child_id in &node.children {
@@ -1276,8 +1255,8 @@ fn resolve_style_imports(
 /// at a given id is the only one that will ever consult it.
 fn fold_gcpm_by_document_order(
     doc: &HtmlDocument,
-    node_id: usize,
-    node_gcpm: &std::collections::BTreeMap<usize, crate::gcpm::GcpmContext>,
+    node_id: NodeId,
+    node_gcpm: &std::collections::BTreeMap<NodeId, crate::gcpm::GcpmContext>,
     out: &mut crate::gcpm::GcpmContext,
     depth: usize,
 ) {
@@ -1288,7 +1267,7 @@ fn fold_gcpm_by_document_order(
         return;
     };
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "link"
+        && (&*el.name.local) == "link"
         && el
             .attr(blitz_dom::LocalName::from("rel"))
             .is_some_and(|rel| {
@@ -1302,7 +1281,7 @@ fn fold_gcpm_by_document_order(
         return;
     }
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "style"
+        && (&*el.name.local) == "style"
     {
         if let Some(ctx) = node_gcpm.get(&node_id) {
             out.extend_from(ctx.clone());
@@ -1421,7 +1400,7 @@ pub(crate) fn document_ordered_gcpm_mappings(
     doc: &HtmlDocument,
     combined_css: &str,
     assetbundle_css_injected: bool,
-    link_gcpm_by_node: &[(usize, crate::gcpm::GcpmContext)],
+    link_gcpm_by_node: &[(NodeId, crate::gcpm::GcpmContext)],
     ua_bookmark_mappings: Vec<crate::gcpm::bookmark::BookmarkMapping>,
     base_path: Option<&Path>,
 ) -> (
@@ -1490,14 +1469,14 @@ pub(crate) fn document_ordered_gcpm_mappings(
 /// context (e.g. `--css` inline content, or a test with no `base_path`).
 pub(crate) fn extract_column_style_table(
     doc: &HtmlDocument,
-    external_css: &[(usize, String)],
+    external_css: &[(NodeId, String)],
 ) -> crate::column_css::ColumnStyleTable {
     // 1. Concatenate every top-level <style> block's text content, folding
     //    in each `<link rel=stylesheet>`'s drained text at its own position
     //    in document order.
     let mut css = String::new();
     let root_id = doc.root_element().id;
-    let external_by_node: std::collections::BTreeMap<usize, &str> = external_css
+    let external_by_node: std::collections::BTreeMap<NodeId, &str> = external_css
         .iter()
         .map(|(id, text)| (*id, text.as_str()))
         .collect();
@@ -1518,7 +1497,7 @@ pub(crate) fn extract_column_style_table(
 pub fn extract_html_lang(doc: &HtmlDocument) -> Option<String> {
     let root = doc.root_element();
     let el = root.element_data()?;
-    if el.name.local.as_ref() != "html" {
+    if (&*el.name.local) != "html" {
         return None;
     }
     let lang = el.attr(blitz_dom::LocalName::from("lang"))?.trim();
@@ -1532,13 +1511,13 @@ pub fn extract_html_lang(doc: &HtmlDocument) -> Option<String> {
 pub fn extract_html_title(doc: &HtmlDocument) -> Option<String> {
     use std::ops::Deref;
 
-    fn find_title(doc: &blitz_dom::BaseDocument, node_id: usize, depth: usize) -> Option<usize> {
+    fn find_title(doc: &blitz_dom::BaseDocument, node_id: NodeId, depth: usize) -> Option<NodeId> {
         if depth >= crate::MAX_DOM_DEPTH {
             return None;
         }
         let node = doc.get_node(node_id)?;
         if let Some(el) = node.element_data() {
-            if el.name.local.as_ref() == "title" && el.name.ns == blitz_dom::ns!(html) {
+            if (&*el.name.local) == "title" && el.name.ns == blitz_dom::ns!(html) {
                 return Some(node_id);
             }
         }
@@ -1588,7 +1567,7 @@ pub fn extract_html_title(doc: &HtmlDocument) -> Option<String> {
 /// `None` means the unnamed/auto page. The table covers every element
 /// node in the document so consumers can index unconditionally; non-
 /// element nodes are absent.
-pub type UsedPageNameTable = std::collections::BTreeMap<usize, (Option<String>, Option<String>)>;
+pub type UsedPageNameTable = std::collections::BTreeMap<NodeId, (Option<String>, Option<String>)>;
 
 /// Compute the start/end used page-names for every element in `doc`.
 ///
@@ -1640,7 +1619,7 @@ pub fn compute_used_page_names(
 fn walk_used_page_names(
     doc: &BaseDocument,
     table: &crate::column_css::ColumnStyleTable,
-    node_id: usize,
+    node_id: NodeId,
     parent_space: Option<&str>,
     out: &mut UsedPageNameTable,
     depth: usize,
@@ -1748,7 +1727,7 @@ pub fn is_table_container_node(node: &Node) -> bool {
     use ::style::values::specified::box_::DisplayInside;
     node.primary_styles().is_some_and(|s| {
         matches!(
-            s.clone_display().inside(),
+            s.slow_clone_display().inside(),
             DisplayInside::Table | DisplayInside::TableRowGroup | DisplayInside::TableRow
         )
     })
@@ -1757,7 +1736,7 @@ pub fn is_table_container_node(node: &Node) -> bool {
 pub fn is_flex_or_grid_container_node(node: &Node) -> bool {
     use ::style::values::specified::box_::DisplayInside;
     node.primary_styles().is_some_and(|s| {
-        let inside = s.clone_display().inside();
+        let inside = s.slow_clone_display().inside();
         matches!(inside, DisplayInside::Flex | DisplayInside::Grid)
     })
 }
@@ -1780,7 +1759,7 @@ pub fn is_flex_or_grid_container_node(node: &Node) -> bool {
 pub fn is_atomic_inline_container_node(node: &Node) -> bool {
     use ::style::values::specified::box_::{DisplayInside, DisplayOutside};
     node.primary_styles().is_some_and(|s| {
-        let display = s.clone_display();
+        let display = s.slow_clone_display();
         display.outside() == DisplayOutside::Inline && display.inside() != DisplayInside::Flow
     })
 }
@@ -1808,8 +1787,8 @@ pub fn is_orthogonal_to_parent(parent: &Node, child: &Node) -> bool {
     let Some(child_styles) = child.primary_styles() else {
         return false;
     };
-    let parent_mode = parent_styles.get_inherited_box().clone_writing_mode();
-    let child_mode = child_styles.get_inherited_box().clone_writing_mode();
+    let parent_mode = parent_styles.get_inherited_box().slow_clone_writing_mode();
+    let child_mode = child_styles.get_inherited_box().slow_clone_writing_mode();
     is_vertical_writing_mode(parent_mode) != is_vertical_writing_mode(child_mode)
 }
 
@@ -1831,6 +1810,44 @@ pub fn is_whitespace_only_text_node(node: &Node) -> bool {
         .is_some_and(|text| text.content.chars().all(char::is_whitespace))
 }
 
+/// The `float: left | right` descendants of an inline root that take part in its line breaking: found
+/// through inline-level elements, not through floats, inline-blocks or other formatting contexts.
+pub fn floated_inline_children(doc: &blitz_dom::BaseDocument, root: &blitz_dom::Node) -> Vec<NodeId> {
+    use ::style::properties::longhands::position::computed_value::T as Pos;
+    use ::style::values::specified::box_::{DisplayInside, DisplayOutside};
+    let mut out = Vec::new();
+    let mut stack: Vec<(NodeId, usize)> = root.children.iter().rev().map(|&c| (c, 0)).collect();
+    while let Some((id, depth)) = stack.pop() {
+        if depth > 64 {
+            continue;
+        }
+        let Some(node) = doc.get_node(id) else { continue };
+        if node.element_data().is_none() {
+            continue;
+        }
+        let Some(styles) = node.primary_styles() else { continue };
+        if matches!(styles.get_box().slow_clone_position(), Pos::Absolute | Pos::Fixed) {
+            continue;
+        }
+        let display = styles.slow_clone_display();
+        if display.outside() == DisplayOutside::None && display.inside() == DisplayInside::None {
+            continue;
+        }
+        if styles.get_box().slow_clone_float().is_floating() {
+            out.push(id);
+            continue;
+        }
+        let inline_flow = matches!(
+            (display.outside(), display.inside()),
+            (DisplayOutside::Inline, DisplayInside::Flow) | (DisplayOutside::None, DisplayInside::Contents)
+        );
+        if inline_flow {
+            stack.extend(node.children.iter().rev().map(|&c| (c, depth + 1)));
+        }
+    }
+    out
+}
+
 /// True when `node` is taken out of normal flow (absolutely positioned, fixed,
 /// or floated) and so does not contribute to its parent's in-flow height.
 pub fn is_out_of_flow_node(node: &Node) -> bool {
@@ -1840,8 +1857,8 @@ pub fn is_out_of_flow_node(node: &Node) -> bool {
 fn child_is_out_of_flow(node: &Node) -> bool {
     use ::style::properties::longhands::position::computed_value::T as Pos;
     node.primary_styles().is_some_and(|s| {
-        matches!(s.get_box().clone_position(), Pos::Absolute | Pos::Fixed)
-            || s.get_box().clone_float().is_floating()
+        matches!(s.get_box().slow_clone_position(), Pos::Absolute | Pos::Fixed)
+            || s.get_box().slow_clone_float().is_floating()
     })
 }
 
@@ -1853,13 +1870,13 @@ fn child_is_out_of_flow(node: &Node) -> bool {
 /// share the filter.
 pub fn node_is_floating(node: &Node) -> bool {
     node.primary_styles()
-        .is_some_and(|s| s.get_box().clone_float().is_floating())
+        .is_some_and(|s| s.get_box().slow_clone_float().is_floating())
 }
 
 fn is_block_level_outside(node: &Node) -> bool {
     use ::style::values::specified::box_::DisplayOutside;
     node.primary_styles()
-        .is_some_and(|s| s.clone_display().outside() == DisplayOutside::Block)
+        .is_some_and(|s| s.slow_clone_display().outside() == DisplayOutside::Block)
 }
 
 // TODO(phase-b): unify with walk_for_inline_styles — both are "find every
@@ -1869,9 +1886,9 @@ fn is_block_level_outside(node: &Node) -> bool {
 // during v7a Phase A.
 fn walk_for_column_styles(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     out: &mut String,
-    external_css: &std::collections::BTreeMap<usize, &str>,
+    external_css: &std::collections::BTreeMap<NodeId, &str>,
     depth: usize,
 ) {
     if depth >= MAX_DOM_DEPTH {
@@ -1881,7 +1898,7 @@ fn walk_for_column_styles(
         return;
     };
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "link"
+        && (&*el.name.local) == "link"
         && el
             .attr(blitz_dom::LocalName::from("rel"))
             .is_some_and(|rel| {
@@ -1902,7 +1919,7 @@ fn walk_for_column_styles(
         return;
     }
     if let Some(el) = node.element_data()
-        && el.name.local.as_ref() == "style"
+        && (&*el.name.local) == "style"
     {
         // Honour `<style media="...">`: skip sheets whose media query
         // excludes the PDF render target. Phase A uses a simple token scan
@@ -1943,23 +1960,23 @@ use crate::MAX_DOM_DEPTH;
 
 /// Walk the DOM tree to find the first element with the given tag name.
 /// Returns the node id if found.
-fn find_element_by_tag(doc: &HtmlDocument, tag: &str) -> Option<usize> {
+fn find_element_by_tag(doc: &HtmlDocument, tag: &str) -> Option<NodeId> {
     let root = doc.root_element();
     find_element_by_tag_recursive(doc, root.id, tag, 0)
 }
 
 fn find_element_by_tag_recursive(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     tag: &str,
     depth: usize,
-) -> Option<usize> {
+) -> Option<NodeId> {
     if depth >= MAX_DOM_DEPTH {
         return None;
     }
     let node = doc.get_node(node_id)?;
     if let Some(el) = node.element_data() {
-        if el.name.local.as_ref() == tag {
+        if (&*el.name.local) == tag {
             return Some(node_id);
         }
     }
@@ -1975,7 +1992,7 @@ fn find_element_by_tag_recursive(
 pub fn get_attr<'a>(elem: &'a blitz_dom::node::ElementData, name: &str) -> Option<&'a str> {
     elem.attrs()
         .iter()
-        .find(|a| a.name.local.as_ref() == name)
+        .find(|a| (&*a.name.local) == name)
         .map(|a| a.value.as_ref())
 }
 
@@ -1991,7 +2008,7 @@ pub fn get_attr<'a>(elem: &'a blitz_dom::node::ElementData, name: &str) -> Optio
 /// Without this, `<a><div>foo</div><div>bar</div></a>` would collapse to
 /// `"foobar"` — meaningless for screen readers. Spaces are deduped by
 /// checking the accumulator's trailing char before pushing.
-pub fn element_text(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
+pub fn element_text(doc: &blitz_dom::BaseDocument, node_id: NodeId) -> String {
     fn is_block_boundary_tag(tag: &str) -> bool {
         matches!(
             tag,
@@ -2029,7 +2046,7 @@ pub fn element_text(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
         }
     }
 
-    fn walk(doc: &blitz_dom::BaseDocument, id: usize, depth: usize, out: &mut String) {
+    fn walk(doc: &blitz_dom::BaseDocument, id: NodeId, depth: usize, out: &mut String) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -2042,7 +2059,7 @@ pub fn element_text(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
         for &child_id in &node.children {
             if let Some(child) = doc.get_node(child_id) {
                 if let blitz_dom::node::NodeData::Element(el) = &child.data {
-                    if is_block_boundary_tag(el.name.local.as_ref()) {
+                    if is_block_boundary_tag((&*el.name.local)) {
                         push_separator(out);
                     }
                 }
@@ -2066,14 +2083,24 @@ pub fn element_text(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
 /// The clone is required because Blitz only exposes `&Box<Tree>` via `&Node`;
 /// it is shallow in practice because `usvg::Tree`'s heavy collections (paths,
 /// gradients, fontdb) are `Arc`-shared internally.
-pub fn extract_inline_svg_tree(
-    elem: &blitz_dom::node::ElementData,
-) -> Option<std::sync::Arc<usvg::Tree>> {
+pub fn extract_inline_svg_tree(node: &blitz_dom::Node) -> Option<std::sync::Arc<usvg::Tree>> {
     use blitz_dom::node::ImageData;
+    // blitz-dom 0.3 parses with its own usvg (0.51), whose `Tree` is not the usvg 0.45 `Tree`
+    // krilla-svg 0.7 renders. It still decides which `<svg>` elements are renderable (and sizes
+    // them in layout); the tree fulgur draws is parsed again, from the same source, with
+    // fulgur's sandboxed usvg options.
+    let elem = node.element_data()?;
     match elem.image_data()? {
-        ImageData::Svg(tree) => Some(std::sync::Arc::new((**tree).clone())),
-        _ => None,
+        ImageData::Svg(_) => {}
+        _ => return None,
     }
+    let mut source = node.outer_html();
+    if !source.contains("xmlns") {
+        source = source.replace("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"");
+    }
+    usvg::Tree::from_str(&source, &crate::svg::sandboxed_options())
+        .ok()
+        .map(std::sync::Arc::new)
 }
 
 /// Inspect a node's computed `content` property and return the first `Image`
@@ -2125,7 +2152,7 @@ pub fn extract_content_image_url(node: &blitz_dom::Node) -> Option<String> {
 /// own `Image`. Stylo does not produce nested image-sets in practice, so a
 /// shallow recursion is sufficient.
 fn extract_url_from_stylo_image(image: &style::values::computed::image::Image) -> Option<&str> {
-    use style::servo::url::ComputedUrl;
+    use style::url::ComputedUrl;
     use style::values::generics::image::Image as StyloImage;
     match image {
         StyloImage::Url(ComputedUrl::Valid(url)) => Some(url.as_str()),
@@ -2147,33 +2174,42 @@ pub fn extract_vertical_align(node: &blitz_dom::Node) -> crate::paragraph::Verti
     let Some(styles) = node.primary_styles() else {
         return VerticalAlign::Baseline;
     };
-    let va = styles.clone_vertical_align();
-    match va {
-        style::values::generics::box_::VerticalAlign::Keyword(kw) => {
-            use style::values::generics::box_::VerticalAlignKeyword;
-            match kw {
-                VerticalAlignKeyword::Baseline => VerticalAlign::Baseline,
-                VerticalAlignKeyword::Middle => VerticalAlign::Middle,
-                VerticalAlignKeyword::Top => VerticalAlign::Top,
-                VerticalAlignKeyword::Bottom => VerticalAlign::Bottom,
-                VerticalAlignKeyword::Sub => VerticalAlign::Sub,
-                VerticalAlignKeyword::Super => VerticalAlign::Super,
-                VerticalAlignKeyword::TextTop => VerticalAlign::TextTop,
-                VerticalAlignKeyword::TextBottom => VerticalAlign::TextBottom,
-                #[allow(unreachable_patterns)]
-                _ => VerticalAlign::Baseline,
+    // stylo 0.25 stores the `vertical-align` shorthand as `alignment-baseline`,
+    // `baseline-shift` and `baseline-source` longhands.
+    use style::values::computed::AlignmentBaseline as Ab;
+    use style::values::generics::box_::BaselineShiftKeyword as Bk;
+    let box_styles = styles.get_box();
+    match box_styles.get_baseline_shift() {
+        style::values::computed::BaselineShift::Keyword(kw) => match kw {
+            Bk::Sub => VerticalAlign::Sub,
+            Bk::Super => VerticalAlign::Super,
+            Bk::Top => VerticalAlign::Top,
+            Bk::Bottom => VerticalAlign::Bottom,
+            Bk::Center => VerticalAlign::Middle,
+        },
+        style::values::computed::BaselineShift::Length(lp) => {
+            match box_styles.slow_clone_alignment_baseline() {
+                Ab::Middle | Ab::Central => return VerticalAlign::Middle,
+                Ab::TextTop | Ab::Hanging => return VerticalAlign::TextTop,
+                Ab::TextBottom | Ab::Ideographic => return VerticalAlign::TextBottom,
+                _ => {}
             }
-        }
-        style::values::generics::box_::VerticalAlign::Length(lp) => {
             if let Some(pct) = lp.to_percentage() {
-                VerticalAlign::Percent(pct.0)
+                if pct.0 == 0.0 {
+                    VerticalAlign::Baseline
+                } else {
+                    VerticalAlign::Percent(pct.0)
+                }
             } else {
                 // `.px()` here is parley/stylo's CSS-px scalar. Drawables
                 // consume pt, so convert. For calc() with percentage
-                // components the basis-0 resolve silently drops them —
-                // acceptable because calc() on vertical-align is rare.
+                // components the basis-0 resolve silently drops them.
                 let px = lp.resolve(style::values::computed::Length::new(0.0)).px();
-                VerticalAlign::Length(px.as_px().in_pt())
+                if px == 0.0 {
+                    VerticalAlign::Baseline
+                } else {
+                    VerticalAlign::Length(px.as_px().in_pt())
+                }
             }
         }
     }
@@ -2215,7 +2251,7 @@ pub struct MulticolProps {
 /// build the struct.
 pub fn is_multicol_container(node: &blitz_dom::Node) -> bool {
     node.primary_styles()
-        .map(|s| s.is_multicol())
+        .map(|s| s.get_column().is_multicol())
         .unwrap_or(false)
 }
 
@@ -2226,21 +2262,21 @@ pub fn extract_multicol_props(node: &blitz_dom::Node) -> Option<MulticolProps> {
     use style::values::generics::column::ColumnCount;
 
     let styles = node.primary_styles()?;
-    if !styles.is_multicol() {
+    if !styles.get_column().is_multicol() {
         return None;
     }
 
-    let column_count = match styles.clone_column_count() {
+    let column_count = match styles.slow_clone_column_count() {
         ColumnCount::Integer(n) => Some(n.0.max(1) as u32),
         ColumnCount::Auto => None,
     };
 
-    let column_width = match styles.clone_column_width() {
+    let column_width = match styles.slow_clone_column_width() {
         NonNegativeLengthOrAuto::LengthPercentage(l) => Some(l.px()),
         NonNegativeLengthOrAuto::Auto => None,
     };
 
-    let column_gap = match styles.clone_column_gap() {
+    let column_gap = match styles.slow_clone_column_gap() {
         NonNegativeLengthPercentageOrNormal::LengthPercentage(lp) => {
             lp.0.to_used_value(style::values::computed::Length::new(0.0).into())
                 .to_f32_px()
@@ -2248,7 +2284,7 @@ pub fn extract_multicol_props(node: &blitz_dom::Node) -> Option<MulticolProps> {
         // CSS Multi-column Level 1 `§4 column-gap`: used value of `normal`
         // is `1em`. Resolve against the element's computed font-size so a
         // column-gap-less multicol still has visual separation.
-        NonNegativeLengthPercentageOrNormal::Normal => styles.clone_font_size().used_size().px(),
+        NonNegativeLengthPercentageOrNormal::Normal => styles.slow_clone_font_size().used_size().px(),
     };
 
     Some(MulticolProps {
@@ -2267,9 +2303,15 @@ pub fn has_column_span_all(node: &blitz_dom::Node) -> bool {
         return false;
     };
     matches!(
-        styles.clone_column_span(),
+        styles.slow_clone_column_span(),
         style::properties::longhands::column_span::computed_value::T::All
     )
+}
+
+/// Attribute names live in no namespace: an attribute selector such as `[data-fulgur-cid]` only
+/// matches an attribute with an empty namespace (stylo 0.25).
+fn make_attr_name(local: &str) -> blitz_dom::QualName {
+    blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::LocalName::from(local))
 }
 
 fn make_qual_name(local: &str) -> blitz_dom::QualName {
@@ -2287,10 +2329,10 @@ fn make_qual_name(local: &str) -> blitz_dom::QualName {
 /// that sibling. Otherwise it is appended to `parent_id`.
 fn inject_style_node(
     doc: &mut HtmlDocument,
-    parent_id: usize,
+    parent_id: NodeId,
     css: &str,
-    insert_before: Option<usize>,
-) -> usize {
+    insert_before: Option<NodeId>,
+) -> NodeId {
     let style_id = {
         let mut mutator = doc.mutate();
         let style_id = mutator.create_element(make_qual_name("style"), vec![]);
@@ -2311,7 +2353,7 @@ fn inject_style_node(
 /// direct `<caption>` child. Only the first caption per table is returned
 /// (per CSS the table generates at most one caption box; additional
 /// captions are rare and out of scope).
-fn collect_caption_tables(doc: &HtmlDocument) -> Vec<(usize, usize)> {
+fn collect_caption_tables(doc: &HtmlDocument) -> Vec<(NodeId, NodeId)> {
     let mut out = Vec::new();
     let root = doc.root_element().id;
     collect_caption_tables_recursive(doc, root, 0, &mut out);
@@ -2320,9 +2362,9 @@ fn collect_caption_tables(doc: &HtmlDocument) -> Vec<(usize, usize)> {
 
 fn collect_caption_tables_recursive(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     depth: usize,
-    out: &mut Vec<(usize, usize)>,
+    out: &mut Vec<(NodeId, NodeId)>,
 ) {
     if depth >= MAX_DOM_DEPTH {
         return;
@@ -2332,17 +2374,17 @@ fn collect_caption_tables_recursive(
     };
     let is_table = node
         .element_data()
-        .is_some_and(|el| el.name.local.as_ref() == "table");
+        .is_some_and(|el| (&*el.name.local) == "table");
     if is_table {
         if let Some(&caption_id) = node.children.iter().find(|&&child_id| {
             doc.get_node(child_id)
                 .and_then(|c| c.element_data())
-                .is_some_and(|el| el.name.local.as_ref() == "caption")
+                .is_some_and(|el| (&*el.name.local) == "caption")
         }) {
             out.push((node_id, caption_id));
         }
     }
-    let children = node.children.clone();
+    let children = node.children.to_vec();
     for child_id in children {
         collect_caption_tables_recursive(doc, child_id, depth + 1, out);
     }
@@ -2431,20 +2473,20 @@ impl DomPass for CaptionRestructurePass {
 /// Read the resolved `caption-side` of a caption node. Returns `true` for
 /// `bottom`, `false` for `top` (the default, also used when styles are
 /// unavailable).
-fn caption_side_is_bottom(doc: &HtmlDocument, caption_id: usize) -> bool {
+fn caption_side_is_bottom(doc: &HtmlDocument, caption_id: NodeId) -> bool {
     use ::style::values::computed::table::CaptionSide;
     doc.get_node(caption_id)
         .and_then(|n| n.primary_styles())
-        .is_some_and(|s| s.clone_caption_side() == CaptionSide::Bottom)
+        .is_some_and(|s| s.slow_clone_caption_side() == CaptionSide::Bottom)
 }
 
 /// True when the cascade computed `display: none` for `node_id`. A node with
 /// no resolved styles is treated as not-hidden — the caption restructure pass
 /// only *skips* on an explicit hidden cascade, never on missing styles.
-fn display_is_none(doc: &HtmlDocument, node_id: usize) -> bool {
+fn display_is_none(doc: &HtmlDocument, node_id: NodeId) -> bool {
     doc.get_node(node_id)
         .and_then(|n| n.primary_styles())
-        .is_some_and(|s| s.clone_display().is_none())
+        .is_some_and(|s| s.slow_clone_display().is_none())
 }
 
 /// True when the cascade computed a non-`visible` `visibility` (i.e. `hidden`
@@ -2452,21 +2494,21 @@ fn display_is_none(doc: &HtmlDocument, node_id: usize) -> bool {
 /// from leaking its caption: fulgur already suppresses such a table's cells,
 /// so restructuring would otherwise move the caption into a visible wrapper
 /// where it re-inherits `visible` and renders alone (fulgur-uoao).
-fn visibility_is_hidden(doc: &HtmlDocument, node_id: usize) -> bool {
+fn visibility_is_hidden(doc: &HtmlDocument, node_id: NodeId) -> bool {
     use style::properties::longhands::visibility::computed_value::T as Visibility;
     doc.get_node(node_id)
         .and_then(|n| n.primary_styles())
-        .is_some_and(|s| s.clone_visibility() != Visibility::Visible)
+        .is_some_and(|s| s.slow_clone_visibility() != Visibility::Visible)
 }
 
 /// True when the caption still carries the UA default `display: table-caption`
 /// (the author did not override `display`). Only in that case must the pass
 /// force `display: block`; any explicit author display is left intact.
-fn caption_display_is_table_caption(doc: &HtmlDocument, caption_id: usize) -> bool {
+fn caption_display_is_table_caption(doc: &HtmlDocument, caption_id: NodeId) -> bool {
     use ::style::values::specified::box_::Display;
     doc.get_node(caption_id)
         .and_then(|n| n.primary_styles())
-        .is_some_and(|s| s.clone_display() == Display::TableCaption)
+        .is_some_and(|s| s.slow_clone_display() == Display::TableCaption)
 }
 
 #[cfg(test)]
@@ -2476,10 +2518,10 @@ mod caption_restructure_tests {
     /// `(table_id, caption_id)` lookup by element local name, for asserting
     /// `collect_caption_tables` returns the structurally-correct pairs without
     /// hard-coding Blitz node ids.
-    fn tag_of(doc: &HtmlDocument, id: usize) -> Option<String> {
+    fn tag_of(doc: &HtmlDocument, id: NodeId) -> Option<String> {
         doc.get_node(id)
             .and_then(|n| n.element_data())
-            .map(|el| el.name.local.as_ref().to_string())
+            .map(|el| (&*el.name.local).to_string())
     }
 
     #[test]
@@ -2798,7 +2840,7 @@ fn selector_matches(selector: &ParsedSelector, elem: &blitz_dom::node::ElementDa
         ParsedSelector::Class(name) => get_attr(elem, "class")
             .is_some_and(|cls| cls.split_whitespace().any(|c| c == name.as_str())),
         ParsedSelector::Id(name) => get_attr(elem, "id") == Some(name.as_str()),
-        ParsedSelector::Tag(name) => elem.name.local.as_ref().eq_ignore_ascii_case(name),
+        ParsedSelector::Tag(name) => (&*elem.name.local).eq_ignore_ascii_case(name),
     }
 }
 
@@ -2876,7 +2918,7 @@ pub fn uses_page_counters(mappings: &[ContentCounterMapping]) -> bool {
 
 fn subtree_matches_mapping(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     mappings: &[ContentCounterMapping],
     depth: usize,
 ) -> bool {
@@ -2899,7 +2941,7 @@ fn subtree_matches_mapping(
         .any(|&c| subtree_matches_mapping(doc, c, mappings, depth + 1))
 }
 
-fn subtree_size(doc: &HtmlDocument, node_id: usize, depth: usize) -> usize {
+fn subtree_size(doc: &HtmlDocument, node_id: NodeId, depth: usize) -> usize {
     if depth >= MAX_DOM_DEPTH {
         return 1;
     }
@@ -2917,14 +2959,14 @@ fn subtree_size(doc: &HtmlDocument, node_id: usize, depth: usize) -> usize {
 pub fn page_counter_fixed_roots(
     doc: &HtmlDocument,
     mappings: &[ContentCounterMapping],
-) -> Vec<usize> {
+) -> Vec<NodeId> {
     use ::style::properties::longhands::position::computed_value::T as Pos;
 
     fn walk(
         doc: &HtmlDocument,
-        node_id: usize,
+        node_id: NodeId,
         mappings: &[ContentCounterMapping],
-        out: &mut Vec<usize>,
+        out: &mut Vec<NodeId>,
         depth: usize,
     ) {
         if depth >= MAX_DOM_DEPTH {
@@ -2935,7 +2977,7 @@ pub fn page_counter_fixed_roots(
         };
         let is_fixed = node
             .primary_styles()
-            .is_some_and(|s| matches!(s.get_box().clone_position(), Pos::Fixed));
+            .is_some_and(|s| matches!(s.get_box().slow_clone_position(), Pos::Fixed));
         if is_fixed && subtree_matches_mapping(doc, node_id, mappings, 0) {
             out.push(node_id);
             return;
@@ -2973,7 +3015,7 @@ pub fn page_counter_fixed_roots(
 pub fn clone_fixed_blocks_per_page(
     doc: &mut HtmlDocument,
     mappings: &[ContentCounterMapping],
-    roots: &[usize],
+    roots: &[NodeId],
     total_pages: u32,
 ) {
     let page_maps = page_counter_mappings(mappings);
@@ -3002,12 +3044,12 @@ pub fn clone_fixed_blocks_per_page(
             p.children.get(idx + 1).copied()
         });
         let mut m = doc.mutate();
-        m.set_attribute(root, make_qual_name(FIXED_PAGE_ATTR), "1");
-        m.set_attribute(root, make_qual_name(FIXED_PAGES_ATTR), &total.to_string());
-        let copies: Vec<usize> = (2..=total)
+        m.set_attribute(root, make_attr_name(FIXED_PAGE_ATTR), "1");
+        m.set_attribute(root, make_attr_name(FIXED_PAGES_ATTR), &total.to_string());
+        let copies: Vec<NodeId> = (2..=total)
             .map(|page| {
                 let copy = m.deep_clone_node(root);
-                m.set_attribute(copy, make_qual_name(FIXED_PAGE_ATTR), &page.to_string());
+                m.set_attribute(copy, make_attr_name(FIXED_PAGE_ATTR), &page.to_string());
                 copy
             })
             .collect();
@@ -3026,7 +3068,7 @@ pub struct RunningElementPass {
     mappings: Vec<RunningMapping>,
     store: RefCell<RunningElementStore>,
     /// DOM nodes registered as running elements; hidden once the walk is done (see `apply`).
-    running_nodes: RefCell<Vec<usize>>,
+    running_nodes: RefCell<Vec<NodeId>>,
 }
 
 impl RunningElementPass {
@@ -3066,7 +3108,7 @@ impl DomPass for RunningElementPass {
 }
 
 impl RunningElementPass {
-    fn walk_tree(&self, doc: &HtmlDocument, node_id: usize, depth: usize) {
+    fn walk_tree(&self, doc: &HtmlDocument, node_id: NodeId, depth: usize) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -3075,7 +3117,7 @@ impl RunningElementPass {
         };
 
         if let Some(elem) = node.element_data() {
-            if is_non_visual_tag(elem.name.local.as_ref()) {
+            if is_non_visual_tag((&*elem.name.local)) {
                 return;
             }
             if let Some(running_name) = self.find_running_name(elem) {
@@ -3132,7 +3174,7 @@ pub struct StringSetPass {
     /// applied. Only populated when `record_node_snapshots` is enabled.
     /// Empty otherwise, including when `apply` did not visit any nodes
     /// (e.g. `mappings` is empty).
-    node_snapshots: RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
+    node_snapshots: RefCell<BTreeMap<NodeId, BTreeMap<String, String>>>,
     /// Gate for `node_snapshots`. Mirrors `CounterPass`. Off by default
     /// so renders that do not emit bookmarks skip the per-element clone.
     record_node_snapshots: bool,
@@ -3174,7 +3216,7 @@ impl StringSetPass {
     /// `CounterPass::take_node_snapshots`. Empty if snapshot recording
     /// was not enabled, if `apply` did not visit any nodes, or if this
     /// method has already been called once — call before `into_store`.
-    pub fn take_node_snapshots(&self) -> BTreeMap<usize, BTreeMap<String, String>> {
+    pub fn take_node_snapshots(&self) -> BTreeMap<NodeId, BTreeMap<String, String>> {
         std::mem::take(&mut *self.node_snapshots.borrow_mut())
     }
 
@@ -3214,7 +3256,7 @@ impl DomPass for StringSetPass {
 }
 
 impl StringSetPass {
-    fn walk_tree(&self, doc: &HtmlDocument, node_id: usize, depth: usize) {
+    fn walk_tree(&self, doc: &HtmlDocument, node_id: NodeId, depth: usize) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -3223,7 +3265,7 @@ impl StringSetPass {
         };
 
         if let Some(elem) = node.element_data() {
-            if is_non_visual_tag(elem.name.local.as_ref()) {
+            if is_non_visual_tag((&*elem.name.local)) {
                 return;
             }
             // Fold every matching mapping in cascade order. A single
@@ -3357,14 +3399,14 @@ pub struct CounterPass {
     generated_css: RefCell<String>,
     counter_id: RefCell<usize>,
     /// Counter ops keyed by node_id, for later use in drawable counter markers.
-    ops_by_node: RefCell<Vec<(usize, Vec<CounterOp>)>>,
+    ops_by_node: RefCell<Vec<(NodeId, Vec<CounterOp>)>>,
     /// Counter-state snapshot taken at each visited element after the
     /// element's own `counter-reset` / `counter-increment` / `counter-set`
     /// operations have been applied (Phase 2). Consumed by `BookmarkPass`
     /// to resolve `counter()` inside `bookmark-label`. Only populated when
     /// `record_node_snapshots` is enabled (the default is off, since most
     /// renders do not use `bookmark-label`).
-    node_snapshots: RefCell<BTreeMap<usize, BTreeMap<String, Vec<i32>>>>,
+    node_snapshots: RefCell<BTreeMap<NodeId, BTreeMap<String, Vec<i32>>>>,
     /// Gate for `node_snapshots`: the per-element snapshot clones the
     /// counter map and is only useful when a downstream `BookmarkPass`
     /// will consume it. Engine flips this on via
@@ -3440,12 +3482,12 @@ impl CounterPass {
     /// no counter / content mappings (the early-return path), or if
     /// snapshot recording was not enabled via [`with_snapshot_recording`].
     /// Subsequent calls return an empty map (the snapshot is moved out).
-    pub fn take_node_snapshots(&self) -> BTreeMap<usize, BTreeMap<String, Vec<i32>>> {
+    pub fn take_node_snapshots(&self) -> BTreeMap<NodeId, BTreeMap<String, Vec<i32>>> {
         std::mem::take(&mut *self.node_snapshots.borrow_mut())
     }
 
     /// Consume self and return (ops_by_node for drawable counter markers, generated CSS for body).
-    pub fn into_parts(self) -> (Vec<(usize, Vec<CounterOp>)>, String) {
+    pub fn into_parts(self) -> (Vec<(NodeId, Vec<CounterOp>)>, String) {
         (
             self.ops_by_node.into_inner(),
             self.generated_css.into_inner(),
@@ -3465,7 +3507,7 @@ impl DomPass for CounterPass {
 }
 
 impl CounterPass {
-    fn walk_tree(&self, doc: &mut HtmlDocument, node_id: usize, depth: usize) {
+    fn walk_tree(&self, doc: &mut HtmlDocument, node_id: NodeId, depth: usize) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -3478,14 +3520,14 @@ impl CounterPass {
             };
             let Some(elem) = node.element_data() else {
                 // Not an element — just recurse into children
-                let children: Vec<usize> = node.children.clone();
+                let children: Vec<NodeId> = node.children.to_vec();
                 for child_id in children {
                     self.walk_tree(doc, child_id, depth + 1);
                 }
                 return;
             };
 
-            if is_non_visual_tag(elem.name.local.as_ref()) {
+            if is_non_visual_tag((&*elem.name.local)) {
                 return;
             }
 
@@ -3564,7 +3606,7 @@ impl CounterPass {
             let parent_id = doc
                 .get_node(node_id)
                 .and_then(|n| n.parent)
-                .unwrap_or(crate::gcpm::counter::COUNTER_ROOT_PARENT);
+                .unwrap_or(crate::gcpm::counter::COUNTER_ROOT_PARENT());
             let mut state = self.state.borrow_mut();
             for op in &matched_ops {
                 match op {
@@ -3620,7 +3662,7 @@ impl CounterPass {
             drop(id);
 
             // Set data attribute once
-            let qual = make_qual_name("data-fulgur-cid");
+            let qual = make_attr_name("data-fulgur-cid");
             if let Some(node_mut) = doc.get_node_mut(node_id) {
                 if let Some(elem_mut) = node_mut.element_data_mut() {
                     elem_mut.attrs.set(qual, &v);
@@ -3661,9 +3703,9 @@ impl CounterPass {
         }
 
         // Recurse into children (re-read children since we may have mutated doc)
-        let children: Vec<usize> = doc
+        let children: Vec<NodeId> = doc
             .get_node(node_id)
-            .map(|n| n.children.clone())
+            .map(|n| n.children.to_vec())
             .unwrap_or_default();
         for child_id in children {
             self.walk_tree(doc, child_id, depth + 1);
@@ -3848,7 +3890,7 @@ pub struct BookmarkInfo {
 /// element's text" rule).
 pub struct BookmarkPass {
     mappings: Vec<BookmarkMapping>,
-    results: RefCell<Vec<(usize, BookmarkInfo)>>,
+    results: RefCell<Vec<(NodeId, BookmarkInfo)>>,
     /// Running total of resolved-label bytes pushed to `results`, used to
     /// enforce the [`crate::MAX_OUTLINE_LABEL_BYTES`] total-output budget so a
     /// `counters()`-amplified `bookmark-label` cannot grow the outline without
@@ -3859,10 +3901,10 @@ pub struct BookmarkPass {
     /// Lists 3 §4.5; `counter()` takes the innermost (`last()`) value.
     /// Empty map ⇒ `counter()` resolves to 0 (CSS spec: undefined
     /// counter is 0).
-    counter_snapshots: BTreeMap<usize, BTreeMap<String, Vec<i32>>>,
+    counter_snapshots: BTreeMap<NodeId, BTreeMap<String, Vec<i32>>>,
     /// Per-node named-string snapshots produced by `StringSetPass`.
     /// Empty map ⇒ `string()` resolves to "" (no string ever set).
-    string_snapshots: BTreeMap<usize, BTreeMap<String, String>>,
+    string_snapshots: BTreeMap<NodeId, BTreeMap<String, String>>,
 }
 
 impl BookmarkPass {
@@ -3884,8 +3926,8 @@ impl BookmarkPass {
     /// matching CSS GCPM resolution timing for `bookmark-label`.
     pub fn new_with_snapshots(
         mappings: Vec<BookmarkMapping>,
-        counter_snapshots: BTreeMap<usize, BTreeMap<String, Vec<i32>>>,
-        string_snapshots: BTreeMap<usize, BTreeMap<String, String>>,
+        counter_snapshots: BTreeMap<NodeId, BTreeMap<String, Vec<i32>>>,
+        string_snapshots: BTreeMap<NodeId, BTreeMap<String, String>>,
     ) -> Self {
         Self {
             mappings,
@@ -3896,7 +3938,7 @@ impl BookmarkPass {
         }
     }
 
-    pub fn into_results(self) -> Vec<(usize, BookmarkInfo)> {
+    pub fn into_results(self) -> Vec<(NodeId, BookmarkInfo)> {
         self.results.into_inner()
     }
 }
@@ -3913,7 +3955,7 @@ impl DomPass for BookmarkPass {
 }
 
 impl BookmarkPass {
-    fn walk_tree(&self, doc: &HtmlDocument, node_id: usize, depth: usize) {
+    fn walk_tree(&self, doc: &HtmlDocument, node_id: NodeId, depth: usize) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -3922,7 +3964,7 @@ impl BookmarkPass {
         };
 
         if let Some(elem) = node.element_data() {
-            if is_non_visual_tag(elem.name.local.as_ref()) {
+            if is_non_visual_tag((&*elem.name.local)) {
                 return;
             }
             self.resolve_node(doc, node_id, elem);
@@ -3938,7 +3980,7 @@ impl BookmarkPass {
     fn resolve_node(
         &self,
         doc: &HtmlDocument,
-        node_id: usize,
+        node_id: NodeId,
         elem: &blitz_dom::node::ElementData,
     ) {
         // Overlay accumulator — iterate forward; each field cascades
@@ -4067,7 +4109,7 @@ impl BookmarkPass {
 fn resolve_label(
     items: &[ContentItem],
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     elem: &blitz_dom::node::ElementData,
     counter_snapshot: Option<&BTreeMap<String, Vec<i32>>>,
     string_snapshot: Option<&BTreeMap<String, String>>,
@@ -4249,7 +4291,7 @@ fn element_specificity_prefix(element: Option<&blitz_dom::node::ElementData>) ->
     let Some(elem) = element else {
         return String::new();
     };
-    let tag_lower = elem.name.local.as_ref().to_ascii_lowercase();
+    let tag_lower = (&*elem.name.local).to_ascii_lowercase();
     let mut prefix = if css_escape_ident(&tag_lower) == tag_lower {
         tag_lower
     } else {
@@ -4270,7 +4312,7 @@ fn element_specificity_prefix(element: Option<&blitz_dom::node::ElementData>) ->
 
 fn resolve_string_set_values(
     doc: &HtmlDocument,
-    node_id: usize,
+    node_id: NodeId,
     elem: &blitz_dom::node::ElementData,
     values: &[StringSetValue],
     content_text_cache: &mut Option<String>,
@@ -4356,7 +4398,7 @@ pub(crate) fn compute_transform(
         return None;
     }
 
-    let origin = styles.clone_transform_origin();
+    let origin = styles.slow_clone_transform_origin();
     let origin_x = resolve_length_component(&origin.horizontal, border_box_width);
     let origin_y = resolve_length_component(&origin.vertical, border_box_height);
 
@@ -4730,7 +4772,7 @@ fn extract_content_url(declarations: &str) -> Option<String> {
 /// state (no interleaved mutation concerns).
 #[derive(Debug, Clone)]
 pub(crate) struct LinkMediaRewrite {
-    pub link_node_id: usize,
+    pub link_node_id: NodeId,
     pub href: String,
     pub media: String,
 }
@@ -4743,7 +4785,7 @@ pub(crate) struct LinkMediaRewrite {
 /// `<link>` elements — insertion order matters for stylo's origin
 /// sorting.
 pub(crate) fn collect_link_media_rewrites(doc: &HtmlDocument) -> Vec<LinkMediaRewrite> {
-    fn walk(doc: &HtmlDocument, node_id: usize, depth: usize, out: &mut Vec<LinkMediaRewrite>) {
+    fn walk(doc: &HtmlDocument, node_id: NodeId, depth: usize, out: &mut Vec<LinkMediaRewrite>) {
         if depth >= MAX_DOM_DEPTH {
             return;
         }
@@ -4751,7 +4793,7 @@ pub(crate) fn collect_link_media_rewrites(doc: &HtmlDocument) -> Vec<LinkMediaRe
             return;
         };
         if let Some(el) = node.element_data() {
-            if el.name.local.as_ref() == "link" {
+            if (&*el.name.local) == "link" {
                 let rel_ok = get_attr(el, "rel")
                     .map(|rel| {
                         rel.split_ascii_whitespace()
@@ -4841,7 +4883,7 @@ fn escape_css_url(raw: &str) -> String {
 pub(crate) fn apply_link_media_rewrites(
     doc: &mut HtmlDocument,
     rewrites: &[LinkMediaRewrite],
-) -> Vec<(usize, usize)> {
+) -> Vec<(NodeId, NodeId)> {
     let mut id_map = Vec::with_capacity(rewrites.len());
     for rw in rewrites {
         let css = format!(
@@ -4889,10 +4931,10 @@ mod tests {
             .iter()
             .find_map(|(_, node)| {
                 node.element_data()
-                    .filter(|elem| elem.name.local.as_ref() == "svg")
+                    .filter(|elem| (&*elem.name.local) == "svg")
             })
             .expect("inline svg element");
-        let tree = extract_inline_svg_tree(svg).expect("blitz parsed the inline svg");
+        let tree = extract_inline_svg_tree(svg_node).expect("blitz parsed the inline svg");
         // Only the data URL survives; the two file references are dropped
         // before Blitz hands the subtree to usvg.
         assert_eq!(crate::svg::count_images(tree.root()), 1);
@@ -4919,7 +4961,7 @@ mod tests {
             .iter()
             .find(|(_, node)| {
                 node.element_data()
-                    .is_some_and(|elem| elem.name.local.as_ref() == "svg")
+                    .is_some_and(|elem| (&*elem.name.local) == "svg")
             })
             .map(|(node_id, _)| node_id)
             .expect("inline svg element");
@@ -4946,7 +4988,7 @@ mod tests {
             .iter()
             .find(|(_, node)| {
                 node.element_data()
-                    .is_some_and(|elem| elem.name.local.as_ref() == "svg")
+                    .is_some_and(|elem| (&*elem.name.local) == "svg")
             })
             .map(|(node_id, _)| node_id)
             .expect("inline svg element");
@@ -4965,7 +5007,7 @@ mod tests {
             .tree()
             .iter()
             .filter_map(|(_, node)| node.element_data())
-            .find(|elem| elem.name.local.as_ref() == "image")
+            .find(|elem| (&*elem.name.local) == "image")
             .and_then(|elem| get_attr(elem, "href").map(str::to_owned));
         assert_eq!(href.as_deref(), Some("/etc/secret.png"));
     }
@@ -4981,7 +5023,7 @@ mod tests {
             doc.tree()
                 .iter()
                 .filter_map(|(_, node)| node.element_data())
-                .filter(|elem| elem.name.local.as_ref() == local)
+                .filter(|elem| (&*elem.name.local) == local)
                 .map(|elem| get_attr(elem, "href").map(str::to_owned))
                 .collect()
         };
@@ -5020,8 +5062,8 @@ mod tests {
         resolve(&mut doc);
 
         // Locate the fixed div before relayout to capture its size.
-        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<usize> {
-            fn walk(doc: &HtmlDocument, node_id: usize, target: &str) -> Option<usize> {
+        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<NodeId> {
+            fn walk(doc: &HtmlDocument, node_id: NodeId, target: &str) -> Option<usize> {
                 let n = doc.get_node(node_id)?;
                 if let Some(elem) = n.element_data()
                     && elem.attr(blitz_dom::LocalName::from("id")) == Some(target)
@@ -5038,7 +5080,7 @@ mod tests {
             walk(doc, doc.root_element().id, id)
         }
         let fix_id = find_by_id(&doc, "fix").expect("fixed div id=fix");
-        let pre_width = doc.get_node(fix_id).unwrap().final_layout.size.width;
+        let pre_width = doc.get_node(fix_id).unwrap().final_layout().size.width;
         // Sanity: first pass constrained the fixed element to the
         // abs ancestor's 50px box, so the long text wraps to multiple
         // lines and the box stays narrow.
@@ -5049,7 +5091,7 @@ mod tests {
 
         // Now run the second pass with a 600 × 800 viewport and recheck.
         relayout_position_fixed(&mut doc, 600.0, 800.0);
-        let post_width = doc.get_node(fix_id).unwrap().final_layout.size.width;
+        let post_width = doc.get_node(fix_id).unwrap().final_layout().size.width;
         assert!(
             post_width > 50.5,
             "viewport relayout should widen the fixed box past the 50px parent; \
@@ -5077,8 +5119,8 @@ mod tests {
         let mut doc = parse(html, 600.0, &[]);
         resolve(&mut doc);
 
-        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<usize> {
-            fn walk(doc: &HtmlDocument, node_id: usize, target: &str) -> Option<usize> {
+        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<NodeId> {
+            fn walk(doc: &HtmlDocument, node_id: NodeId, target: &str) -> Option<usize> {
                 let n = doc.get_node(node_id)?;
                 if let Some(elem) = n.element_data()
                     && elem.attr(blitz_dom::LocalName::from("id")) == Some(target)
@@ -5097,7 +5139,7 @@ mod tests {
         let fix_id = find_by_id(&doc, "fix").expect("fixed div id=fix");
 
         relayout_position_fixed(&mut doc, 600.0, 800.0);
-        let post_width = doc.get_node(fix_id).unwrap().final_layout.size.width;
+        let post_width = doc.get_node(fix_id).unwrap().final_layout().size.width;
         assert!(
             post_width < 600.0,
             "shrink-to-fit per CSS 2.1 §10.3.7: right:0 + width:auto must \
@@ -5129,8 +5171,8 @@ mod tests {
         let mut doc = parse(html, 600.0, &[]);
         resolve(&mut doc);
 
-        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<usize> {
-            fn walk(doc: &HtmlDocument, node_id: usize, target: &str) -> Option<usize> {
+        fn find_by_id(doc: &HtmlDocument, id: &str) -> Option<NodeId> {
+            fn walk(doc: &HtmlDocument, node_id: NodeId, target: &str) -> Option<usize> {
                 let n = doc.get_node(node_id)?;
                 if let Some(elem) = n.element_data()
                     && elem.attr(blitz_dom::LocalName::from("id")) == Some(target)
@@ -5153,7 +5195,7 @@ mod tests {
         // max-content width is well over 600, so the box must clamp at
         // 600 and wrap, not stretch to max-content.
         relayout_position_fixed(&mut doc, 600.0, 800.0);
-        let post_width = doc.get_node(fix_id).unwrap().final_layout.size.width;
+        let post_width = doc.get_node(fix_id).unwrap().final_layout().size.width;
         assert!(
             post_width <= 600.5,
             "shrink-to-fit must clamp at the available width (600); \
@@ -5382,7 +5424,7 @@ mod tests {
             "sanity: the two <link> elements must have distinct DOM node ids"
         );
 
-        let node_ids: Vec<usize> = link_gcpm_by_node.iter().map(|(id, _)| *id).collect();
+        let node_ids: Vec<NodeId> = link_gcpm_by_node.iter().map(|(id, _)| *id).collect();
         assert!(
             node_ids.contains(&link_a_id) && node_ids.contains(&link_b_id),
             "expected entries keyed by both link-a's ({link_a_id}) and link-b's \
@@ -5526,12 +5568,12 @@ mod tests {
         // Every live <style> node id in the final doc, so we can confirm
         // each entry's key resolves to a real, currently-live element
         // (not a stale/dangling pre-rewrite id).
-        fn collect_style_ids(doc: &blitz_dom::BaseDocument, node_id: usize, out: &mut Vec<usize>) {
+        fn collect_style_ids(doc: &blitz_dom::BaseDocument, node_id: NodeId, out: &mut Vec<NodeId>) {
             let Some(node) = doc.get_node(node_id) else {
                 return;
             };
             if let Some(el) = node.element_data()
-                && el.name.local.as_ref() == "style"
+                && (&*el.name.local) == "style"
             {
                 out.push(node_id);
             }
@@ -5618,7 +5660,7 @@ mod tests {
         // node whose `@import` names the OTHER link's file while `ctx`
         // still carries content read from the correct file at fetch time,
         // i.e. content and key would point at two different links.
-        fn style_import_href(doc: &blitz_dom::BaseDocument, style_id: usize) -> String {
+        fn style_import_href(doc: &blitz_dom::BaseDocument, style_id: NodeId) -> String {
             let node = doc.get_node(style_id).expect("style node");
             let mut text = String::new();
             for &child_id in &node.children {
@@ -5702,12 +5744,12 @@ mod tests {
         );
 
         use std::ops::Deref;
-        fn collect_style_ids(doc: &blitz_dom::BaseDocument, node_id: usize, out: &mut Vec<usize>) {
+        fn collect_style_ids(doc: &blitz_dom::BaseDocument, node_id: NodeId, out: &mut Vec<NodeId>) {
             let Some(node) = doc.get_node(node_id) else {
                 return;
             };
             if let Some(el) = node.element_data()
-                && el.name.local.as_ref() == "style"
+                && (&*el.name.local) == "style"
             {
                 out.push(node_id);
             }
@@ -5725,7 +5767,7 @@ mod tests {
 
         // Every entry's key must be a live <style> id, and no two entries
         // may share a key.
-        let mut keys: Vec<usize> = Vec::new();
+        let mut keys: Vec<NodeId> = Vec::new();
         for (node_id, _) in &link_gcpm_by_node {
             assert!(
                 live_style_ids.contains(node_id),
@@ -6665,11 +6707,11 @@ mod tests {
         pass.apply(&mut doc, &ctx);
         let snapshots = pass.take_node_snapshots();
 
-        let mut h1_ids: Vec<usize> = Vec::new();
-        fn walk(doc: &HtmlDocument, id: usize, out: &mut Vec<usize>) {
+        let mut h1_ids: Vec<NodeId> = Vec::new();
+        fn walk(doc: &HtmlDocument, id: NodeId, out: &mut Vec<NodeId>) {
             if let Some(node) = doc.get_node(id) {
                 if let Some(el) = node.element_data() {
-                    if el.name.local.as_ref() == "h1" {
+                    if (&*el.name.local) == "h1" {
                         out.push(id);
                     }
                 }
@@ -6836,17 +6878,17 @@ mod tests {
         pass.apply(&mut doc, &ctx);
         let snapshots = pass.take_node_snapshots();
 
-        fn find_inner_li(doc: &HtmlDocument, id: usize, ol_depth: usize) -> Option<usize> {
+        fn find_inner_li(doc: &HtmlDocument, id: NodeId, ol_depth: usize) -> Option<NodeId> {
             if let Some(node) = doc.get_node(id) {
                 if let Some(el) = node.element_data() {
-                    if el.name.local.as_ref() == "li" && ol_depth >= 2 {
+                    if (&*el.name.local) == "li" && ol_depth >= 2 {
                         return Some(id);
                     }
                 }
                 let next_depth = node
                     .element_data()
                     .map(|el| {
-                        if el.name.local.as_ref() == "ol" {
+                        if (&*el.name.local) == "ol" {
                             ol_depth + 1
                         } else {
                             ol_depth
@@ -7489,10 +7531,10 @@ mod tests {
 
         let html = r#"<html><body><h1 id="t">Title</h1></body></html>"#;
         let mut doc = parse(html, 400.0, &[]);
-        fn find_h1(doc: &HtmlDocument, id: usize) -> Option<usize> {
+        fn find_h1(doc: &HtmlDocument, id: NodeId) -> Option<NodeId> {
             if let Some(node) = doc.get_node(id) {
                 if let Some(el) = node.element_data() {
-                    if el.name.local.as_ref() == "h1" {
+                    if (&*el.name.local) == "h1" {
                         return Some(id);
                     }
                 }
@@ -7540,11 +7582,11 @@ mod tests {
 
         let html = r#"<html><body><h1 id="t">Title</h1></body></html>"#;
         let mut doc = parse(html, 400.0, &[]);
-        fn find_h1(doc: &HtmlDocument, id: usize) -> Option<usize> {
+        fn find_h1(doc: &HtmlDocument, id: NodeId) -> Option<NodeId> {
             let node = doc.get_node(id)?;
             if node
                 .element_data()
-                .is_some_and(|el| el.name.local.as_ref() == "h1")
+                .is_some_and(|el| (&*el.name.local) == "h1")
             {
                 return Some(id);
             }
@@ -7607,11 +7649,11 @@ mod tests {
         html.push_str("</body></html>");
         let mut doc = parse(&html, 400.0, &[]);
 
-        fn collect_divs(doc: &HtmlDocument, id: usize, out: &mut Vec<usize>) {
+        fn collect_divs(doc: &HtmlDocument, id: NodeId, out: &mut Vec<NodeId>) {
             if let Some(node) = doc.get_node(id) {
                 if node
                     .element_data()
-                    .is_some_and(|el| el.name.local.as_ref() == "div")
+                    .is_some_and(|el| (&*el.name.local) == "div")
                 {
                     out.push(id);
                 }
@@ -7685,10 +7727,10 @@ mod tests {
         let snapshots = pass.take_node_snapshots();
 
         let mut tag_ids: Vec<(String, usize)> = Vec::new();
-        fn walk(doc: &HtmlDocument, id: usize, out: &mut Vec<(String, usize)>) {
+        fn walk(doc: &HtmlDocument, id: NodeId, out: &mut Vec<(String, usize)>) {
             if let Some(node) = doc.get_node(id) {
                 if let Some(el) = node.element_data() {
-                    let tag = el.name.local.as_ref().to_string();
+                    let tag = (&*el.name.local).to_string();
                     if matches!(tag.as_str(), "h1" | "p") {
                         out.push((tag, id));
                     }
@@ -7700,7 +7742,7 @@ mod tests {
         }
         walk(&doc, doc.root_element().id, &mut tag_ids);
 
-        let p_ids: Vec<usize> = tag_ids
+        let p_ids: Vec<NodeId> = tag_ids
             .iter()
             .filter(|(t, _)| t == "p")
             .map(|(_, id)| *id)
@@ -8215,14 +8257,14 @@ mod tests {
         // The <p>'s snapshot should observe BOTH named strings set by
         // the preceding h1 — proves the running map folded both
         // mappings, not just the first one.
-        let mut p_id: Option<usize> = None;
-        fn walk(doc: &HtmlDocument, id: usize, out: &mut Option<usize>) {
+        let mut p_id: Option<NodeId> = None;
+        fn walk(doc: &HtmlDocument, id: NodeId, out: &mut Option<usize>) {
             if out.is_some() {
                 return;
             }
             if let Some(node) = doc.get_node(id) {
                 if let Some(el) = node.element_data() {
-                    if el.name.local.as_ref() == "p" {
+                    if (&*el.name.local) == "p" {
                         *out = Some(id);
                         return;
                     }
@@ -8242,11 +8284,11 @@ mod tests {
 
     /// Walk the DOM tree to find the first element with the given local name.
     /// Used by pseudo-content tests below.
-    fn find_element_by_local_name(doc: &HtmlDocument, name: &str) -> Option<usize> {
-        fn walk(doc: &blitz_dom::BaseDocument, id: usize, name: &str) -> Option<usize> {
+    fn find_element_by_local_name(doc: &HtmlDocument, name: &str) -> Option<NodeId> {
+        fn walk(doc: &blitz_dom::BaseDocument, id: NodeId, name: &str) -> Option<usize> {
             let node = doc.get_node(id)?;
             if let Some(ed) = node.element_data() {
-                if ed.name.local.as_ref() == name {
+                if (&*ed.name.local) == name {
                     return Some(id);
                 }
             }
@@ -8272,7 +8314,7 @@ mod tests {
         let before_id = doc
             .get_node(h1_id)
             .unwrap()
-            .before
+            .before()
             .expect("::before pseudo");
         let url = extract_content_image_url(doc.get_node(before_id).unwrap());
         assert!(url.is_some(), "expected Some(url), got None");
@@ -8291,7 +8333,7 @@ mod tests {
         let before_id = doc
             .get_node(h1_id)
             .unwrap()
-            .before
+            .before()
             .expect("::before pseudo");
         assert!(
             extract_content_image_url(doc.get_node(before_id).unwrap()).is_none(),
@@ -8312,7 +8354,7 @@ mod tests {
         let before_id = doc
             .get_node(h1_id)
             .unwrap()
-            .before
+            .before()
             .expect("::before pseudo");
         let url = extract_content_image_url(doc.get_node(before_id).unwrap());
         assert!(url.is_some(), "expected Some from image-set, got None");
@@ -8478,13 +8520,13 @@ mod tests {
         // without the type selector.
         let html = r#"<html><body><x{}body{color:red}></x{}body{color:red}></body></html>"#;
         let doc = parse(html, 400.0, &[]);
-        fn find_crafted_tag(doc: &HtmlDocument, node_id: usize, depth: usize) -> Option<usize> {
+        fn find_crafted_tag(doc: &HtmlDocument, node_id: NodeId, depth: usize) -> Option<NodeId> {
             if depth >= MAX_DOM_DEPTH {
                 return None;
             }
             let node = doc.get_node(node_id)?;
             if let Some(el) = node.element_data() {
-                if el.name.local.as_ref().contains('{') {
+                if (&*el.name.local).contains('{') {
                     return Some(node_id);
                 }
             }
@@ -8574,7 +8616,7 @@ mod tests {
         for &cid in &head_node.children {
             let child = doc.get_node(cid).unwrap();
             if let Some(el) = child.element_data() {
-                match el.name.local.as_ref() {
+                match (&*el.name.local) {
                     "style" => {
                         style_node_id_found = Some(cid);
                         for &gc in &child.children {
@@ -8627,7 +8669,7 @@ mod tests {
         let (_doc, _gcpm, _column_css): (
             HtmlDocument,
             crate::gcpm::GcpmContext,
-            Vec<(usize, String)>,
+            Vec<(NodeId, String)>,
         ) = parse_html_with_local_resources(html, 400.0, 10000, &[], true, None);
     }
 
@@ -8656,10 +8698,10 @@ mod tests {
     }
 
     /// Walk the DOM to find the first element whose `id` attribute equals `id_value`.
-    fn find_element_by_attr_id(doc: &blitz_dom::BaseDocument, id_value: &str) -> usize {
+    fn find_element_by_attr_id(doc: &blitz_dom::BaseDocument, id_value: &str) -> NodeId {
         fn walk(
             doc: &blitz_dom::BaseDocument,
-            node_id: usize,
+            node_id: NodeId,
             want: &str,
             depth: usize,
         ) -> Option<usize> {
@@ -9081,10 +9123,10 @@ mod tests {
         let mut doc = parse(html, 200.0, &[]);
         resolve(&mut doc);
 
-        fn find_p(doc: &HtmlDocument, node_id: usize) -> Option<usize> {
+        fn find_p(doc: &HtmlDocument, node_id: NodeId) -> Option<NodeId> {
             let n = doc.get_node(node_id)?;
             if let Some(elem) = n.element_data()
-                && elem.name.local.as_ref() == "p"
+                && (&*elem.name.local) == "p"
             {
                 return Some(node_id);
             }
@@ -9288,11 +9330,11 @@ mod marker_rewrite_tests {
     /// document order. Mirrors `tests::find_element_by_local_name` —
     /// duplicated here because each `#[cfg(test)] mod` is a separate
     /// scope and the helper isn't worth promoting to the crate API.
-    fn find_first_element(doc: &HtmlDocument, name: &str) -> Option<usize> {
-        fn walk(doc: &blitz_dom::BaseDocument, id: usize, name: &str) -> Option<usize> {
+    fn find_first_element(doc: &HtmlDocument, name: &str) -> Option<NodeId> {
+        fn walk(doc: &blitz_dom::BaseDocument, id: NodeId, name: &str) -> Option<usize> {
             let node = doc.get_node(id)?;
             if let Some(ed) = node.element_data() {
-                if ed.name.local.as_ref() == name {
+                if (&*ed.name.local) == name {
                     return Some(id);
                 }
             }
@@ -9475,7 +9517,7 @@ li::marker { content: url("star.png"); }
 
     // ─── BookmarkPass ──────────────────────────────────────────────
 
-    fn run_bookmark_pass(html: &str, mappings: Vec<BookmarkMapping>) -> Vec<(usize, BookmarkInfo)> {
+    fn run_bookmark_pass(html: &str, mappings: Vec<BookmarkMapping>) -> Vec<(NodeId, BookmarkInfo)> {
         let mut doc = parse(html, 400.0, &[]);
         let pass = BookmarkPass::new(mappings);
         let ctx = PassContext { font_data: &[] };

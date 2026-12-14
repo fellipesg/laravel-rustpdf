@@ -154,6 +154,9 @@ pub fn is_quirks_mode(html: &str) -> bool {
 /// The quirks-mode table reset, with zero specificity so any rule of the document wins.
 pub const QUIRKS_TABLE_CSS: &str = ":where(table){font-weight:normal;font-style:normal;font-variant:normal;font-size:medium;line-height:normal;white-space:normal;text-align:start}";
 
+/// Chrome's user-agent `box-sizing: border-box` for check boxes and radios, with zero specificity.
+pub const CONTROL_BOX_SIZING_CSS: &str = ":where(input[type=checkbox],input[type=radio]){box-sizing:border-box}";
+
 /// The marker rule the engine reads for `collapse_adjacent_breaks` (see rust/patches/README.md).
 const COLLAPSE_MARKER: &str = "<style>html{-htmlpdf-collapse-adjacent-breaks:1}</style>";
 

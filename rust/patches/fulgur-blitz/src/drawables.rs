@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// Blitz DOM node id, keyed throughout `Drawables`. Same shape as
 /// `pagination_layout::PaginationGeometryTable`'s key.
-pub type NodeId = usize;
+pub type NodeId = blitz_dom::NodeId;
 
 /// A `BTreeMap<NodeId, V>` that also records the *order* keys were inserted,
 /// so a caller can recover "which NodeIds were inserted since an earlier
@@ -572,7 +572,7 @@ impl Drawables {
     pub fn alloc_synthetic_id(&mut self) -> NodeId {
         let id = self.synthetic_id_counter;
         self.synthetic_id_counter = self.synthetic_id_counter.saturating_sub(1);
-        id
+        NodeId::from_u64(id as u64)
     }
 
     /// `true` when no draw payload has been registered for any node.

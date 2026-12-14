@@ -2,6 +2,38 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+Moves the engine from Blitz 0.2 to **Blitz 0.3.0-beta.7** (Stylo 0.25, Taffy 0.16, Parley 0.14; a pre-release) so that `float` is laid out by the engine instead of by a narrow shim. fulgur 0.41 has no Blitz 0.3 release, so `fulgur-blitz` and `blitz-dom` are vendored and ported (`rust/patches/README.md`, `rust/patches/BLITZ-0.3-PORT.md`). Re-check the PDFs of documents that use floats, tables or inline-blocks before upgrading.
+
+### Changed (may alter existing PDFs)
+
+- General `float: left | right`: text wraps around floats (several lines), `clear` works, floats that do not fit one row wrap to the next, floats inside table cells and floats taller than their paragraph push the following blocks aside, all checked against Chromium. Documents that used the 0.3.0 shim shapes (a price `float: right` in a cell, a floated check box beside a title) look the same; documents with other floats, which 0.3.0 stacked as blocks, now match Chrome. The real-world `invoice` fixture's totals box is now beside the notes (Chrome) instead of under them.
+- A `tfoot` written before the `tbody` is displayed after it and repeats on every page, as in Chrome (it stayed in place before).
+- `@font-face { font-family: "Brand"; src: url(Pacifico.ttf) }` plus `font-family: "Brand"` draws in Pacifico, as in Chrome (it fell back to DejaVu Sans); `font_family_mismatch` is still reported.
+- Text lines use the real font metrics for `line-height: normal`, and the default stylesheet of Blitz 0.3 spaces headings and paragraphs slightly differently.
+- html5ever parse errors are no longer printed by the engine, so the `engine` warning for misnested markup is gone.
+- Binary: 27.0 MB static musl (was 23.0 MB).
+
+### Fixed
+
+- Inline images are placed even when no font matches the document's families (a blank last-resort font is registered for Parley's layout; text in it is never drawn and no font reaches the PDF), as in 0.3.0.
+- A paragraph that holds a float is split at the page end like any other paragraph (it was one unit, and a paragraph taller than a page lost its float).
+- A cell `min-width` (`min-width: 18rem` on the real-world price column) is a floor of its column; it used to be ignored by the column sizing (new engine) and the last characters of the column were pushed off the page.
+- A block of at most three lines that does not fit under the page's bottom margin is moved whole to the next page (widows / orphans), as in Chrome; it used to stay in place and its last line was drawn below the page, so `Thank you.` of one real-world preview was lost.
+- Inline `<svg>` text (chart labels) keeps drawing with the system fonts.
+- A `<link rel="stylesheet">` that cannot be read no longer blanks the page.
+
+### Known differences (not fixed)
+
+- A float that sits across a page end goes to the next page with the line it is anchored to and the lines beside it; Chrome keeps the lines that follow the float on the previous page.
+- `background-clip: text` is drawn as `border-box`.
+
+### Parity and speed (v0.3.0 against this build, static musl aarch64, 4 CPUs)
+
+- Text completeness: 0 characters lost against v0.3.0 and wkhtmltopdf on the 152 real-world documents and the 15 fixtures, with `collapse_adjacent_breaks` off and on. Page counts equal to 0.3.0 in every real-world case (1622 pages off, 1303 on; wkhtmltopdf 1348).
+- Speed (`rodar_benchmark.py`, median of 3, seconds; 0.3.0 then this build): `invoice_bulk_079` 5.20 / 4.95, `invoice_paystub_040` 5.13 / 4.23, `estimate_bulk_290` 2.32 / 1.39, `preview_bulk_079` 1.57 / 0.95, `preview_bulk_158` 4.95 / 2.67; the single documents (0.04 to 0.12 s) are within noise (`invoice_single_large` 0.081 / 0.086, `invoice_paystub_single` 0.106 / 0.118, `estimate_single_small` 0.078 / 0.054). No regression; the larger documents are 5 to 45% faster.
+
 ## 0.3.0 — 2026-12-14
 
 Simple `float` layout, table column widths and row / column backgrounds, no content lost at page breaks, `text-transform`, Helvetica / Arial metrics (Liberation Sans), quirks-mode tables, a single, faster layout pass, and the new opt-in `collapse_adjacent_breaks` option. Several of these change how existing documents render: read "Changed" before upgrading.

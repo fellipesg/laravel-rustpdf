@@ -55,7 +55,7 @@ foreach ($pdf->getWarnings() as $warning) {
 }
 ```
 
-- `setWarnings(true)` (or `show_warnings` in the config) throws `RustPdf\Exceptions\RenderException` on any warning. `engine` warnings never throw: fulgur prints them for ordinary HTML parse errors.
+- `setWarnings(true)` (or `show_warnings` in the config) throws `RustPdf\Exceptions\RenderException` on any warning. `engine` warnings never throw: they are whatever the engine itself logs. Since the Blitz 0.3 engine it no longer reports HTML parse errors (misnested markup renders as before, without a warning).
 - `setStrict()` (or `strict`) makes `htmlpdf` fail before rendering on any missing or refused asset.
 - A failed render throws `RenderException` with `diagnosticCode` (`render_failed`, `invalid_option`, `timeout`...), `exitCode` and every `diagnostics` line. A missing binary throws `BinaryNotFoundException`.
 

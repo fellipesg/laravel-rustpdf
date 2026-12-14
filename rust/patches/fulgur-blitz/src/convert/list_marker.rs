@@ -13,14 +13,14 @@ fn resolve_list_style_image_asset<'a>(
     use ::style::values::computed::image::Image;
     let assets = assets?;
     let styles = node.primary_styles()?;
-    let image = styles.clone_list_style_image();
+    let image = styles.slow_clone_list_style_image();
     let url = match image {
         Image::Url(u) => u,
         _ => return None,
     };
     let raw_src = match &url {
-        ::style::servo::url::ComputedUrl::Valid(u) => u.as_str(),
-        ::style::servo::url::ComputedUrl::Invalid(s) => s.as_str(),
+        ::style::url::ComputedUrl::Valid(u) => u.as_str(),
+        ::style::url::ComputedUrl::Invalid(s) => s.as_str(),
     };
     let src = extract_asset_name(raw_src);
     let data = assets.get_image(src)?;
@@ -195,6 +195,9 @@ pub(super) fn extract_marker_lines(
             if let parley::PositionedLayoutItem::GlyphRun(glyph_run) = item {
                 let run = glyph_run.run();
                 let font_ref = run.font();
+                if crate::blank_font::is_blank(font_ref) {
+                    continue;
+                }
                 let font_index = font_ref.index;
                 let font_arc = ctx.get_or_insert_font(font_ref);
                 // Parley reports font size in CSS px; Drawables / Krilla
@@ -207,7 +210,7 @@ pub(super) fn extract_marker_lines(
                 let brush = &glyph_run.style().brush;
                 let color = get_text_color(doc, brush.id);
 
-                let run_key = run.cluster_range().start;
+                let run_key = run.index();
                 if run_key != prev_run_key {
                     prev_run_key = run_key;
                     run_glyph_offset = 0;
@@ -222,7 +225,7 @@ pub(super) fn extract_marker_lines(
                         panic!(
                             "annotated cluster iterator exhausted before glyph_run.glyphs(); \
                              run cluster_range={:?}, glyph_start={glyph_start}",
-                            run.cluster_range()
+                            run.index()
                         )
                     });
                     run_glyph_offset += 1;

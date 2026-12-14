@@ -1,5 +1,6 @@
 //! Build a krilla Outline (PDF bookmark tree) from flat BookmarkEntry records.
 
+use blitz_dom::NodeId;
 use krilla::destination::XyzDestination;
 use krilla::geom::Point;
 use krilla::outline::{Outline, OutlineNode};

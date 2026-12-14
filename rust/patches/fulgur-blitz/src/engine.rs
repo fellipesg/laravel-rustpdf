@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use crate::asset::AssetBundle;
 use crate::config::{Config, ConfigBuilder, Margin, PageSize};
 use crate::convert::ConvertContext;
@@ -64,7 +65,7 @@ struct LayoutArtifacts {
     pagination_geometry: crate::pagination_layout::PaginationGeometryTable,
     gcpm: crate::gcpm::GcpmContext,
     running_store: crate::gcpm::running::RunningElementStore,
-    string_set_for_render: HashMap<usize, Vec<(String, String)>>,
+    string_set_for_render: HashMap<NodeId, Vec<(String, String)>>,
     html_title: Option<String>,
     html_lang: Option<String>,
     implicit_href_map: BTreeMap<usize, String>,
@@ -79,7 +80,7 @@ struct PageCopies {
     /// Pages in the document.
     page_count: u32,
     /// Node ids of those blocks.
-    roots: Vec<usize>,
+    roots: Vec<NodeId>,
 }
 
 impl Engine {
@@ -524,7 +525,7 @@ impl Engine {
                 (false, true) => (BTreeMap::new(), counter_snapshots),
                 (false, false) => (BTreeMap::new(), BTreeMap::new()),
             };
-        let bookmark_by_node: HashMap<usize, crate::blitz_adapter::BookmarkInfo> =
+        let bookmark_by_node: HashMap<NodeId, crate::blitz_adapter::BookmarkInfo> =
             if bookmark_active {
                 let pass = crate::blitz_adapter::BookmarkPass::new_with_snapshots(
                     gcpm.bookmark_mappings.clone(),
@@ -723,8 +724,8 @@ impl Engine {
 
         // --- Convert DOM to Drawables and render ---
         // Build string-set lookup map
-        let string_set_by_node: HashMap<usize, Vec<(String, String)>> = {
-            let mut map: HashMap<usize, Vec<(String, String)>> = HashMap::new();
+        let string_set_by_node: HashMap<NodeId, Vec<(String, String)>> = {
+            let mut map: HashMap<NodeId, Vec<(String, String)>> = HashMap::new();
             for entry in string_set_store.entries() {
                 map.entry(entry.node_id)
                     .or_default()
@@ -734,7 +735,7 @@ impl Engine {
         };
 
         // Build counter_ops_by_node map
-        let counter_ops_map: HashMap<usize, Vec<crate::gcpm::CounterOp>> = {
+        let counter_ops_map: HashMap<NodeId, Vec<crate::gcpm::CounterOp>> = {
             let mut map = HashMap::new();
             for (node_id, ops) in counter_ops_by_node_vec {
                 map.insert(node_id, ops);
@@ -1149,7 +1150,7 @@ use blitz_dom::BaseDocument;
 fn build_anchor_map(
     doc: &BaseDocument,
     pagination_geometry: &PaginationGeometryTable,
-    counter_snapshots: &BTreeMap<usize, BTreeMap<String, Vec<i32>>>,
+    counter_snapshots: &BTreeMap<NodeId, BTreeMap<String, Vec<i32>>>,
 ) -> AnchorMap {
     let mut map = AnchorMap::new();
     walk_anchors(
@@ -1165,10 +1166,10 @@ fn build_anchor_map(
 
 fn walk_anchors(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     depth: usize,
     geometry: &PaginationGeometryTable,
-    snapshots: &BTreeMap<usize, BTreeMap<String, Vec<i32>>>,
+    snapshots: &BTreeMap<NodeId, BTreeMap<String, Vec<i32>>>,
     out: &mut AnchorMap,
 ) {
     if depth >= crate::MAX_DOM_DEPTH {
@@ -1188,8 +1189,8 @@ fn walk_anchors(
     {
         let counters = snapshots.get(&node_id).cloned().unwrap_or_default();
         let text = collect_text_content(doc, node_id);
-        let before_text = collect_pseudo_text(doc, node.before, elem);
-        let after_text = collect_pseudo_text(doc, node.after, elem);
+        let before_text = collect_pseudo_text(doc, node.before(), elem);
+        let after_text = collect_pseudo_text(doc, node.after(), elem);
         out.insert(
             frag.to_string(),
             AnchorEntry {
@@ -1201,7 +1202,7 @@ fn walk_anchors(
             },
         );
     }
-    let children: Vec<usize> = node.children.clone();
+    let children: Vec<NodeId> = node.children.to_vec();
     for c in children {
         walk_anchors(doc, c, depth + 1, geometry, snapshots, out);
     }
@@ -1231,7 +1232,7 @@ fn walk_anchors(
 /// as empty here.
 fn collect_pseudo_text(
     doc: &BaseDocument,
-    pseudo_id: Option<usize>,
+    pseudo_id: Option<NodeId>,
     parent_elem: &blitz_dom::node::ElementData,
 ) -> String {
     use style::values::generics::counters::{Content, ContentItem as Sci};
@@ -1254,13 +1255,6 @@ fn collect_pseudo_text(
     for item in &item_data.items[..item_data.alt_start] {
         match item {
             Sci::String(s) => out.push_str(s.as_ref()),
-            Sci::Attr(a) => {
-                let name = a.attribute.as_ref();
-                match get_attr(parent_elem, name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(a.fallback.as_ref()),
-                }
-            }
             _ => {}
         }
     }
@@ -1297,7 +1291,7 @@ fn collapse_ws_keep_edges(s: &str) -> String {
     r
 }
 
-fn collect_text_content(doc: &BaseDocument, node_id: usize) -> String {
+fn collect_text_content(doc: &BaseDocument, node_id: NodeId) -> String {
     let raw = crate::blitz_adapter::element_text(doc, node_id);
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -1336,7 +1330,7 @@ fn build_implicit_href_map(
 
 fn walk_implicit_href(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     depth: usize,
     inherited_page: Option<u32>,
     geometry: &PaginationGeometryTable,
@@ -1354,7 +1348,7 @@ fn walk_implicit_href(
     // assigned to their nearest paginated ancestor.
     let resolved_page = page_for_node(geometry, node_id).or(inherited_page);
     if let Some(elem) = node.element_data()
-        && elem.name.local.as_ref() == "a"
+        && (&*elem.name.local) == "a"
         && let Some(href) = get_attr(elem, "href")
         && fragment_id_from_href(href).is_some()
         && let Some(page_num) = resolved_page
@@ -1362,7 +1356,7 @@ fn walk_implicit_href(
         let page_idx = page_num.saturating_sub(1) as usize;
         out.entry(page_idx).or_insert_with(|| href.to_string());
     }
-    let children: Vec<usize> = node.children.clone();
+    let children: Vec<NodeId> = node.children.to_vec();
     for c in children {
         walk_implicit_href(doc, c, depth + 1, resolved_page, geometry, out);
     }
@@ -1718,17 +1712,17 @@ mod tests {
     /// Locate every `<a>` element in document order. Used by the
     /// implicit-href tests to drive synthetic `PaginationGeometryTable`
     /// fixtures that don't run a real fragmenter.
-    fn collect_anchor_node_ids(doc: &blitz_dom::BaseDocument) -> Vec<usize> {
-        fn walk(doc: &blitz_dom::BaseDocument, node_id: usize, out: &mut Vec<usize>) {
+    fn collect_anchor_node_ids(doc: &blitz_dom::BaseDocument) -> Vec<NodeId> {
+        fn walk(doc: &blitz_dom::BaseDocument, node_id: NodeId, out: &mut Vec<NodeId>) {
             let Some(node) = doc.get_node(node_id) else {
                 return;
             };
             if let Some(elem) = node.element_data()
-                && elem.name.local.as_ref() == "a"
+                && (&*elem.name.local) == "a"
             {
                 out.push(node_id);
             }
-            let children: Vec<usize> = node.children.clone();
+            let children: Vec<NodeId> = node.children.to_vec();
             for c in children {
                 walk(doc, c, out);
             }
@@ -1749,7 +1743,7 @@ mod tests {
     }
 
     fn geometry_with_anchor_pages(
-        anchor_ids: &[usize],
+        anchor_ids: &[NodeId],
         page_indices: &[u32],
     ) -> PaginationGeometryTable {
         assert_eq!(anchor_ids.len(), page_indices.len());
@@ -1853,11 +1847,11 @@ mod tests {
         let doc = crate::blitz_adapter::parse(html, 400.0, &[]);
         // Locate the `<p>` (block-level) by walking; the `<a>` inside
         // it is inline and intentionally has no geometry entry.
-        fn find_first_tag(doc: &blitz_dom::BaseDocument, tag: &str) -> Option<usize> {
-            fn walk(doc: &blitz_dom::BaseDocument, node_id: usize, tag: &str) -> Option<usize> {
+        fn find_first_tag(doc: &blitz_dom::BaseDocument, tag: &str) -> Option<NodeId> {
+            fn walk(doc: &blitz_dom::BaseDocument, node_id: NodeId, tag: &str) -> Option<usize> {
                 let n = doc.get_node(node_id)?;
                 if let Some(elem) = n.element_data()
-                    && elem.name.local.as_ref() == tag
+                    && (&*elem.name.local) == tag
                 {
                     return Some(node_id);
                 }

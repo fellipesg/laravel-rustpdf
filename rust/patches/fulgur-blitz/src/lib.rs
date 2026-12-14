@@ -315,6 +315,7 @@ pub use fulgur_core::{asset, config, error, image, inspect, units};
 
 pub mod background;
 pub mod blitz_adapter;
+mod blank_font;
 pub mod column_css;
 pub mod convert;
 pub mod draw_primitives;

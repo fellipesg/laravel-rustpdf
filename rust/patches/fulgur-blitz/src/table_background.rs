@@ -13,6 +13,7 @@
 //! existing code, so the colour follows. Limits: only the colour is propagated (a `background-image` /
 //! gradient on a row is not); a cell with `colspan` takes the column layers of its first column.
 
+use blitz_dom::NodeId;
 use blitz_html::HtmlDocument;
 use style::values::specified::box_::DisplayInside;
 
@@ -22,18 +23,18 @@ const MARKER: &str = "data-fulgur-rowbg";
 type Rgba = [f32; 4];
 
 pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
-    let tables: Vec<usize> = doc
+    let tables: Vec<NodeId> = doc
         .tree()
         .iter()
         .filter(|(_, node)| {
             node.element_data().is_some_and(|e| {
-                e.name.local.as_ref() == "table" && crate::blitz_adapter::get_attr(e, MARKER).is_none()
+                (&*e.name.local) == "table" && crate::blitz_adapter::get_attr(e, MARKER).is_none()
             })
         })
         .map(|(id, _)| id)
         .collect();
-    let mut edits: Vec<(usize, String)> = Vec::new();
-    let mut marked: Vec<usize> = Vec::new();
+    let mut edits: Vec<(NodeId, String)> = Vec::new();
+    let mut marked: Vec<NodeId> = Vec::new();
     for table in tables {
         let before = edits.len();
         plan_table(doc, table, &mut edits);
@@ -64,11 +65,11 @@ pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
     true
 }
 
-fn display_inside(doc: &HtmlDocument, id: usize) -> Option<DisplayInside> {
-    doc.get_node(id)?.primary_styles().map(|s| s.clone_display().inside())
+fn display_inside(doc: &HtmlDocument, id: NodeId) -> Option<DisplayInside> {
+    doc.get_node(id)?.primary_styles().map(|s| s.slow_clone_display().inside())
 }
 
-fn int_attr(doc: &HtmlDocument, id: usize, name: &str) -> Option<i64> {
+fn int_attr(doc: &HtmlDocument, id: NodeId, name: &str) -> Option<i64> {
     doc.get_node(id)
         .and_then(|n| n.element_data())
         .and_then(|e| crate::blitz_adapter::get_attr(e, name))
@@ -76,10 +77,10 @@ fn int_attr(doc: &HtmlDocument, id: usize, name: &str) -> Option<i64> {
 }
 
 /// The element's computed `background-color`, `None` when fully transparent.
-fn bg_of(doc: &HtmlDocument, id: usize) -> Option<Rgba> {
+fn bg_of(doc: &HtmlDocument, id: NodeId) -> Option<Rgba> {
     let s = doc.get_node(id)?.primary_styles()?;
-    let cur = s.clone_color();
-    let c = s.clone_background_color().resolve_to_absolute(&cur).into_srgb_legacy();
+    let cur = s.slow_clone_color();
+    let c = s.slow_clone_background_color().resolve_to_absolute(&cur).into_srgb_legacy();
     let c = [c.components.0, c.components.1, c.components.2, c.alpha];
     (c[3] > 0.0).then_some(c)
 }
@@ -100,10 +101,10 @@ fn css(c: Rgba) -> String {
     format!("background-color:rgba({},{},{},{:.4}) !important;", q(c[0]), q(c[1]), q(c[2]), c[3])
 }
 
-fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>) {
+fn plan_table(doc: &HtmlDocument, table: NodeId, edits: &mut Vec<(NodeId, String)>) {
     let Some(node) = doc.get_node(table) else { return };
-    let is_row = |id: usize| display_inside(doc, id) == Some(DisplayInside::TableRow);
-    let is_group = |id: usize| {
+    let is_row = |id: NodeId| display_inside(doc, id) == Some(DisplayInside::TableRow);
+    let is_group = |id: NodeId| {
         matches!(
             display_inside(doc, id),
             Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
@@ -117,13 +118,13 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
             col_bg.push(c);
         }
     };
-    let span_of = |id: usize| int_attr(doc, id, "span").unwrap_or(1).clamp(1, 1000) as usize;
+    let span_of = |id: NodeId| int_attr(doc, id, "span").unwrap_or(1).clamp(1, 1000) as usize;
     for &child in &node.children {
         match display_inside(doc, child) {
             Some(DisplayInside::TableColumn) => push_cols(span_of(child), bg_of(doc, child)),
             Some(DisplayInside::TableColumnGroup) => {
                 let group = bg_of(doc, child);
-                let cols: Vec<usize> = doc
+                let cols: Vec<NodeId> = doc
                     .get_node(child)
                     .map(|n| n.children.iter().copied().filter(|&c| display_inside(doc, c) == Some(DisplayInside::TableColumn)).collect())
                     .unwrap_or_default();
@@ -150,7 +151,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
         .map(|&g| doc.get_node(g).map_or(0, |n| n.children.iter().filter(|&&x| is_row(x)).count()))
         .sum();
     let table_end = loose_rows + group_rows;
-    let mut do_row = |row: usize, group: Option<usize>, group_end: usize, r: &mut usize, edits: &mut Vec<(usize, String)>| {
+    let mut do_row = |row: NodeId, group: Option<NodeId>, group_end: usize, r: &mut usize, edits: &mut Vec<(NodeId, String)>| {
         let under_cells = match (group.and_then(|g| bg_of(doc, g)), bg_of(doc, row)) {
             (g, Some(rw)) => Some(over(rw, g)),
             (g, None) => g,
@@ -201,7 +202,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
         if is_row(child) {
             do_row(child, None, table_end, &mut r, edits);
         } else if is_group(child) {
-            let members: Vec<usize> = doc
+            let members: Vec<NodeId> = doc
                 .get_node(child)
                 .map(|n| n.children.iter().copied().filter(|&x| is_row(x)).collect())
                 .unwrap_or_default();
@@ -211,6 +212,52 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
             }
         }
     }
+}
+
+
+/// A `display: table-row-group` / `-header-group` / `-footer-group` box that is not a child of a table
+/// has no table builder to lay it out (Blitz has no anonymous table boxes). CSS 2.1 17.2.1 wraps its
+/// consecutive non-row children in one anonymous row and cell, i.e. they stack like blocks, and a row
+/// group has no margin, border or padding (17.5.1; Chrome ignores all three). Such a box is turned into
+/// a plain block with none of the three. Returns `true` when something changed.
+pub(crate) fn blockify_orphan_row_groups(doc: &mut HtmlDocument) -> bool {
+    const MARKER: &str = "data-fulgur-rowgroup";
+    let is_group = |id: NodeId| {
+        matches!(
+            display_inside(doc, id),
+            Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup)
+        )
+    };
+    let ids: Vec<NodeId> = doc
+        .tree()
+        .iter()
+        .filter(|&(id, node)| {
+            node.element_data().is_some_and(|e| crate::blitz_adapter::get_attr(e, MARKER).is_none())
+                && is_group(id)
+                && node.parent.is_some_and(|p| display_inside(doc, p) != Some(DisplayInside::Table))
+        })
+        .map(|(id, _)| id)
+        .collect();
+    if ids.is_empty() {
+        return false;
+    }
+    let attr = |name: &str| blitz_dom::QualName::new(None, blitz_dom::ns!(), name.into());
+    let mut mutator = doc.mutate();
+    for id in ids {
+        let old = mutator
+            .doc
+            .get_node(id)
+            .and_then(|n| n.element_data())
+            .and_then(|e| crate::blitz_adapter::get_attr(e, "style"))
+            .unwrap_or("")
+            .trim_end_matches([';', ' '])
+            .to_string();
+        let css = "display:block;margin:0;padding:0;border:0";
+        let merged = if old.is_empty() { css.to_string() } else { format!("{old};{css}") };
+        mutator.set_attribute(id, attr("style"), &merged);
+        mutator.set_attribute(id, attr(MARKER), "1");
+    }
+    true
 }
 
 #[cfg(test)]
@@ -230,7 +277,7 @@ mod tests {
         let (_, n) = doc
             .tree()
             .iter()
-            .filter(|(_, n)| n.element_data().is_some_and(|e| e.name.local.as_ref() == "td"))
+            .filter(|(_, n)| n.element_data().is_some_and(|e| (&*e.name.local) == "td"))
             .nth(nth)
             .unwrap();
         crate::blitz_adapter::get_attr(n.element_data().unwrap(), "style").unwrap_or("").to_string()

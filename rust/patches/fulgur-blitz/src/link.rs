@@ -11,6 +11,7 @@
 //! anchors are logged to stderr and skipped — they are a content error, not
 //! a rendering error.
 
+use blitz_dom::NodeId;
 use krilla::action::{Action, LinkAction};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::destination::{Destination, XyzDestination};

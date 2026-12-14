@@ -42,16 +42,18 @@ name = "fulgur_blitz"
 path = "src/lib.rs"
 
 [dependencies.blitz-dom]
-version = "0.2"
+version = "=0.3.0-beta.7"
+features = ["floats", "svg", "woff", "file-input", "text-transform-icu"]
+default-features = false
 
 [dependencies.blitz-html]
-version = "0.2"
+version = "=0.3.0-beta.7"
 
 [dependencies.blitz-traits]
-version = "0.2"
+version = "=0.3.0-beta.7"
 
 [dependencies.cssparser]
-version = "0.37"
+version = "0.38"
 
 [dependencies.data-url]
 version = "0.3"
@@ -84,7 +86,9 @@ version = "=2.24.0"
 features = ["unstable_machinery"]
 
 [dependencies.parley]
-version = "0.6"
+version = "0.14"
+features = ["std"]
+default-features = false
 
 [dependencies.rayon]
 version = "1"
@@ -98,13 +102,14 @@ features = ["derive"]
 version = "1"
 
 [dependencies.skrifa]
-version = "0.47"
+version = "0.50"
 
 [dependencies.stylo]
-version = "0.8.0"
+version = "0.25"
 
 [dependencies.taffy]
-version = "0.9"
+version = "0.16.1"
+features = ["float_layout"]
 
 [dependencies.thiserror]
 version = "2"

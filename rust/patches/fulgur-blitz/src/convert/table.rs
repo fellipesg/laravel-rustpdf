@@ -1,10 +1,11 @@
+use blitz_dom::NodeId;
 use super::*;
 
 /// Dispatcher entry for `<table>` elements. Returns `true` when an entry
 /// was inserted into `out.tables` (and any cell descendants registered).
 pub(super) fn try_convert(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut super::ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -15,7 +16,7 @@ pub(super) fn try_convert(
     let Some(elem_data) = node.element_data() else {
         return false;
     };
-    if elem_data.name.local.as_ref() != "table" {
+    if (&*elem_data.name.local) != "table" {
         return false;
     }
     convert_table(doc, node, ctx, depth, out);
@@ -29,7 +30,7 @@ fn convert_table(
     depth: usize,
     out: &mut crate::drawables::Drawables,
 ) {
-    let (width, height) = size_in_pt(node.final_layout.size);
+    let (width, height) = size_in_pt(node.final_layout().size);
     let style = extract_block_style(node, ctx.assets);
     let clipping = style.has_overflow_clip();
     let (opacity, visible) = extract_opacity_visible(node);
@@ -60,7 +61,7 @@ fn convert_table(
     }
 
     if let Some(mark) = mark {
-        let descendants: Vec<usize> = out
+        let descendants: Vec<NodeId> = out
             .drawn_since(mark)
             .into_iter()
             .filter(|&id| id != node.id)
@@ -73,7 +74,7 @@ fn convert_table(
 
 fn is_table_section(node: &Node, section_name: &str) -> bool {
     if let Some(elem) = node.element_data() {
-        elem.name.local.as_ref() == section_name
+        (&*elem.name.local) == section_name
     } else {
         false
     }
@@ -81,7 +82,7 @@ fn is_table_section(node: &Node, section_name: &str) -> bool {
 
 fn collect_table_cells(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     is_header: bool,
     ctx: &mut ConvertContext<'_>,
     depth: usize,
@@ -100,15 +101,15 @@ fn collect_table_cells(
         let Some(child_node) = doc.get_node(child_id) else {
             continue;
         };
-        if matches!(&child_node.data, NodeData::Comment) {
+        if matches!(&child_node.data, NodeData::Comment { .. }) {
             continue;
         }
         if is_non_visual_element(child_node) {
             continue;
         }
 
-        let cw = child_node.final_layout.size.width.as_px().in_pt();
-        let ch = child_node.final_layout.size.height.as_px().in_pt();
+        let cw = child_node.final_layout().size.width.as_px().in_pt();
+        let ch = child_node.final_layout().size.height.as_px().in_pt();
 
         let child_effective_is_empty = child_node
             .layout_children

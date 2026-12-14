@@ -1,5 +1,6 @@
 //! Background rendering: color fills and image layers.
 
+use blitz_dom::NodeId;
 use std::sync::Arc;
 
 use krilla::mask::{Mask, MaskType};

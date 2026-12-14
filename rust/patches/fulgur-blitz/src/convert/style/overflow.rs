@@ -7,8 +7,8 @@ use super::StyleContext;
 use crate::draw_primitives::{BlockStyle, Overflow};
 
 pub(super) fn apply_to(style: &mut BlockStyle, ctx: &StyleContext<'_>) {
-    style.overflow_x = map(ctx.styles.clone_overflow_x());
-    style.overflow_y = map(ctx.styles.clone_overflow_y());
+    style.overflow_x = map(ctx.styles.slow_clone_overflow_x());
+    style.overflow_y = map(ctx.styles.slow_clone_overflow_y());
 }
 
 /// Map a Stylo computed `Overflow` keyword to fulgur's axis-independent enum.

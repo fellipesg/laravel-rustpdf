@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::{ContentItem, CounterStyle, StringPolicy, TargetUrl};
 use crate::gcpm::ElementPolicy;
 use crate::gcpm::running::RunningElementStore;
@@ -657,7 +658,10 @@ fn to_alpha(value: i32, base: u8) -> Option<String> {
 /// `usize::MAX` is unreachable as a real DOM node id because Blitz's
 /// node ids are dense low integers, so `leave_element(usize::MAX)`
 /// will never accidentally match.
-pub const COUNTER_ROOT_PARENT: usize = usize::MAX;
+#[allow(non_snake_case)]
+pub fn COUNTER_ROOT_PARENT() -> NodeId {
+    NodeId::default()
+}
 
 /// A single counter instance: a value scoped to the originating
 /// element's parent's subtree (CSS Lists 3 §4.5).
@@ -665,7 +669,7 @@ pub const COUNTER_ROOT_PARENT: usize = usize::MAX;
 struct CounterInstance {
     /// Parent node id of the element that pushed this instance.
     /// `leave_element(X)` pops while top.parent_id == X.
-    parent_id: usize,
+    parent_id: NodeId,
     value: i32,
 }
 
@@ -697,23 +701,23 @@ impl CounterState {
     pub fn reset(&mut self, name: &str, value: i32) {
         let stack = self.stacks.entry(name.to_string()).or_default();
         if let Some(top) = stack.last_mut() {
-            if top.parent_id == COUNTER_ROOT_PARENT {
+            if top.parent_id == COUNTER_ROOT_PARENT() {
                 top.value = value;
                 return;
             }
         }
         stack.push(CounterInstance {
-            parent_id: COUNTER_ROOT_PARENT,
+            parent_id: COUNTER_ROOT_PARENT(),
             value,
         });
     }
 
     pub fn increment(&mut self, name: &str, value: i32) {
-        self.increment_in_scope(name, value, COUNTER_ROOT_PARENT);
+        self.increment_in_scope(name, value, COUNTER_ROOT_PARENT());
     }
 
     pub fn set(&mut self, name: &str, value: i32) {
-        self.set_in_scope(name, value, COUNTER_ROOT_PARENT);
+        self.set_in_scope(name, value, COUNTER_ROOT_PARENT());
     }
 
     /// Innermost active value for `name`, or 0 if none.
@@ -737,7 +741,7 @@ impl CounterState {
     // ----- Scope-aware API (used by CounterPass) -----
 
     /// Push a new counter instance scoped to `parent_id`'s subtree.
-    pub fn reset_in_scope(&mut self, name: &str, value: i32, parent_id: usize) {
+    pub fn reset_in_scope(&mut self, name: &str, value: i32, parent_id: NodeId) {
         self.stacks
             .entry(name.to_string())
             .or_default()
@@ -747,13 +751,13 @@ impl CounterState {
     /// Increment the innermost active instance of `name`. If no
     /// instance exists, create an implicit-root instance and apply
     /// the increment (CSS Lists 3: implicit root reset).
-    pub fn increment_in_scope(&mut self, name: &str, value: i32, _parent_id: usize) {
+    pub fn increment_in_scope(&mut self, name: &str, value: i32, _parent_id: NodeId) {
         let stack = self.stacks.entry(name.to_string()).or_default();
         if let Some(top) = stack.last_mut() {
             top.value += value;
         } else {
             stack.push(CounterInstance {
-                parent_id: COUNTER_ROOT_PARENT,
+                parent_id: COUNTER_ROOT_PARENT(),
                 value,
             });
         }
@@ -761,13 +765,13 @@ impl CounterState {
 
     /// Set the innermost active instance of `name` to `value`. If no
     /// instance exists, create an implicit-root one at `value`.
-    pub fn set_in_scope(&mut self, name: &str, value: i32, _parent_id: usize) {
+    pub fn set_in_scope(&mut self, name: &str, value: i32, _parent_id: NodeId) {
         let stack = self.stacks.entry(name.to_string()).or_default();
         if let Some(top) = stack.last_mut() {
             top.value = value;
         } else {
             stack.push(CounterInstance {
-                parent_id: COUNTER_ROOT_PARENT,
+                parent_id: COUNTER_ROOT_PARENT(),
                 value,
             });
         }
@@ -776,7 +780,7 @@ impl CounterState {
     /// Pop instances created by direct children of `node_id`. Call in
     /// post-order (after recursing into a node's children, when the
     /// node itself is about to return to its parent).
-    pub fn leave_element(&mut self, node_id: usize) {
+    pub fn leave_element(&mut self, node_id: NodeId) {
         for stack in self.stacks.values_mut() {
             while stack.last().is_some_and(|i| i.parent_id == node_id) {
                 stack.pop();
@@ -929,7 +933,7 @@ mod tests {
         let id0 = store.register(1, "hdr".into(), "<span>P1</span>".into());
         let id1 = store.register(2, "hdr".into(), "<span>P2</span>".into());
         let id2 = store.register(3, "hdr".into(), "<span>P3</span>".into());
-        let mk = |ids: Vec<usize>| -> BTreeMap<String, PageRunningState> {
+        let mk = |ids: Vec<NodeId>| -> BTreeMap<String, PageRunningState> {
             let mut m = BTreeMap::new();
             m.insert("hdr".to_string(), PageRunningState { instance_ids: ids });
             m

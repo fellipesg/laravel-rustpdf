@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::*;
 use super::{list_marker, positioned, pseudo};
 use crate::paragraph::{InlineBoxItem, ParagraphRender};
@@ -15,7 +16,7 @@ use std::sync::Arc;
 /// or when an inline root has no text and no inline pseudo images).
 pub(super) fn try_convert(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut super::ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -26,7 +27,7 @@ pub(super) fn try_convert(
     if !node.flags.is_inline_root() {
         return false;
     }
-    let (width, height) = size_in_pt(node.final_layout.size);
+    let (width, height) = size_in_pt(node.final_layout().size);
 
     // Snapshot must be taken BEFORE `extract_paragraph` because the latter
     // recurses into inline-box children (registering their drawable
@@ -58,7 +59,7 @@ pub(super) fn try_convert(
 
     // Inline pseudo images.
     let before_inline = node
-        .before
+        .before()
         .and_then(|id| doc.get_node(id))
         .filter(|p| !pseudo::is_block_pseudo(p))
         .and_then(|p| {
@@ -69,7 +70,7 @@ pub(super) fn try_convert(
             img
         });
     let after_inline = node
-        .after
+        .after()
         .and_then(|id| doc.get_node(id))
         .filter(|p| !pseudo::is_block_pseudo(p))
         .and_then(|p| {
@@ -143,7 +144,7 @@ pub(super) fn try_convert(
             // Register pseudo content (block-pseudo images + abs children).
             pseudo::register_pseudo_content(doc, node, ctx, depth, content_box, out);
             if let Some(mark) = pre_mark {
-                let descendants: Vec<usize> = out
+                let descendants: Vec<NodeId> = out
                     .drawn_since(mark)
                     .into_iter()
                     .filter(|&id| id != node_id)
@@ -202,7 +203,7 @@ pub(super) fn try_convert(
             );
             pseudo::register_pseudo_content(doc, node, ctx, depth, content_box, out);
             if let Some(mark) = pre_mark {
-                let descendants: Vec<usize> = out
+                let descendants: Vec<NodeId> = out
                     .drawn_since(mark)
                     .into_iter()
                     .filter(|&id| id != node_id)
@@ -279,8 +280,8 @@ pub(super) fn recalculate_paragraph_line_boxes(lines: &mut [ShapedLine]) {
 /// build a `LinkSpan`.
 pub(super) fn resolve_enclosing_anchor(
     doc: &BaseDocument,
-    start_id: usize,
-) -> Option<(usize, LinkSpan)> {
+    start_id: NodeId,
+) -> Option<(NodeId, LinkSpan)> {
     let mut cur = Some(start_id);
     let mut depth: usize = 0;
     while let Some(id) = cur {
@@ -289,7 +290,7 @@ pub(super) fn resolve_enclosing_anchor(
         }
         let node = doc.get_node(id)?;
         if let NodeData::Element(el) = &node.data {
-            if el.name.local.as_ref() == "a" {
+            if (&*el.name.local) == "a" {
                 let href = crate::blitz_adapter::get_attr(el, "href")?.trim();
                 if href.is_empty() {
                     return None;
@@ -331,7 +332,7 @@ pub(super) fn resolve_enclosing_anchor(
 pub(super) fn inline_box_baseline_offset_from_drawables(
     doc: &BaseDocument,
     out: &crate::drawables::Drawables,
-    node_id: usize,
+    node_id: NodeId,
 ) -> Option<crate::units::Pt> {
     if let Some(block) = out.block_styles.get(&node_id)
         && block.style.has_overflow_clip()
@@ -351,7 +352,7 @@ pub(super) fn inline_box_baseline_offset_from_drawables(
 fn pageable_last_baseline_from_drawables(
     doc: &BaseDocument,
     out: &crate::drawables::Drawables,
-    node_id: usize,
+    node_id: NodeId,
     depth: usize,
 ) -> Option<crate::units::Pt> {
     if depth >= MAX_DOM_DEPTH {
@@ -379,7 +380,7 @@ fn pageable_last_baseline_from_drawables(
     // populated `layout_children` at all. Otherwise an inline-block whose
     // only descendants are absolutely-positioned would walk those out-of-flow
     // nodes here and report a bogus baseline.
-    let walk_children: &[usize] = layout_children_borrow.as_deref().unwrap_or(&node.children);
+    let walk_children: &[NodeId] = layout_children_borrow.as_deref().unwrap_or(&node.children);
     for &child_id in walk_children.iter().rev() {
         let Some(child) = doc.get_node(child_id) else {
             continue;
@@ -389,7 +390,7 @@ fn pageable_last_baseline_from_drawables(
             // recursively returns its inner baseline relative to its
             // own top edge; the container's own `top_inset` is folded
             // in by branch (1) above.
-            return Some(child.final_layout.location.y.as_px().in_pt() + inner);
+            return Some(child.final_layout().location.y.as_px().in_pt() + inner);
         }
     }
     None
@@ -409,11 +410,11 @@ fn pageable_last_baseline_from_drawables(
 /// into `out` so the v2 dispatcher can find it.
 fn convert_inline_box_node(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
-) -> Option<usize> {
+) -> Option<NodeId> {
     // Suppress the rendering path for absolutely-positioned pseudos that
     // Blitz routes through Parley's inline layout — they are re-emitted by
     // `walk_absolute_pseudo_children` at the CSS-correct position. Letting
@@ -474,6 +475,9 @@ pub(super) fn extract_paragraph(
                 parley::PositionedLayoutItem::GlyphRun(glyph_run) => {
                     let run = glyph_run.run();
                     let font_ref = run.font();
+                    if crate::blank_font::is_blank(font_ref) {
+                        continue;
+                    }
                     let font_index = font_ref.index;
                     let font_arc = ctx.get_or_insert_font(font_ref);
                     let font_size_parley = run.font_size();
@@ -485,7 +489,7 @@ pub(super) fn extract_paragraph(
                     let link = ctx.link_cache.lookup(doc, brush.id);
 
                     // Advance or reset the per-Run offset counter.
-                    let run_key = run.cluster_range().start;
+                    let run_key = run.index();
                     if run_key != prev_run_key {
                         prev_run_key = run_key;
                         run_glyph_offset = 0;
@@ -505,7 +509,7 @@ pub(super) fn extract_paragraph(
                             panic!(
                                 "annotated cluster iterator exhausted before glyph_run.glyphs(); \
                                  run cluster_range={:?}, glyph_start={glyph_start}",
-                                run.cluster_range()
+                                run.index()
                             )
                         });
                         run_glyph_offset += 1;
@@ -538,7 +542,7 @@ pub(super) fn extract_paragraph(
                     }
                 }
                 parley::PositionedLayoutItem::InlineBox(positioned) => {
-                    let node_id = positioned.id as usize;
+                    let node_id = NodeId::from_u64(positioned.id);
                     if let Some(box_node) = doc.get_node(node_id) {
                         if positioned::is_absolutely_positioned(box_node)
                             && is_pseudo_node(doc, box_node)
@@ -571,10 +575,15 @@ pub(super) fn extract_paragraph(
                     // Read baseline from `out` (Drawables). The Drawables-aware
                     // lookup queries `out.paragraphs[node_id]` (and
                     // `block_styles[node_id]` for top-inset) directly.
-                    let baseline_shift =
-                        inline_box_baseline_offset_from_drawables(doc, out, node_id)
-                            .map(|bo| height - bo)
-                            .unwrap_or(crate::units::Pt::ZERO);
+                    // Blitz 0.3 hands Parley the box's own baseline (`InlineBox::baseline`), so the
+                    // position Parley reports is already the box on its baseline: shifting it down
+                    // again by `height - baseline` (what Blitz 0.2 needed) would draw it twice as low.
+                    // Parley's box is the margin box: the border box sits `margin-top` lower.
+                    let _ = inline_box_baseline_offset_from_drawables;
+                    let baseline_shift = doc
+                        .get_node(node_id)
+                        .map(|n| n.final_layout().margin.top.as_px().in_pt())
+                        .unwrap_or(crate::units::Pt::ZERO);
                     let computed_y =
                         positioned.y.as_px().in_pt() - accumulated_line_top + baseline_shift;
                     let visible = doc
@@ -607,6 +616,67 @@ pub(super) fn extract_paragraph(
 
     if shaped_lines.is_empty() {
         return None;
+    }
+
+    // Floated boxes: Blitz places them during line breaking and lays them out as regular children
+    // (their `final_layout().location` is relative to the container's border box); Parley's lines
+    // do not hold them. Draw each one like an inline-block, at its own position, on the line it
+    // starts at.
+    let floats = crate::blitz_adapter::floated_inline_children(doc, node);
+    if !floats.is_empty() {
+        let container = node.final_layout();
+        let (pad_left, pad_top) = (
+            container.padding.left + container.border.left,
+            container.padding.top + container.border.top,
+        );
+        let line_tops: Vec<crate::units::Pt> = {
+            let mut top = crate::units::Pt::ZERO;
+            shaped_lines
+                .iter()
+                .map(|l| {
+                    let t = top;
+                    top += l.height;
+                    t
+                })
+                .collect()
+        };
+        for float_id in floats {
+            let Some(float_node) = doc.get_node(float_id) else {
+                continue;
+            };
+            let lay = float_node.final_layout();
+            let x = (lay.location.x - pad_left).as_px().in_pt();
+            let y = (lay.location.y - pad_top).as_px().in_pt();
+            let mark = out.draw_mark();
+            let Some(content) = convert_inline_box_node(doc, float_id, ctx, depth, out) else {
+                continue;
+            };
+            let descendants: Vec<crate::drawables::NodeId> = out
+                .drawn_since(mark)
+                .into_iter()
+                .filter(|id| *id != float_id)
+                .filter(|id| !out.inline_box_subtree_skip.contains(id))
+                .collect();
+            out.inline_box_subtree_skip.insert(float_id);
+            out.inline_box_subtree_skip.extend(descendants.iter().copied());
+            out.inline_box_subtree_descendants.insert(float_id, descendants);
+            let visible = super::style::extract_opacity_visible(float_node).1;
+            let line = line_tops
+                .iter()
+                .rposition(|top| *top <= y)
+                .unwrap_or(0);
+            let link = ctx.link_cache.lookup(doc, float_id);
+            shaped_lines[line].items.push(LineItem::InlineBox(InlineBoxItem {
+                node_id: Some(content),
+                width: lay.size.width.as_px().in_pt(),
+                height: lay.size.height.as_px().in_pt(),
+                x_offset: x,
+                computed_y: y - line_tops[line],
+                link,
+                opacity: 1.0,
+                visible,
+            }));
+        }
     }
 
     Some(ParagraphRender::new(shaped_lines).with_id(extract_block_id(node)))
@@ -1083,11 +1153,11 @@ mod tests {
         )
     }
 
-    fn find_first_by_tag(doc: &BaseDocument, start_id: usize, tag: &str) -> Option<usize> {
+    fn find_first_by_tag(doc: &BaseDocument, start_id: NodeId, tag: &str) -> Option<NodeId> {
         let node = doc.get_node(start_id)?;
         if node
             .element_data()
-            .is_some_and(|e| e.name.local.as_ref() == tag)
+            .is_some_and(|e| (&*e.name.local) == tag)
         {
             return Some(start_id);
         }
@@ -1099,7 +1169,7 @@ mod tests {
         None
     }
 
-    fn find_tag(doc: &HtmlDocument, tag: &str) -> usize {
+    fn find_tag(doc: &HtmlDocument, tag: &str) -> NodeId {
         let root = doc.root_element();
         find_first_by_tag(doc.deref(), root.id, tag)
             .unwrap_or_else(|| panic!("<{tag}> not found in document"))

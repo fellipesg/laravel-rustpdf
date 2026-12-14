@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use crate::config::Config;
 use crate::draw_primitives::Canvas;
 use crate::drawables::Drawables;
@@ -29,7 +30,7 @@ pub fn render_v2(
     running_store: &RunningElementStore,
     font_data: &[Arc<Vec<u8>>],
     system_fonts: bool,
-    string_set_by_node: &HashMap<usize, Vec<(String, String)>>,
+    string_set_by_node: &HashMap<NodeId, Vec<(String, String)>>,
     html_title: Option<String>,
     serialize_settings: SerializeSettings,
     anchor_map: Option<&AnchorMap>,
@@ -168,7 +169,7 @@ pub fn render_v2(
     // arms below already iterate `geom.fragments` themselves and skip
     // mismatched `frag.page_index`, so a single dispatch entry per
     // (node, page) is sufficient.
-    let mut per_page_node_ids: Vec<Vec<usize>> = vec![Vec::new(); page_count];
+    let mut per_page_node_ids: Vec<Vec<NodeId>> = vec![Vec::new(); page_count];
     for (&node_id, geom) in geometry {
         let mut seen_pages: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
         for frag in &geom.fragments {
@@ -433,17 +434,17 @@ fn resolved_content_area(
 fn build_page_skip_sets(
     drawables: &Drawables,
 ) -> (
-    std::collections::BTreeSet<usize>,
-    std::collections::BTreeSet<usize>,
-    std::collections::BTreeSet<usize>,
+    std::collections::BTreeSet<NodeId>,
+    std::collections::BTreeSet<NodeId>,
+    std::collections::BTreeSet<NodeId>,
 ) {
-    let transformed_descendants: std::collections::BTreeSet<usize> = drawables
+    let transformed_descendants: std::collections::BTreeSet<NodeId> = drawables
         .transforms
         .values()
         .flat_map(|tx| tx.descendants.iter().copied())
         .collect();
 
-    let mut clipped_descendants: std::collections::BTreeSet<usize> =
+    let mut clipped_descendants: std::collections::BTreeSet<NodeId> =
         std::collections::BTreeSet::new();
     for (&node_id, block) in drawables.block_styles.iter() {
         // Exclude body and root: body's only fragment lives on
@@ -464,7 +465,7 @@ fn build_page_skip_sets(
         }
     }
 
-    let mut opacity_wrapped_descendants: std::collections::BTreeSet<usize> =
+    let mut opacity_wrapped_descendants: std::collections::BTreeSet<NodeId> =
         std::collections::BTreeSet::new();
     for (&node_id, block) in drawables.block_styles.iter() {
         if !block.opacity_descendants.is_empty()
@@ -490,10 +491,10 @@ fn draw_v2_page(
     margin_top_pt: f32,
     geometry: &crate::pagination_layout::PaginationGeometryTable,
     drawables: &Drawables,
-    transformed_descendants: &std::collections::BTreeSet<usize>,
-    clipped_descendants: &std::collections::BTreeSet<usize>,
-    opacity_wrapped_descendants: &std::collections::BTreeSet<usize>,
-    page_node_ids: &[usize],
+    transformed_descendants: &std::collections::BTreeSet<NodeId>,
+    clipped_descendants: &std::collections::BTreeSet<NodeId>,
+    opacity_wrapped_descendants: &std::collections::BTreeSet<NodeId>,
+    page_node_ids: &[NodeId],
 ) {
     // Skip sets and per-page dispatch list are built once in
     // `render_v2`. Walking only `page_node_ids` (instead of the full
@@ -773,7 +774,7 @@ fn draw_v2_page(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_inline_box_content(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
-    content_id: usize,
+    content_id: NodeId,
     content_geom: &crate::pagination_layout::PaginationGeometry,
     content_frag: &crate::pagination_layout::Fragment,
     x_pt: f32,
@@ -783,7 +784,7 @@ pub(crate) fn dispatch_inline_box_content(
     margin_left_pt: f32,
     margin_top_pt: f32,
     page_index: u32,
-    inline_box_subtree_descendants: &std::collections::BTreeMap<usize, Vec<usize>>,
+    inline_box_subtree_descendants: &std::collections::BTreeMap<NodeId, Vec<NodeId>>,
 ) {
     if let Some(tx) = drawables.transforms.get(&content_id) {
         draw_under_transform(
@@ -985,10 +986,10 @@ fn heading_title_of(para: &crate::drawables::ParagraphEntry) -> Option<String> {
 /// PDF via `emit_link_annotations`'s unwired-fallback path (`add_annotation`).
 fn try_start_tagged(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
-    node_id: usize,
+    node_id: NodeId,
     drawables: &Drawables,
 ) -> Option<(
-    usize, // record_id (TagCollector.record() に渡す NodeId)
+    NodeId, // record_id (TagCollector.record() に渡す NodeId)
     crate::tagging::PdfTag,
     krilla::tagging::Identifier,
     Option<String>,
@@ -1047,7 +1048,7 @@ fn try_start_tagged(
 fn finish_tagged(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     tag_info: Option<(
-        usize, // record_id
+        NodeId, // record_id
         crate::tagging::PdfTag,
         krilla::tagging::Identifier,
         Option<String>,
@@ -1067,7 +1068,7 @@ fn finish_tagged(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_fragment(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
-    node_id: usize,
+    node_id: NodeId,
     geom: &crate::pagination_layout::PaginationGeometry,
     frag: &crate::pagination_layout::Fragment,
     x_pt: f32,
@@ -1295,7 +1296,7 @@ fn paint_multicol_paragraph_slices(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     drawables: &Drawables,
     geometry: &crate::pagination_layout::PaginationGeometryTable,
-    source_node_id: usize,
+    source_node_id: NodeId,
     margin_left_pt: f32,
     margin_top_pt: f32,
     page_index: u32,
@@ -1433,9 +1434,9 @@ fn paint_multicol_paragraph_slices(
 /// it there drops the content outright — the regression PR #677 shipped by
 /// reaching for the global set here (fulgur-49xw).
 fn paragraph_owned_inline_boxes(
-    scope_ids: impl IntoIterator<Item = usize>,
+    scope_ids: impl IntoIterator<Item = NodeId>,
     drawables: &Drawables,
-) -> std::collections::BTreeSet<usize> {
+) -> std::collections::BTreeSet<NodeId> {
     let mut skip = std::collections::BTreeSet::new();
     for id in scope_ids {
         let Some(para) = drawables.paragraphs.get(&id) else {
@@ -1476,7 +1477,7 @@ fn paragraph_owned_inline_boxes(
 fn draw_under_transform(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     tx: &crate::drawables::TransformEntry,
-    node_id: usize,
+    node_id: NodeId,
     geom: &crate::pagination_layout::PaginationGeometry,
     frag: &crate::pagination_layout::Fragment,
     x_pt: f32,
@@ -1540,7 +1541,7 @@ fn draw_under_transform(
     // transform only (missing the inner matrix). Bug confirmed by
     // PR #305 follow-up Devin trace for
     // `<div transform:A><div transform:B><p>text</p></div></div>`.
-    let nested_skip: std::collections::BTreeSet<usize> = tx
+    let nested_skip: std::collections::BTreeSet<NodeId> = tx
         .descendants
         .iter()
         .filter_map(|id| drawables.transforms.get(id))
@@ -1553,7 +1554,7 @@ fn draw_under_transform(
     // `dispatch_fragment` would double-paint them outside the clip.
     // Mirrors the symmetric handling in `draw_under_clip`'s descendant
     // loop (PR #309 follow-up Devin).
-    let mut clip_skip: std::collections::BTreeSet<usize> = tx
+    let mut clip_skip: std::collections::BTreeSet<NodeId> = tx
         .descendants
         .iter()
         .filter_map(|id| drawables.block_styles.get(id))
@@ -1577,7 +1578,7 @@ fn draw_under_transform(
     // them inside the opacity wrap; iterating those nodes again here
     // via `dispatch_fragment` would emit a second draw outside the
     // opacity group. Mirrors `clip_skip`. (fulgur-gdb9)
-    let opacity_skip: std::collections::BTreeSet<usize> = tx
+    let opacity_skip: std::collections::BTreeSet<NodeId> = tx
         .descendants
         .iter()
         .filter_map(|id| drawables.block_styles.get(id))
@@ -1735,7 +1736,7 @@ fn draw_under_transform(
     // two transforms deep would paint its rules in the outer
     // transform's space, missing the inner matrix.
     // (PR #305 follow-up Devin)
-    let nested_tx_desc: std::collections::BTreeSet<usize> = tx
+    let nested_tx_desc: std::collections::BTreeSet<NodeId> = tx
         .descendants
         .iter()
         .filter_map(|id| drawables.transforms.get(id))
@@ -1794,7 +1795,7 @@ fn draw_under_transform(
 fn draw_under_clip(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     block: &crate::drawables::BlockEntry,
-    node_id: usize,
+    node_id: NodeId,
     geom: &crate::pagination_layout::PaginationGeometry,
     frag: &crate::pagination_layout::Fragment,
     x_pt: f32,
@@ -1966,7 +1967,7 @@ fn draw_under_clip(
         // are not dispatched twice — once via `draw_under_transform`
         // (which iterates `tx.descendants`) and once via the loop
         // body's `dispatch_fragment`.
-        let transform_skip: std::collections::BTreeSet<usize> = block
+        let transform_skip: std::collections::BTreeSet<NodeId> = block
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.transforms.get(id))
@@ -1978,7 +1979,7 @@ fn draw_under_clip(
         // outer's `clip_descendants` for those same nodes here would
         // re-dispatch them outside the inner clip
         // (PR #309 follow-up Devin).
-        let mut nested_clip_skip: std::collections::BTreeSet<usize> = block
+        let mut nested_clip_skip: std::collections::BTreeSet<NodeId> = block
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -2003,7 +2004,7 @@ fn draw_under_clip(
         // an opacity descendant's sub-children would be dispatched by
         // the loop AND by `draw_under_opacity` below, double-painting
         // them. (fulgur-gdb9)
-        let nested_opacity_skip: std::collections::BTreeSet<usize> = block
+        let nested_opacity_skip: std::collections::BTreeSet<NodeId> = block
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -2173,7 +2174,7 @@ fn draw_under_clip(
 fn draw_under_opacity(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     block: &crate::drawables::BlockEntry,
-    node_id: usize,
+    node_id: NodeId,
     geom: &crate::pagination_layout::PaginationGeometry,
     frag: &crate::pagination_layout::Fragment,
     x_pt: f32,
@@ -2331,13 +2332,13 @@ fn draw_under_opacity(
         // construction has `clipping == false`, so its descendants
         // can still individually have clip / transform / opacity, and
         // those need their own scope helpers).
-        let transform_skip: std::collections::BTreeSet<usize> = block
+        let transform_skip: std::collections::BTreeSet<NodeId> = block
             .opacity_descendants
             .iter()
             .filter_map(|id| drawables.transforms.get(id))
             .flat_map(|tx| tx.descendants.iter().copied())
             .collect();
-        let mut nested_clip_skip: std::collections::BTreeSet<usize> = block
+        let mut nested_clip_skip: std::collections::BTreeSet<NodeId> = block
             .opacity_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -2356,7 +2357,7 @@ fn draw_under_opacity(
                 .filter(|t| t.style.has_overflow_clip())
                 .flat_map(|t| t.clip_descendants.iter().copied()),
         );
-        let nested_opacity_skip: std::collections::BTreeSet<usize> = block
+        let nested_opacity_skip: std::collections::BTreeSet<NodeId> = block
             .opacity_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -2992,13 +2993,13 @@ fn draw_under_clip_table(
         // than fall through to plain `dispatch_fragment` (which would
         // silently lose the inner clip / transform / opacity wrap).
         // (PR #320 Devin Review)
-        let transform_skip: std::collections::BTreeSet<usize> = table
+        let transform_skip: std::collections::BTreeSet<NodeId> = table
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.transforms.get(id))
             .flat_map(|tx| tx.descendants.iter().copied())
             .collect();
-        let mut nested_clip_skip: std::collections::BTreeSet<usize> = table
+        let mut nested_clip_skip: std::collections::BTreeSet<NodeId> = table
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -3013,7 +3014,7 @@ fn draw_under_clip_table(
                 .filter(|t| t.style.has_overflow_clip())
                 .flat_map(|t| t.clip_descendants.iter().copied()),
         );
-        let nested_opacity_skip: std::collections::BTreeSet<usize> = table
+        let nested_opacity_skip: std::collections::BTreeSet<NodeId> = table
             .clip_descendants
             .iter()
             .filter_map(|id| drawables.block_styles.get(id))
@@ -3225,7 +3226,7 @@ fn draw_block_with_inner_content(
 #[allow(clippy::too_many_arguments)]
 fn draw_list_item_with_block(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
-    node_id: usize,
+    node_id: NodeId,
     list_item: &crate::drawables::ListItemEntry,
     block: Option<&crate::drawables::BlockEntry>,
     paragraph: Option<&crate::drawables::ParagraphEntry>,
@@ -3331,7 +3332,7 @@ fn draw_list_item_marker(
 fn draw_list_item_marker_tagged(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     li: &crate::drawables::ListItemEntry,
-    node_id: usize,
+    node_id: NodeId,
     drawables: &Drawables,
     x: f32,
     y: f32,
@@ -3649,14 +3650,14 @@ impl<'a> MarginBoxRenderer<'a> {
         font_data: &'a [Arc<Vec<u8>>],
         system_fonts: bool,
         pagination_geometry: &crate::pagination_layout::PaginationGeometryTable,
-        string_set_by_node: &HashMap<usize, Vec<(String, String)>>,
+        string_set_by_node: &HashMap<NodeId, Vec<(String, String)>>,
         total_pages: usize,
         implicit_href_by_page: &'a BTreeMap<usize, String>,
     ) -> Self {
         let string_set_states = if gcpm.string_set_mappings.is_empty() {
             vec![BTreeMap::new(); total_pages]
         } else {
-            let by_node_btree: BTreeMap<usize, Vec<(String, String)>> = string_set_by_node
+            let by_node_btree: BTreeMap<NodeId, Vec<(String, String)>> = string_set_by_node
                 .iter()
                 .map(|(k, v)| (*k, v.clone()))
                 .collect();
@@ -3995,7 +3996,7 @@ impl<'a> MarginBoxRenderer<'a> {
                 // needed unlike `render_v2`.
                 let (txd, cd, owd) = build_page_skip_sets(drawables);
                 // Margin-box content is always single-page (page 0).
-                let page_nodes: Vec<usize> = geometry
+                let page_nodes: Vec<NodeId> = geometry
                     .iter()
                     .filter_map(|(&id, g)| {
                         g.fragments.iter().any(|f| f.page_index == 0).then_some(id)
@@ -4108,17 +4109,17 @@ fn get_body_child_dimension(doc: &blitz_html::HtmlDocument, use_width: bool) -> 
             for &child_id in &root_node.children {
                 if let Some(child) = base_doc.get_node(child_id) {
                     if let blitz_dom::NodeData::Element(elem) = &child.data {
-                        if elem.name.local.as_ref() == "body" {
+                        if (&*elem.name.local) == "body" {
                             for &body_child_id in &child.children {
                                 if let Some(body_child) = base_doc.get_node(body_child_id) {
-                                    let size = &body_child.final_layout.size;
+                                    let size = &body_child.final_layout().size;
                                     let v = if use_width { size.width } else { size.height };
                                     if v > 0.0 {
                                         break 'outer v;
                                     }
                                 }
                             }
-                            let size = &child.final_layout.size;
+                            let size = &child.final_layout().size;
                             break 'outer if use_width { size.width } else { size.height };
                         }
                     }
@@ -4733,7 +4734,7 @@ mod tests {
     }
 
     /// Build a paragraph carrying one inline box with the given node id.
-    fn para_with_inline_box(node_id: Option<usize>) -> crate::drawables::ParagraphEntry {
+    fn para_with_inline_box(node_id: Option<NodeId>) -> crate::drawables::ParagraphEntry {
         let item = crate::paragraph::InlineBoxItem {
             node_id,
             width: 10.0_f32.as_pt(),
@@ -5164,7 +5165,7 @@ mod tests {
 
     // --- build_page_skip_sets ---
 
-    fn block_entry_with_overflow_clip(descendants: Vec<usize>) -> crate::drawables::BlockEntry {
+    fn block_entry_with_overflow_clip(descendants: Vec<NodeId>) -> crate::drawables::BlockEntry {
         let style = crate::draw_primitives::BlockStyle {
             overflow_x: crate::draw_primitives::Overflow::Clip,
             ..Default::default()
@@ -5181,7 +5182,7 @@ mod tests {
     }
 
     fn block_entry_with_opacity_descendants(
-        descendants: Vec<usize>,
+        descendants: Vec<NodeId>,
     ) -> crate::drawables::BlockEntry {
         crate::drawables::BlockEntry {
             style: crate::draw_primitives::BlockStyle::default(),
@@ -5231,7 +5232,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_overflow_clip_block_collects_descendants() {
         let mut d = Drawables::new();
-        let node_id: usize = 20;
+        let node_id: NodeId = 20;
         d.block_styles
             .insert(node_id, block_entry_with_overflow_clip(vec![21, 22]));
         let (_, clip, _) = build_page_skip_sets(&d);
@@ -5242,7 +5243,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_body_excluded_from_clip_descendants() {
         let mut d = Drawables::new();
-        let body_id: usize = 5;
+        let body_id: NodeId = 5;
         d.body_id = Some(body_id);
         d.block_styles
             .insert(body_id, block_entry_with_overflow_clip(vec![6, 7]));
@@ -5254,7 +5255,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_opacity_descendants_collected() {
         let mut d = Drawables::new();
-        let node_id: usize = 30;
+        let node_id: NodeId = 30;
         d.block_styles
             .insert(node_id, block_entry_with_opacity_descendants(vec![31, 32]));
         let (_, _, opacity) = build_page_skip_sets(&d);
@@ -5265,7 +5266,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_body_excluded_from_opacity_descendants() {
         let mut d = Drawables::new();
-        let body_id: usize = 3;
+        let body_id: NodeId = 3;
         d.body_id = Some(body_id);
         d.block_styles
             .insert(body_id, block_entry_with_opacity_descendants(vec![4, 5]));
@@ -5305,7 +5306,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_root_excluded_from_clip_descendants() {
         let mut d = Drawables::new();
-        let root_id: usize = 2;
+        let root_id: NodeId = 2;
         d.root_id = Some(root_id);
         d.block_styles
             .insert(root_id, block_entry_with_overflow_clip(vec![3, 4]));
@@ -5317,7 +5318,7 @@ mod tests {
     #[test]
     fn build_page_skip_sets_root_excluded_from_opacity_descendants() {
         let mut d = Drawables::new();
-        let root_id: usize = 7;
+        let root_id: NodeId = 7;
         d.root_id = Some(root_id);
         d.block_styles
             .insert(root_id, block_entry_with_opacity_descendants(vec![8, 9]));
@@ -5488,7 +5489,7 @@ mod tests {
 
     #[test]
     fn build_struct_tree_single_p_node_produces_one_root_group() {
-        let node_id: usize = 1;
+        let node_id: NodeId = 1;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record(node_id, crate::tagging::PdfTag::P, id, None);
@@ -5506,7 +5507,7 @@ mod tests {
         // An H2 node recorded via tc.record with an explicit heading_title should
         // result in a single root Group in the tree (title is opaque to test code,
         // so we only verify the structure).
-        let node_id: usize = 10;
+        let node_id: NodeId = 10;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record(
@@ -5529,7 +5530,7 @@ mod tests {
         // Node uses per-run tagging (tc.record_run, not tc.record), so
         // heading_titles starts empty. The backfill loop in build_struct_tree
         // should detect the H tag + non-empty paragraph text and insert the title.
-        let node_id: usize = 20;
+        let node_id: NodeId = 20;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record_run(
@@ -5554,8 +5555,8 @@ mod tests {
         // parent_id has no parent (root); child_id has parent = parent_id.
         // After build_struct_tree only parent_id appears at the tree root,
         // with child_id nested one level deeper.
-        let parent_id: usize = 1;
-        let child_id: usize = 2;
+        let parent_id: NodeId = 1;
+        let child_id: NodeId = 2;
         let parent_tc_id = make_identifier();
         let child_tc_id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
@@ -5783,7 +5784,7 @@ mod tests {
     fn build_struct_tree_run_entry_h_no_paragraph_no_backfill() {
         // H node uses per-run tagging but has NO paragraph in drawables.
         // The backfill loop's `if let Some(para)` arm yields None → silent skip.
-        let node_id: usize = 40;
+        let node_id: NodeId = 40;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record_run(
@@ -5804,7 +5805,7 @@ mod tests {
         // H node uses per-run tagging; paragraph exists but contains only an
         // InlineBox (no Text runs). extract_heading_title returns "" →
         // `if !title.is_empty()` is false → heading_titles entry is NOT inserted.
-        let node_id: usize = 41;
+        let node_id: NodeId = 41;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record_run(
@@ -5945,7 +5946,7 @@ mod tests {
         // A node in run_entries with PdfTag::P (not H).
         // The backfill loop's `if matches!(entry.tag, PdfTag::H { .. })` is false → skip.
         // The tree should still build correctly via build_tag_group's run_entries branch.
-        let node_id: usize = 50;
+        let node_id: NodeId = 50;
         let id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
         tc.record_run(
@@ -5965,7 +5966,7 @@ mod tests {
     fn build_struct_tree_run_entry_h_already_in_heading_titles_continues() {
         // A node appears in both tc_entries (populating heading_titles) AND run_entries.
         // The backfill loop's `if heading_titles.contains_key(&node_id) { continue; }` fires.
-        let node_id: usize = 60;
+        let node_id: NodeId = 60;
         let tc_id = make_identifier();
         let run_id = make_identifier();
         let mut tc = crate::draw_primitives::TagCollector::new();
@@ -6043,7 +6044,7 @@ mod tests {
         };
         let store = RunningElementStore::default();
         let geom = empty_geometry();
-        let implicit: BTreeMap<usize, String> = BTreeMap::new();
+        let implicit: BTreeMap<NodeId, String> = BTreeMap::new();
         let _mbr = MarginBoxRenderer::new(
             &gcpm,
             &store,
@@ -6069,7 +6070,7 @@ mod tests {
         };
         let store = RunningElementStore::default();
         let geom = empty_geometry();
-        let implicit: BTreeMap<usize, String> = BTreeMap::new();
+        let implicit: BTreeMap<NodeId, String> = BTreeMap::new();
         let _mbr = MarginBoxRenderer::new(
             &gcpm,
             &store,

@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::inline_root;
 use super::positioned::{is_absolutely_positioned, walk_absolute_children};
 use super::replaced::{make_image_entry, resolve_image_dimensions};
@@ -22,8 +23,8 @@ pub(super) fn build_pseudo_image_entry(
     let format = ImageRender::detect_format(&data)?;
 
     let styles = pseudo_node.primary_styles()?;
-    let css_w = resolve_pseudo_size(&styles.clone_width(), parent_content_width);
-    let css_h = resolve_pseudo_size(&styles.clone_height(), parent_content_height);
+    let css_w = resolve_pseudo_size(&styles.slow_clone_width(), parent_content_width);
+    let css_h = resolve_pseudo_size(&styles.slow_clone_height(), parent_content_height);
 
     let (opacity, visible) = extract_opacity_visible(pseudo_node);
     Some(make_image_entry(
@@ -36,7 +37,7 @@ pub(super) fn is_block_pseudo(pseudo: &Node) -> bool {
     use ::style::values::specified::box_::DisplayOutside;
     pseudo
         .primary_styles()
-        .is_some_and(|s| s.clone_display().outside() == DisplayOutside::Block)
+        .is_some_and(|s| s.slow_clone_display().outside() == DisplayOutside::Block)
 }
 
 /// Register pseudo content (block-pseudo images + abs-positioned pseudos +
@@ -82,7 +83,7 @@ pub(super) fn register_pseudo_content(
 /// Cheap probe: does `node` have at least one `::before` / `::after` pseudo
 /// slot whose computed `content` resolves to a block-display image URL?
 pub(super) fn node_has_block_pseudo_image(doc: &BaseDocument, node: &Node) -> bool {
-    for pseudo_id in [node.before, node.after].into_iter().flatten() {
+    for pseudo_id in [node.before(), node.after()].into_iter().flatten() {
         if let Some(pseudo) = doc.get_node(pseudo_id)
             && is_block_pseudo(pseudo)
             && crate::blitz_adapter::extract_content_image_url(pseudo).is_some()
@@ -101,7 +102,7 @@ pub(super) fn node_has_block_pseudo_image(doc: &BaseDocument, node: &Node) -> bo
 /// detects inline pseudos directly via `build_inline_pseudo_image` instead.
 #[allow(dead_code)]
 pub(super) fn node_has_inline_pseudo_image(doc: &BaseDocument, node: &Node) -> bool {
-    for pseudo_id in [node.before, node.after].into_iter().flatten() {
+    for pseudo_id in [node.before(), node.after()].into_iter().flatten() {
         if let Some(pseudo) = doc.get_node(pseudo_id)
             && !is_block_pseudo(pseudo)
             && crate::blitz_adapter::extract_content_image_url(pseudo).is_some()
@@ -115,7 +116,7 @@ pub(super) fn node_has_inline_pseudo_image(doc: &BaseDocument, node: &Node) -> b
 /// Returns `true` if `node` has a `::before` or `::after` pseudo-element
 /// whose computed `position` is `absolute` or `fixed`.
 pub(super) fn node_has_absolute_pseudo(doc: &BaseDocument, node: &Node) -> bool {
-    for pseudo_id in [node.before, node.after].into_iter().flatten() {
+    for pseudo_id in [node.before(), node.after()].into_iter().flatten() {
         if let Some(pseudo) = doc.get_node(pseudo_id)
             && is_absolutely_positioned(pseudo)
         {
@@ -127,7 +128,7 @@ pub(super) fn node_has_absolute_pseudo(doc: &BaseDocument, node: &Node) -> bool 
 
 /// `(pseudo_id, ImageEntry)` slot returned by
 /// [`build_block_pseudo_image_entries`].
-type BlockPseudoImageSlot = Option<(usize, crate::drawables::ImageEntry)>;
+type BlockPseudoImageSlot = Option<(NodeId, crate::drawables::ImageEntry)>;
 
 /// Build `(pseudo_id, ImageEntry)` for `::before` / `::after` block pseudos
 /// whose `content: url(...)` resolves and which are not absolutely
@@ -141,7 +142,7 @@ fn build_block_pseudo_image_entries(
     if assets.is_none() {
         return (None, None);
     }
-    let load = |pseudo_id: Option<usize>| -> BlockPseudoImageSlot {
+    let load = |pseudo_id: Option<NodeId>| -> BlockPseudoImageSlot {
         let id = pseudo_id?;
         let pseudo = doc.get_node(id)?;
         if !is_block_pseudo(pseudo) {
@@ -153,7 +154,7 @@ fn build_block_pseudo_image_entries(
         let entry = build_pseudo_image_entry(pseudo, parent_cb.width, parent_cb.height, assets)?;
         Some((id, entry))
     };
-    (load(parent.before), load(parent.after))
+    (load(parent.before()), load(parent.after()))
 }
 
 /// Build an `InlineImage` for a `::before`/`::after` pseudo whose
@@ -172,8 +173,8 @@ pub(super) fn build_inline_pseudo_image(
     let format = ImageRender::detect_format(&data)?;
 
     let styles = pseudo_node.primary_styles()?;
-    let css_w = resolve_pseudo_size(&styles.clone_width(), parent_content_width);
-    let css_h = resolve_pseudo_size(&styles.clone_height(), parent_content_height);
+    let css_w = resolve_pseudo_size(&styles.slow_clone_width(), parent_content_width);
+    let css_h = resolve_pseudo_size(&styles.slow_clone_height(), parent_content_height);
     let (w, h) = resolve_image_dimensions(&data, format, css_w, css_h);
     let (opacity, visible) = extract_opacity_visible(pseudo_node);
     let vertical_align = crate::blitz_adapter::extract_vertical_align(pseudo_node);
@@ -196,7 +197,7 @@ pub(super) fn build_inline_pseudo_image(
 pub(super) fn attach_link_to_inline_image(
     img: &mut InlineImage,
     doc: &BaseDocument,
-    origin_node_id: usize,
+    origin_node_id: NodeId,
 ) {
     if let Some((_, span)) = inline_root::resolve_enclosing_anchor(doc, origin_node_id) {
         img.link = Some(Arc::new(span));
@@ -791,7 +792,7 @@ mod tests {
     }
 
     // build_block_pseudo_image_entries: the `after` slot.
-    // ::after with `display: block` exercises the second `load(parent.after)` call.
+    // ::after with `display: block` exercises the second `load(parent.after())` call.
     #[test]
     fn smoke_block_pseudo_after_image_explicit_size() {
         let mut bundle = crate::asset::AssetBundle::default();
@@ -936,13 +937,13 @@ mod tests {
 
     fn find_elem_by_tag_in_pseudo_tests<'a>(
         base: &'a crate::blitz_adapter::BaseDocument,
-        start_id: usize,
+        start_id: NodeId,
         tag: &str,
     ) -> Option<&'a crate::blitz_adapter::Node> {
         let node = base.get_node(start_id)?;
         if node
             .element_data()
-            .is_some_and(|e| e.name.local.as_ref() == tag)
+            .is_some_and(|e| (&*e.name.local) == tag)
         {
             return Some(node);
         }

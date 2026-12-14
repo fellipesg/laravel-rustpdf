@@ -6,6 +6,7 @@
 //! read from their respective stores by the fragmenter and render pass
 //! independently.
 
+use blitz_dom::NodeId;
 use crate::asset::AssetBundle;
 use crate::blitz_adapter::{BaseDocument, Node, NodeData};
 use crate::draw_primitives::{BlockStyle, Size};
@@ -95,15 +96,15 @@ pub struct ConvertContext<'a> {
     /// Cache font data by (data pointer address, font index) to avoid redundant .to_vec() copies.
     pub(crate) font_cache: HashMap<(usize, u32), Arc<Vec<u8>>>,
     /// String-set entries from DOM walk, keyed by node_id for O(1) lookup.
-    pub string_set_by_node: HashMap<usize, Vec<(String, String)>>,
+    pub string_set_by_node: HashMap<NodeId, Vec<(String, String)>>,
     /// Counter operations from CounterPass, keyed by node_id for O(1) lookup.
-    pub counter_ops_by_node: HashMap<usize, Vec<CounterOp>>,
+    pub counter_ops_by_node: HashMap<NodeId, Vec<CounterOp>>,
     /// Resolved bookmark entries from [`crate::blitz_adapter::BookmarkPass`],
     /// keyed by node_id for O(1) lookup. `dom_to_drawables` snapshots this
     /// map before walking the DOM and uses the snapshot to populate
     /// `drawables.bookmark_anchors`; the convert path itself no longer
     /// drains entries.
-    pub bookmark_by_node: HashMap<usize, crate::blitz_adapter::BookmarkInfo>,
+    pub bookmark_by_node: HashMap<NodeId, crate::blitz_adapter::BookmarkInfo>,
     /// Phase A `column-*` side-table harvested by
     /// [`crate::blitz_adapter::extract_column_style_table`]. `record_multicol_rule`
     /// reads `rule` properties from here when registering multicol containers
@@ -179,7 +180,7 @@ pub fn dom_to_drawables(
 /// Locate the `<body>` element id by walking the html root's children.
 /// Mirrors `pagination_layout::find_body_id` but operates on the
 /// `HtmlDocument` API (the latter is private to that module).
-fn find_body_id_in_dom(doc: &HtmlDocument) -> Option<usize> {
+fn find_body_id_in_dom(doc: &HtmlDocument) -> Option<NodeId> {
     use std::ops::Deref;
     let base = doc.deref();
     let root = doc.root_element();
@@ -189,7 +190,7 @@ fn find_body_id_in_dom(doc: &HtmlDocument) -> Option<usize> {
             continue;
         };
         if let blitz_dom::NodeData::Element(elem) = &child.data
-            && elem.name.local.as_ref() == "body"
+            && (&*elem.name.local) == "body"
         {
             return Some(child_id);
         }
@@ -214,9 +215,9 @@ fn extract_body_offset_pt(doc: &HtmlDocument) -> (crate::units::Pt, crate::units
             continue;
         };
         if let blitz_dom::NodeData::Element(elem) = &child.data
-            && elem.name.local.as_ref() == "body"
+            && (&*elem.name.local) == "body"
         {
-            let (x, y, _, _) = layout_in_pt(&child.final_layout);
+            let (x, y, _, _) = layout_in_pt(&child.final_layout());
             return (x, y);
         }
     }
@@ -231,7 +232,7 @@ fn extract_root_dir_rtl(doc: &HtmlDocument) -> bool {
     let base = doc.deref();
     base.get_node(doc.root_element().id)
         .and_then(|n| n.primary_styles())
-        .is_some_and(|s| matches!(s.get_inherited_box().clone_direction(), Dir::Rtl))
+        .is_some_and(|s| matches!(s.get_inherited_box().slow_clone_direction(), Dir::Rtl))
 }
 
 /// O(1) probe answering "did *any* per-NodeId map grow?" — sums `.len()`
@@ -258,9 +259,9 @@ pub(super) fn drawables_total_len(out: &crate::drawables::Drawables) -> usize {
 /// reserved for future enrichment.
 fn extract_bookmark_anchors(
     _doc: &HtmlDocument,
-    bookmark_by_node: &std::collections::HashMap<usize, crate::blitz_adapter::BookmarkInfo>,
+    bookmark_by_node: &std::collections::HashMap<NodeId, crate::blitz_adapter::BookmarkInfo>,
     _assets: Option<&crate::asset::AssetBundle>,
-) -> std::collections::BTreeMap<usize, crate::drawables::BookmarkAnchorEntry> {
+) -> std::collections::BTreeMap<NodeId, crate::drawables::BookmarkAnchorEntry> {
     let mut out = std::collections::BTreeMap::new();
     for (&node_id, info) in bookmark_by_node {
         out.insert(
@@ -274,7 +275,7 @@ fn extract_bookmark_anchors(
     out
 }
 
-fn debug_print_tree(doc: &BaseDocument, node_id: usize, depth: usize) {
+fn debug_print_tree(doc: &BaseDocument, node_id: NodeId, depth: usize) {
     if depth >= MAX_DOM_DEPTH {
         eprintln!("{}... (max depth reached)", "  ".repeat(depth));
         return;
@@ -282,12 +283,12 @@ fn debug_print_tree(doc: &BaseDocument, node_id: usize, depth: usize) {
     let Some(node) = doc.get_node(node_id) else {
         return;
     };
-    let (x, y, width, height) = layout_in_pt(&node.final_layout);
+    let (x, y, width, height) = layout_in_pt(&node.final_layout());
     let indent = "  ".repeat(depth);
     let tag = match &node.data {
         NodeData::Element(e) => e.name.local.to_string(),
         NodeData::Text(_) => "#text".to_string(),
-        NodeData::Comment => "#comment".to_string(),
+        NodeData::Comment { .. } => "#comment".to_string(),
         _ => "#other".to_string(),
     };
     // `Pt` has no `Display` by design (a length must not silently format as a
@@ -324,7 +325,7 @@ fn debug_print_tree(doc: &BaseDocument, node_id: usize, depth: usize) {
 ///   (see `engine.rs`).
 pub(super) fn convert_node(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -355,11 +356,11 @@ pub(super) fn convert_node(
 /// `return`s in nodes without a `<style transform>`), but it keeps the
 /// branch-free invariant that `record_transform`'s snapshot consumer
 /// only fires for nodes that produce a `TransformEntry`.
-fn node_has_transform(doc: &BaseDocument, node_id: usize) -> bool {
+fn node_has_transform(doc: &BaseDocument, node_id: NodeId) -> bool {
     doc.get_node(node_id)
         .and_then(|node| {
             let styles = node.primary_styles()?;
-            let (w, h) = size_in_pt(node.final_layout.size);
+            let (w, h) = size_in_pt(node.final_layout().size);
             crate::blitz_adapter::compute_transform(&styles, w.to_f32(), h.to_f32())
         })
         .is_some()
@@ -392,9 +393,9 @@ fn record_semantics_pass(doc: &HtmlDocument, out: &mut crate::drawables::Drawabl
 
 fn walk_semantics(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     depth: usize,
-    parent_override: Option<usize>,
+    parent_override: Option<NodeId>,
     out: &mut crate::drawables::Drawables,
 ) {
     if depth >= MAX_DOM_DEPTH {
@@ -405,19 +406,23 @@ fn walk_semantics(
     };
 
     let child_override = if let Some(elem) = node.element_data() {
-        if let Some(mut tag) = crate::tagging::classify_element(elem.name.local.as_ref()) {
+        if let Some(mut tag) = crate::tagging::classify_element((&*elem.name.local)) {
             // CSS list-style-type を読んで ListNumbering をオーバーライド
             if matches!(tag, crate::tagging::PdfTag::L { .. }) {
                 if let Some(styles) = node.primary_styles() {
                     use crate::tagging::ListNumbering;
-                    use ::style::properties::longhands::list_style_type::computed_value::T as LST;
-                    let numbering = match styles.clone_list_style_type() {
-                        LST::Disc => ListNumbering::Disc,
-                        LST::Circle => ListNumbering::Circle,
-                        LST::Square => ListNumbering::Square,
-                        LST::Decimal => ListNumbering::Decimal,
-                        LST::LowerAlpha => ListNumbering::LowerAlpha,
-                        LST::UpperAlpha => ListNumbering::UpperAlpha,
+                    use ::style::counter_style::CounterStyle;
+                    let list_style = styles.slow_clone_list_style_type();
+                    let numbering = match &list_style.0 {
+                        CounterStyle::Name(name) => match &*name.0 {
+                            "disc" => ListNumbering::Disc,
+                            "circle" => ListNumbering::Circle,
+                            "square" => ListNumbering::Square,
+                            "decimal" => ListNumbering::Decimal,
+                            "lower-alpha" | "lower-latin" => ListNumbering::LowerAlpha,
+                            "upper-alpha" | "upper-latin" => ListNumbering::UpperAlpha,
+                            _ => ListNumbering::None,
+                        },
                         _ => ListNumbering::None,
                     };
                     tag = crate::tagging::PdfTag::L { numbering };
@@ -533,7 +538,7 @@ fn walk_semantics(
 /// through to `block::convert` as the catch-all.
 fn convert_node_inner(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -569,7 +574,7 @@ fn convert_node_inner(
 /// [`crate::drawables::Drawables::drawn_since`].
 fn record_transform(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     mark: crate::drawables::DrawMark,
     out: &mut crate::drawables::Drawables,
 ) {
@@ -597,13 +602,13 @@ fn record_transform(
     // by the time `render::draw_under_transform` consumes `tx.origin` and
     // the matrix — do not fold again there. Re-enabled by
     // `transform_integration::rotate_90_at_default_center_origin_fixes_center`.
-    let (width_pt, height_pt) = size_in_pt(node.final_layout.size);
+    let (width_pt, height_pt) = size_in_pt(node.final_layout().size);
     let Some((matrix, origin)) =
         crate::blitz_adapter::compute_transform(&styles, width_pt.to_f32(), height_pt.to_f32())
     else {
         return;
     };
-    let descendants: Vec<usize> = out
+    let descendants: Vec<NodeId> = out
         .drawn_since(mark)
         .into_iter()
         .filter(|&id| id != node_id)
@@ -623,7 +628,7 @@ fn record_transform(
 /// geometry. No-op for non-multicol containers.
 fn record_multicol_rule(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &ConvertContext<'_>,
     out: &mut crate::drawables::Drawables,
 ) {
@@ -697,7 +702,7 @@ fn record_multicol_rule(
 /// machinery.
 fn convert_multicol_paragraph_slices(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut ConvertContext<'_>,
     out: &mut crate::drawables::Drawables,
 ) {
@@ -756,15 +761,11 @@ fn convert_multicol_paragraph_slices(
             let owned_layout: Option<parley::Layout<blitz_dom::node::TextBrush>> = if case_a {
                 let alignment = source_node
                     .primary_styles()
-                    .map(|s| css_text_align_to_parley_alignment(s.clone_text_align()))
+                    .map(|s| css_text_align_to_parley_alignment(s.slow_clone_text_align()))
                     .unwrap_or(parley::Alignment::Start);
                 let mut cloned = text_layout.layout.clone();
+                cloned.set_alignment(alignment, parley::AlignmentOptions::default());
                 cloned.break_all_lines(Some(group.col_w.to_f32()));
-                cloned.align(
-                    Some(group.col_w.to_f32()),
-                    alignment,
-                    parley::AlignmentOptions::default(),
-                );
                 Some(cloned)
             } else {
                 None
@@ -890,6 +891,9 @@ fn shape_paragraph_glyph_runs(
             if let parley::PositionedLayoutItem::GlyphRun(glyph_run) = item {
                 let run = glyph_run.run();
                 let font_ref = run.font();
+                if crate::blank_font::is_blank(font_ref) {
+                    continue;
+                }
                 let font_index = font_ref.index;
                 let font_arc = ctx.get_or_insert_font(font_ref);
                 let font_size_parley = run.font_size();
@@ -900,7 +904,7 @@ fn shape_paragraph_glyph_runs(
                 let decoration = get_text_decoration(doc, brush.id);
                 let link = ctx.link_cache.lookup(doc, brush.id);
 
-                let run_key = run.cluster_range().start;
+                let run_key = run.index();
                 if run_key != prev_run_key {
                     prev_run_key = run_key;
                     run_glyph_offset = 0;
@@ -914,8 +918,8 @@ fn shape_paragraph_glyph_runs(
                     let (text_range, _) = annotated.next().unwrap_or_else(|| {
                         panic!(
                             "annotated cluster iterator exhausted before glyph_run.glyphs(); \
-                             run cluster_range={:?}, glyph_start={glyph_start}",
-                            run.cluster_range()
+                             run index={:?}, glyph_start={glyph_start}",
+                            run.index()
                         )
                     });
                     run_glyph_offset += 1;
@@ -980,7 +984,7 @@ fn extract_block_id(node: &Node) -> Option<Arc<String>> {
 fn is_pseudo_node(doc: &BaseDocument, node: &Node) -> bool {
     node.parent
         .and_then(|pid| doc.get_node(pid))
-        .is_some_and(|p| p.before == Some(node.id) || p.after == Some(node.id))
+        .is_some_and(|p| p.before() == Some(node.id) || p.after() == Some(node.id))
 }
 
 /// Geometry of a parent's content-box, used by the pseudo-image helpers so
@@ -1006,8 +1010,8 @@ struct ContentBox {
 /// delegates the arithmetic to `content_box_from_geometry` (which is unit-
 /// tested).
 fn compute_content_box(node: &Node, style: &BlockStyle) -> ContentBox {
-    let border_w = node.final_layout.size.width.as_px();
-    let border_h = node.final_layout.size.height.as_px();
+    let border_w = node.final_layout().size.width.as_px();
+    let border_h = node.final_layout().size.height.as_px();
     content_box_from_geometry(border_w, border_h, &style.border_widths, &style.padding)
 }
 
@@ -1048,12 +1052,12 @@ fn content_box_from_geometry(
 /// Memoized lookup of the enclosing `<a href>` for a node.
 #[derive(Default)]
 pub(crate) struct LinkCache {
-    by_start: HashMap<usize, Option<usize>>,
-    by_anchor: HashMap<usize, Arc<LinkSpan>>,
+    by_start: HashMap<NodeId, Option<NodeId>>,
+    by_anchor: HashMap<NodeId, Arc<LinkSpan>>,
 }
 
 impl LinkCache {
-    pub(crate) fn lookup(&mut self, doc: &BaseDocument, start_id: usize) -> Option<Arc<LinkSpan>> {
+    pub(crate) fn lookup(&mut self, doc: &BaseDocument, start_id: NodeId) -> Option<Arc<LinkSpan>> {
         if let Some(cached) = self.by_start.get(&start_id) {
             let anchor_id = (*cached)?;
             return self.by_anchor.get(&anchor_id).cloned();
@@ -1084,7 +1088,7 @@ fn extract_asset_name(url: &str) -> &str {
 /// Check if a node is a non-visual element (head, script, style, etc.)
 fn is_non_visual_element(node: &Node) -> bool {
     if let Some(elem) = node.element_data() {
-        let tag = elem.name.local.as_ref();
+        let tag = (&*elem.name.local);
         matches!(
             tag,
             "head" | "script" | "style" | "link" | "meta" | "title" | "noscript"
@@ -1095,24 +1099,24 @@ fn is_non_visual_element(node: &Node) -> bool {
 }
 
 /// Get text color from a DOM node's computed styles.
-fn get_text_color(doc: &BaseDocument, node_id: usize) -> [u8; 4] {
+fn get_text_color(doc: &BaseDocument, node_id: NodeId) -> [u8; 4] {
     if let Some(node) = doc.get_node(node_id)
         && let Some(styles) = node.primary_styles()
     {
-        return absolute_to_rgba(styles.clone_color());
+        return absolute_to_rgba(styles.slow_clone_color());
     }
     [0, 0, 0, 255] // Default: black
 }
 
 /// Get text-decoration properties from a DOM node's computed styles.
-fn get_text_decoration(doc: &BaseDocument, node_id: usize) -> TextDecoration {
+fn get_text_decoration(doc: &BaseDocument, node_id: NodeId) -> TextDecoration {
     if let Some(node) = doc.get_node(node_id)
         && let Some(styles) = node.primary_styles()
     {
-        let current_color = styles.clone_color();
+        let current_color = styles.slow_clone_color();
 
         // text-decoration-line (bitflags)
-        let stylo_line = styles.clone_text_decoration_line();
+        let stylo_line = styles.slow_clone_text_decoration_line();
         let mut line = TextDecorationLine::NONE;
         if stylo_line.contains(::style::values::specified::TextDecorationLine::UNDERLINE) {
             line = line | TextDecorationLine::UNDERLINE;
@@ -1126,7 +1130,7 @@ fn get_text_decoration(doc: &BaseDocument, node_id: usize) -> TextDecoration {
 
         // text-decoration-style
         use ::style::properties::longhands::text_decoration_style::computed_value::T as StyloTDS;
-        let style = match styles.clone_text_decoration_style() {
+        let style = match styles.slow_clone_text_decoration_style() {
             StyloTDS::Solid => TextDecorationStyle::Solid,
             StyloTDS::Dashed => TextDecorationStyle::Dashed,
             StyloTDS::Dotted => TextDecorationStyle::Dotted,
@@ -1136,7 +1140,7 @@ fn get_text_decoration(doc: &BaseDocument, node_id: usize) -> TextDecoration {
         };
 
         // text-decoration-color (resolve currentcolor)
-        let deco_color = styles.clone_text_decoration_color();
+        let deco_color = styles.slow_clone_text_decoration_color();
         let color = absolute_to_rgba(deco_color.resolve_to_absolute(&current_color));
 
         return TextDecoration { line, style, color };
@@ -1964,11 +1968,11 @@ mod utility_fn_tests {
     //   line 1065: `return self.by_anchor.get(&anchor_id).cloned();` — Some hit
     // Covered here by calling `lookup` twice for the same node id.
 
-    fn find_first_by_tag_in_tests(doc: &BaseDocument, start_id: usize, tag: &str) -> Option<usize> {
+    fn find_first_by_tag_in_tests(doc: &BaseDocument, start_id: NodeId, tag: &str) -> Option<NodeId> {
         let node = doc.get_node(start_id)?;
         if node
             .element_data()
-            .is_some_and(|e| e.name.local.as_ref() == tag)
+            .is_some_and(|e| (&*e.name.local) == tag)
         {
             return Some(start_id);
         }

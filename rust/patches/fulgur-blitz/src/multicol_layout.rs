@@ -15,10 +15,10 @@
 //! mechanism one layer up.
 
 use crate::units::F32Units;
-use blitz_dom::BaseDocument;
+use blitz_dom::{BaseDocument, LayoutPassState, NodeId, dom_node_id, taffy_node_id};
 use std::collections::BTreeMap;
 use taffy::{
-    AvailableSpace, CacheTree, CollapsibleMarginSet, CoreStyle, LayoutPartialTree, Line, NodeId,
+    AvailableSpace, CacheTree, LayoutContainingBlock, CollapsibleMarginSet, CoreStyle, LayoutPartialTree, Line, NodeId as TNodeId,
     Point, RequestedAxis, ResolveOrZero, RoundTree, RunMode, Size, SizingMode, TraversePartialTree,
     TraverseTree,
 };
@@ -58,7 +58,7 @@ pub struct ParagraphSplitEntry {
     /// DOM `usize` NodeId whose `inline_layout_data` was sliced. In Case A
     /// this equals the multicol container's own NodeId; in Case B it's
     /// the inline-root child's NodeId.
-    pub source_node_id: usize,
+    pub source_node_id: NodeId,
     pub column_slices: Vec<ColumnLineSlice>,
 }
 
@@ -122,7 +122,7 @@ pub struct MulticolGeometry {
 /// [`crate::column_css::ColumnStyleTable`]) so convert-side lookups can use
 /// the DOM node id directly. `BTreeMap`, not `HashMap`, because iteration
 /// order may feed into PDF byte order downstream.
-pub type MulticolGeometryTable = BTreeMap<usize, MulticolGeometry>;
+pub type MulticolGeometryTable = BTreeMap<NodeId, MulticolGeometry>;
 
 /// One top-level slice of a multicol container's flattened child list.
 ///
@@ -132,9 +132,9 @@ pub type MulticolGeometryTable = BTreeMap<usize, MulticolGeometry>;
 #[derive(Debug)]
 pub(crate) enum Segment {
     /// Children that participate in the balanced column grid.
-    ColumnGroup(Vec<NodeId>),
+    ColumnGroup(Vec<TNodeId>),
     /// A single child that spans the full container width.
-    SpanAll(NodeId),
+    SpanAll(TNodeId),
 }
 
 /// Walk the direct children of `container_id`, grouping runs of non-span
@@ -142,15 +142,15 @@ pub(crate) enum Segment {
 /// for each direct child carrying `column-span: all`.
 pub(crate) fn partition_children_into_segments(
     doc: &BaseDocument,
-    container_id: usize,
+    container_id: NodeId,
 ) -> Vec<Segment> {
-    let children: Vec<usize> = doc
+    let children: Vec<NodeId> = doc
         .get_node(container_id)
-        .map(|n| n.children.clone())
+        .map(|n| n.children.to_vec())
         .unwrap_or_default();
 
     let mut out: Vec<Segment> = Vec::new();
-    let mut group: Vec<NodeId> = Vec::new();
+    let mut group: Vec<TNodeId> = Vec::new();
     for child_id in children {
         let Some(child_node) = doc.get_node(child_id) else {
             continue;
@@ -173,9 +173,9 @@ pub(crate) fn partition_children_into_segments(
             if !group.is_empty() {
                 out.push(Segment::ColumnGroup(std::mem::take(&mut group)));
             }
-            out.push(Segment::SpanAll(NodeId::from(child_id)));
+            out.push(Segment::SpanAll(taffy_node_id(child_id)));
         } else {
-            group.push(NodeId::from(child_id));
+            group.push(taffy_node_id(child_id));
         }
     }
     if !group.is_empty() {
@@ -195,7 +195,7 @@ pub(crate) fn partition_children_into_segments(
 /// owning `ColumnStyleTable` alive across both this pass and the subsequent
 /// convert pass.
 pub struct FulgurLayoutTree<'a> {
-    pub(crate) doc: &'a mut BaseDocument,
+    pub(crate) doc: LayoutPassState<'a>,
     // Read by `compute_multicol_layout` to resolve `column-fill` before
     // delegating to `layout_column_group`. Populated by the engine via
     // `extract_column_style_table` before the multicol pass runs.
@@ -234,7 +234,7 @@ impl<'a> FulgurLayoutTree<'a> {
         column_styles: &'a crate::column_css::ColumnStyleTable,
     ) -> Self {
         Self {
-            doc,
+            doc: LayoutPassState::new(doc),
             column_styles,
             geometry: BTreeMap::new(),
         }
@@ -269,21 +269,21 @@ impl<'a> FulgurLayoutTree<'a> {
     ///
     /// Returns the number of multicol subtrees laid out.
     pub fn layout_multicol_subtrees(&mut self) -> usize {
-        let multicol_ids = collect_multicol_node_ids(self.doc);
+        let multicol_ids = collect_multicol_node_ids(&self.doc);
         for id in multicol_ids.iter().rev() {
-            let node_id = NodeId::from(*id);
+            let node_id = taffy_node_id(*id);
             let prior_layout = self.doc.get_unrounded_layout(node_id);
             let prior_final = self
                 .doc
                 .get_node(*id)
-                .map(|n| n.final_layout)
+                .map(|n| *n.final_layout())
                 .unwrap_or_default();
             let prior = prior_layout.size;
             let available_space = taffy::Size {
                 width: AvailableSpace::Definite(prior.width),
                 height: AvailableSpace::Definite(prior.height.max(1.0)),
             };
-            clear_subtree_cache(self.doc, *id);
+            clear_subtree_cache(&mut self.doc, *id);
             taffy::compute_root_layout(self, node_id, available_space);
             taffy::round_layout(self, node_id);
 
@@ -293,22 +293,22 @@ impl<'a> FulgurLayoutTree<'a> {
             // at the position blitz originally placed it. Restore that
             // position in both unrounded and final layouts.
             if let Some(node) = self.doc.get_node_mut(*id) {
-                node.unrounded_layout.location = prior_layout.location;
-                node.final_layout.location = prior_final.location;
+                node.unrounded_layout_mut().location = prior_layout.location;
+                node.final_layout_mut().location = prior_final.location;
             }
 
             let new_h = self.doc.get_unrounded_layout(node_id).size.height;
             let delta = new_h - prior.height;
             if delta.abs() > 0.01 {
-                propagate_height_delta(self.doc, *id, delta);
+                propagate_height_delta(&mut self.doc, *id, delta);
             }
         }
         multicol_ids.len()
     }
 
-    fn is_multicol(&self, node_id: NodeId) -> bool {
+    fn is_multicol(&self, node_id: TNodeId) -> bool {
         self.doc
-            .get_node(usize::from(node_id))
+            .get_node(dom_node_id(node_id))
             .is_some_and(crate::blitz_adapter::is_multicol_container)
     }
 }
@@ -317,19 +317,19 @@ impl<'a> FulgurLayoutTree<'a> {
 
 impl TraversePartialTree for FulgurLayoutTree<'_> {
     type ChildIter<'a>
-        = <BaseDocument as TraversePartialTree>::ChildIter<'a>
+        = <LayoutPassState<'a> as TraversePartialTree>::ChildIter<'a>
     where
         Self: 'a;
 
-    fn child_ids(&self, node_id: NodeId) -> Self::ChildIter<'_> {
+    fn child_ids(&self, node_id: TNodeId) -> Self::ChildIter<'_> {
         self.doc.child_ids(node_id)
     }
 
-    fn child_count(&self, node_id: NodeId) -> usize {
+    fn child_count(&self, node_id: TNodeId) -> usize {
         self.doc.child_count(node_id)
     }
 
-    fn get_child_id(&self, node_id: NodeId, index: usize) -> NodeId {
+    fn get_child_id(&self, node_id: TNodeId, index: usize) -> TNodeId {
         self.doc.get_child_id(node_id, index)
     }
 }
@@ -337,62 +337,70 @@ impl TraversePartialTree for FulgurLayoutTree<'_> {
 impl TraverseTree for FulgurLayoutTree<'_> {}
 
 impl CacheTree for FulgurLayoutTree<'_> {
-    fn cache_get(
-        &self,
-        node_id: NodeId,
-        known_dimensions: Size<Option<f32>>,
-        available_space: Size<AvailableSpace>,
-        run_mode: taffy::RunMode,
-    ) -> Option<taffy::LayoutOutput> {
-        self.doc
-            .cache_get(node_id, known_dimensions, available_space, run_mode)
+    fn cache_get(&self, node_id: TNodeId, inputs: &taffy::LayoutInput) -> Option<taffy::LayoutOutput> {
+        self.doc.cache_get(node_id, inputs)
     }
 
     fn cache_store(
         &mut self,
-        node_id: NodeId,
-        known_dimensions: Size<Option<f32>>,
-        available_space: Size<AvailableSpace>,
-        run_mode: taffy::RunMode,
+        node_id: TNodeId,
+        inputs: &taffy::LayoutInput,
         layout_output: taffy::LayoutOutput,
     ) {
-        self.doc.cache_store(
-            node_id,
-            known_dimensions,
-            available_space,
-            run_mode,
-            layout_output,
-        );
+        self.doc.cache_store(node_id, inputs, layout_output);
     }
 
-    fn cache_clear(&mut self, node_id: NodeId) {
+    fn cache_clear(&mut self, node_id: TNodeId) {
         self.doc.cache_clear(node_id);
+    }
+}
+
+impl LayoutContainingBlock for FulgurLayoutTree<'_> {
+    type OofItemStyle<'a>
+        = <LayoutPassState<'a> as LayoutContainingBlock>::OofItemStyle<'a>
+    where
+        Self: 'a;
+
+    fn get_oof_item_style(&self, node_id: TNodeId) -> Self::OofItemStyle<'_> {
+        self.doc.get_oof_item_style(node_id)
+    }
+
+    fn clear_hoisted_children(&mut self, node_id: TNodeId) {
+        self.doc.clear_hoisted_children(node_id);
+    }
+
+    fn add_hoisted_children(&mut self, node_id: TNodeId, hoisted: &[TNodeId]) {
+        self.doc.add_hoisted_children(node_id, hoisted);
+    }
+
+    fn get_detailed_layout_info(&self, node_id: TNodeId) -> &taffy::DetailedLayoutInfo<style::Atom> {
+        self.doc.get_detailed_layout_info(node_id)
     }
 }
 
 impl LayoutPartialTree for FulgurLayoutTree<'_> {
     type CoreContainerStyle<'a>
-        = &'a taffy::Style<style::Atom>
+        = <LayoutPassState<'a> as LayoutPartialTree>::CoreContainerStyle<'a>
     where
         Self: 'a;
 
     type CustomIdent = style::Atom;
 
-    fn get_core_container_style(&self, node_id: NodeId) -> Self::CoreContainerStyle<'_> {
+    fn get_core_container_style(&self, node_id: TNodeId) -> Self::CoreContainerStyle<'_> {
         self.doc.get_core_container_style(node_id)
     }
 
-    fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &taffy::Layout) {
+    fn set_unrounded_layout(&mut self, node_id: TNodeId, layout: &taffy::Layout) {
         self.doc.set_unrounded_layout(node_id, layout);
     }
 
-    fn resolve_calc_value(&self, calc_ptr: *const (), parent_size: f32) -> f32 {
-        self.doc.resolve_calc_value(calc_ptr, parent_size)
+    fn resolve_calc_value(&self, calc: taffy::CalcHandle, parent_size: f32) -> f32 {
+        self.doc.resolve_calc_value(calc, parent_size)
     }
 
     fn compute_child_layout(
         &mut self,
-        node_id: NodeId,
+        node_id: TNodeId,
         inputs: taffy::tree::LayoutInput,
     ) -> taffy::LayoutOutput {
         if self.is_multicol(node_id) {
@@ -409,11 +417,23 @@ impl LayoutPartialTree for FulgurLayoutTree<'_> {
 }
 
 impl RoundTree for FulgurLayoutTree<'_> {
-    fn get_unrounded_layout(&self, node_id: NodeId) -> taffy::Layout {
+    fn is_out_of_flow(&self, node_id: TNodeId) -> bool {
+        self.doc.is_out_of_flow(node_id)
+    }
+
+    fn hoisted_child_count(&self, node_id: TNodeId) -> usize {
+        self.doc.hoisted_child_count(node_id)
+    }
+
+    fn get_hoisted_child_id(&self, node_id: TNodeId, index: usize) -> TNodeId {
+        self.doc.get_hoisted_child_id(node_id, index)
+    }
+
+    fn get_unrounded_layout(&self, node_id: TNodeId) -> taffy::Layout {
         self.doc.get_unrounded_layout(node_id)
     }
 
-    fn set_final_layout(&mut self, node_id: NodeId, layout: &taffy::Layout) {
+    fn set_final_layout(&mut self, node_id: TNodeId, layout: &taffy::Layout) {
         self.doc.set_final_layout(node_id, layout);
     }
 }
@@ -480,13 +500,13 @@ pub fn resolve_column_layout(
 /// 6. Return the container's total size (`container_w × cursor_y`).
 pub fn compute_multicol_layout(
     tree: &mut FulgurLayoutTree<'_>,
-    node_id: NodeId,
+    node_id: TNodeId,
     inputs: taffy::tree::LayoutInput,
 ) -> taffy::LayoutOutput {
     // 1. MulticolProps
     let Some(props) = tree
         .doc
-        .get_node(usize::from(node_id))
+        .get_node(dom_node_id(node_id))
         .and_then(crate::blitz_adapter::extract_multicol_props)
     else {
         // Dispatcher already matched, but be defensive.
@@ -550,6 +570,10 @@ pub fn compute_multicol_layout(
             width: Some(col_w),
             height: None,
         },
+        known_dimensions_are_definite: Size {
+            width: true,
+            height: false,
+        },
         parent_size: Size {
             width: Some(col_w),
             height: inputs.parent_size.height,
@@ -572,6 +596,10 @@ pub fn compute_multicol_layout(
         known_dimensions: Size {
             width: Some(content_w),
             height: None,
+        },
+        known_dimensions_are_definite: Size {
+            width: true,
+            height: false,
         },
         parent_size: Size {
             width: Some(content_w),
@@ -604,7 +632,7 @@ pub fn compute_multicol_layout(
     // `layout_column_group`).
     let fill = tree
         .column_styles
-        .get(&usize::from(node_id))
+        .get(&dom_node_id(node_id))
         .and_then(|p| p.fill)
         .unwrap_or_default();
 
@@ -624,7 +652,7 @@ pub fn compute_multicol_layout(
     //     line heights. See `docs/plans/2026-05-03-multicol-inline-root-split.md`.
     let is_self_inline_root = tree
         .doc
-        .get_node(usize::from(node_id))
+        .get_node(dom_node_id(node_id))
         .map(|n| {
             n.flags.is_inline_root()
                 && n.element_data()
@@ -661,10 +689,10 @@ pub fn compute_multicol_layout(
     //    math but are NOT forced onto the child's stored layout — we keep
     //    the measured `size.width` so replaced / shrink-to-fit / explicitly
     //    sized children are not stretched to the full track.
-    let segments = partition_children_into_segments(tree.doc, usize::from(node_id));
+    let segments = partition_children_into_segments(&tree.doc, dom_node_id(node_id));
 
     let mut cursor_y: f32 = 0.0;
-    let mut placements: Vec<(NodeId, Point<f32>, Size<f32>)> = Vec::new();
+    let mut placements: Vec<(TNodeId, Point<f32>, Size<f32>)> = Vec::new();
     let mut group_geometries: Vec<ColumnGroupGeometry> = Vec::new();
     for segment in segments {
         match segment {
@@ -727,7 +755,7 @@ pub fn compute_multicol_layout(
     // key lets convert-side code distinguish "layout hook ran but found
     // nothing balanceable" from "hook never ran".
     tree.geometry.insert(
-        usize::from(node_id),
+        dom_node_id(node_id),
         MulticolGeometry {
             groups: group_geometries,
         },
@@ -755,20 +783,10 @@ pub fn compute_multicol_layout(
     let container_h = (cursor_y + inset_top + inset_bottom).max(0.0);
 
     // 7. Container size = width × stacked segment height.
-    taffy::LayoutOutput {
-        size: Size {
-            width: container_w,
-            height: container_h,
-        },
-        content_size: Size {
-            width: container_w,
-            height: container_h,
-        },
-        first_baselines: Point::NONE,
-        top_margin: CollapsibleMarginSet::ZERO,
-        bottom_margin: CollapsibleMarginSet::ZERO,
-        margins_can_collapse_through: false,
-    }
+    taffy::LayoutOutput::from_outer_size(Size {
+        width: container_w,
+        height: container_h,
+    })
 }
 
 /// Case A handler — multicol container that is itself inline-root.
@@ -781,14 +799,14 @@ pub fn compute_multicol_layout(
 /// Task 7).
 ///
 /// Output: a single `ColumnGroupGeometry` whose `paragraph_splits` carry
-/// the per-column line ranges for the container's own NodeId. No
+/// the per-column line ranges for the container's own TNodeId. No
 /// placements are written back to Taffy — `compute_root_layout` populates
 /// the container's outer slot from the returned `LayoutOutput`, and the
 /// container is its own paragraph (no child elements to position).
 #[allow(clippy::too_many_arguments)]
 fn layout_self_inline_root_container(
     tree: &mut FulgurLayoutTree<'_>,
-    node_id: NodeId,
+    node_id: TNodeId,
     container_w: f32,
     col_w: f32,
     gap: f32,
@@ -804,7 +822,7 @@ fn layout_self_inline_root_container(
     let cloned_layout = {
         let node = tree
             .doc
-            .get_node(usize::from(node_id))
+            .get_node(dom_node_id(node_id))
             .expect("Case A predicate guarantees the node exists");
         let elem = node
             .element_data()
@@ -826,12 +844,8 @@ fn layout_self_inline_root_container(
     //    break positions are deterministic given identical `max_advance`,
     //    so Task 7's indices match the ones we record here.
     let mut rebroken = cloned_layout;
+    rebroken.set_alignment(parley::Alignment::default(), parley::AlignmentOptions::default());
     rebroken.break_all_lines(Some(col_w));
-    rebroken.align(
-        Some(col_w),
-        parley::Alignment::default(),
-        parley::AlignmentOptions::default(),
-    );
 
     // fulgur-6q5 Fix 2: when the rebroken layout contains inline-box
     // items (inline images, inline-blocks, replaced atomic inlines),
@@ -847,7 +861,7 @@ fn layout_self_inline_root_container(
         let original_h = {
             let node = tree
                 .doc
-                .get_node(usize::from(node_id))
+                .get_node(dom_node_id(node_id))
                 .expect("Case A predicate guarantees the node exists");
             let elem = node
                 .element_data()
@@ -880,26 +894,16 @@ fn layout_self_inline_root_container(
             paragraph_splits: Vec::new(),
         };
         tree.geometry.insert(
-            usize::from(node_id),
+            dom_node_id(node_id),
             MulticolGeometry {
                 groups: vec![geometry],
             },
         );
         let container_h = (original_h + inset_top + inset_bottom).max(0.0);
-        return taffy::LayoutOutput {
-            size: Size {
-                width: container_w,
-                height: container_h,
-            },
-            content_size: Size {
-                width: container_w,
-                height: container_h,
-            },
-            first_baselines: Point::NONE,
-            top_margin: CollapsibleMarginSet::ZERO,
-            bottom_margin: CollapsibleMarginSet::ZERO,
-            margins_can_collapse_through: false,
-        };
+        return taffy::LayoutOutput::from_outer_size(Size {
+        width: container_w,
+        height: container_h,
+    });
     }
 
     // 3. Per-line heights from the rebroken clone.
@@ -964,7 +968,7 @@ fn layout_self_inline_root_container(
     debug_assert_eq!(column_slices.len(), n as usize);
 
     let paragraph_splits = vec![ParagraphSplitEntry {
-        source_node_id: usize::from(node_id),
+        source_node_id: dom_node_id(node_id),
         column_slices,
     }];
 
@@ -997,11 +1001,11 @@ fn layout_self_inline_root_container(
     };
 
     // 9. Stash the per-container geometry under the container's own
-    //    NodeId, the same key Case B uses. Task 7 looks up by the multicol
-    //    container's NodeId; for Case A the container *is* the source, so
+    //    TNodeId, the same key Case B uses. Task 7 looks up by the multicol
+    //    container's TNodeId; for Case A the container *is* the source, so
     //    `paragraph_splits[0].source_node_id == node_id`.
     tree.geometry.insert(
-        usize::from(node_id),
+        dom_node_id(node_id),
         MulticolGeometry {
             groups: vec![geometry],
         },
@@ -1009,20 +1013,10 @@ fn layout_self_inline_root_container(
 
     let container_h = (max_col_h + inset_top + inset_bottom).max(0.0);
 
-    taffy::LayoutOutput {
-        size: Size {
-            width: container_w,
-            height: container_h,
-        },
-        content_size: Size {
-            width: container_w,
-            height: container_h,
-        },
-        first_baselines: Point::NONE,
-        top_margin: CollapsibleMarginSet::ZERO,
-        bottom_margin: CollapsibleMarginSet::ZERO,
-        margins_can_collapse_through: false,
-    }
+    taffy::LayoutOutput::from_outer_size(Size {
+        width: container_w,
+        height: container_h,
+    })
 }
 
 /// Place `children` into `n` columns of `col_w`, stacking them vertically
@@ -1046,12 +1040,12 @@ fn layout_column_group(
     n: u32,
     avail_h: f32,
     fill: crate::column_css::ColumnFill,
-    children: &[NodeId],
+    children: &[TNodeId],
     y_offset: f32,
     child_inputs: taffy::tree::LayoutInput,
-) -> (Vec<(NodeId, Point<f32>, Size<f32>)>, ColumnGroupGeometry) {
+) -> (Vec<(TNodeId, Point<f32>, Size<f32>)>, ColumnGroupGeometry) {
     // 1. Measure
-    let mut measured: Vec<(NodeId, Size<f32>)> = Vec::with_capacity(children.len());
+    let mut measured: Vec<(TNodeId, Size<f32>)> = Vec::with_capacity(children.len());
     for &child in children {
         let output = tree.compute_child_layout(child, child_inputs);
         measured.push((child, output.size));
@@ -1091,11 +1085,11 @@ fn layout_column_group(
     //    wrap and don't need a manual `break_all_lines`.
     enum DistItem {
         Atomic {
-            id: NodeId,
+            id: TNodeId,
             size: Size<f32>,
         },
         InlineRootSlice {
-            source_id: NodeId,
+            source_id: TNodeId,
             line_range: std::ops::Range<usize>,
             size: Size<f32>,
         },
@@ -1115,7 +1109,7 @@ fn layout_column_group(
     let mut virt_col_idx: u32 = 0;
     let mut virt_col_y: f32 = 0.0;
     for (id, size) in &measured {
-        let id_u: usize = (*id).into();
+        let id_u = dom_node_id(*id);
         // Borrow the post-measure parley layout only for plain paragraph
         // children. The Case B materialiser reconstructs glyph runs, not
         // arbitrary block boxes, so generic inline-root blocks must remain
@@ -1125,7 +1119,7 @@ fn layout_column_group(
             .get_node(id_u)
             .filter(|n| n.flags.is_inline_root())
             .and_then(|n| n.element_data())
-            .filter(|e| e.name.local.as_ref() == "p")
+            .filter(|e| (&*e.name.local) == "p")
             .and_then(|e| e.inline_layout_data.as_ref())
             .map(|tl| &tl.layout);
 
@@ -1204,11 +1198,11 @@ fn layout_column_group(
     }
 
     // 4. Distribute
-    let mut placements: Vec<(NodeId, Point<f32>, Size<f32>)> = Vec::with_capacity(items.len());
+    let mut placements: Vec<(TNodeId, Point<f32>, Size<f32>)> = Vec::with_capacity(items.len());
     // Per-source accumulated slice metadata. `BTreeMap` (not `HashMap`)
     // keeps iteration order deterministic — `paragraph_splits` flows into
     // PDF byte order downstream.
-    let mut placed_slices: BTreeMap<usize, Vec<ColumnLineSlice>> = BTreeMap::new();
+    let mut placed_slices: BTreeMap<NodeId, Vec<ColumnLineSlice>> = BTreeMap::new();
     let mut col_idx: u32 = 0;
     let mut col_y: f32 = 0.0;
     for item in &items {
@@ -1241,7 +1235,7 @@ fn layout_column_group(
                 // Only the first slice owns the Taffy `set_unrounded_layout`
                 // write — that's what surrounding siblings position
                 // against. Later slices feed `paragraph_splits` only.
-                let id_u: usize = (*source_id).into();
+                let id_u = dom_node_id(*source_id);
                 let entry = placed_slices.entry(id_u).or_default();
                 if entry.is_empty() {
                     placements.push((*source_id, location, size));
@@ -1501,7 +1495,7 @@ fn parley_layout_is_glyph_run_only(layout: &parley::Layout<blitz_dom::node::Text
 /// Linear search for the smallest per-column budget (starting from `total / n`
 /// and growing in `avail_h / 20` increments) that fits all children in `n`
 /// columns with no overflow. Bounded to ≤ 20 iterations.
-fn balance_budget(measured: &[(NodeId, Size<f32>)], n: u32, avail_h: f32, total_h: f32) -> f32 {
+fn balance_budget(measured: &[(TNodeId, Size<f32>)], n: u32, avail_h: f32, total_h: f32) -> f32 {
     let ideal = (total_h / n as f32).ceil().max(1.0);
     let step = (avail_h / 20.0).max(1.0);
     let mut budget = ideal;
@@ -1517,7 +1511,7 @@ fn balance_budget(measured: &[(NodeId, Size<f32>)], n: u32, avail_h: f32, total_
 /// Greedy pack: returns true when all children fit into `n` columns of the
 /// given per-column budget. Mirrors the placement loop in
 /// `compute_multicol_layout` but without writing back.
-fn fits_in_n_columns(measured: &[(NodeId, Size<f32>)], n: u32, budget: f32) -> bool {
+fn fits_in_n_columns(measured: &[(TNodeId, Size<f32>)], n: u32, budget: f32) -> bool {
     let mut col_idx: u32 = 0;
     let mut col_y: f32 = 0.0;
     for (_, size) in measured {
@@ -1536,19 +1530,19 @@ fn fits_in_n_columns(measured: &[(NodeId, Size<f32>)], n: u32, budget: f32) -> b
 /// Recursively clear Taffy's layout cache for `node_id` and all its DOM
 /// descendants. Depth is bounded by `MAX_DOM_DEPTH` to match the rest of
 /// the DOM-walking helpers in this module.
-fn clear_subtree_cache(doc: &mut BaseDocument, node_id: usize) {
+fn clear_subtree_cache(doc: &mut BaseDocument, node_id: NodeId) {
     clear_subtree_cache_inner(doc, node_id, 0);
 }
 
-fn clear_subtree_cache_inner(doc: &mut BaseDocument, node_id: usize, depth: usize) {
+fn clear_subtree_cache_inner(doc: &mut BaseDocument, node_id: NodeId, depth: usize) {
     if depth >= crate::MAX_DOM_DEPTH {
         return;
     }
     // Single lookup: clear this node's cache and clone its children in one
     // `get_node_mut`, bailing early when the node is absent.
     let children = if let Some(node) = doc.get_node_mut(node_id) {
-        node.cache.clear();
-        node.children.clone()
+        node.clear_layout_cache();
+        node.children.to_vec()
     } else {
         return;
     };
@@ -1567,10 +1561,10 @@ fn clear_subtree_cache_inner(doc: &mut BaseDocument, node_id: usize, depth: usiz
 /// Updates both `unrounded_layout` and `final_layout` so the downstream
 /// `convert.rs` reader (which goes through `final_layout`) sees the
 /// corrected positions.
-fn propagate_height_delta(doc: &mut BaseDocument, node_id: usize, delta: f32) {
+fn propagate_height_delta(doc: &mut BaseDocument, node_id: NodeId, delta: f32) {
     let mut current = node_id;
     while let Some(parent_id) = doc.get_node(current).and_then(|n| n.parent) {
-        let siblings_after: Vec<usize> = {
+        let siblings_after: Vec<NodeId> = {
             let Some(parent_node) = doc.get_node(parent_id) else {
                 break;
             };
@@ -1581,17 +1575,17 @@ fn propagate_height_delta(doc: &mut BaseDocument, node_id: usize, delta: f32) {
         };
         for sibling in siblings_after {
             if let Some(node) = doc.get_node_mut(sibling) {
-                node.unrounded_layout.location.y += delta;
-                node.final_layout.location.y += delta;
+                node.unrounded_layout_mut().location.y += delta;
+                node.final_layout_mut().location.y += delta;
             }
         }
         if let Some(node) = doc.get_node_mut(parent_id) {
-            node.unrounded_layout.size.height += delta;
-            node.final_layout.size.height += delta;
+            node.unrounded_layout_mut().size.height += delta;
+            node.final_layout_mut().size.height += delta;
             // Invalidate Taffy's cached layout output for this ancestor;
             // we just mutated its size, so a later layout pass must
             // recompute rather than trust the pre-propagation entry.
-            node.cache.clear();
+            node.clear_layout_cache();
         }
         current = parent_id;
     }
@@ -1599,8 +1593,8 @@ fn propagate_height_delta(doc: &mut BaseDocument, node_id: usize, delta: f32) {
 
 /// Walk the tree from the document root collecting every node id whose
 /// style makes it a multicol container. Top-down order.
-fn collect_multicol_node_ids(doc: &BaseDocument) -> Vec<usize> {
-    fn walk(doc: &BaseDocument, id: usize, depth: usize, out: &mut Vec<usize>) {
+fn collect_multicol_node_ids(doc: &BaseDocument) -> Vec<NodeId> {
+    fn walk(doc: &BaseDocument, id: NodeId, depth: usize, out: &mut Vec<NodeId>) {
         if depth >= crate::MAX_DOM_DEPTH {
             return;
         }
@@ -1687,7 +1681,7 @@ mod tests {
 
         // Read back child positions from Taffy storage.
         let mc_ids = collect_multicol_node_ids(&doc);
-        let mc_id = NodeId::from(mc_ids[0]);
+        let mc_id = taffy_node_id(mc_ids[0]);
         let child_count = doc.child_count(mc_id);
         let mut xs_by_child: Vec<f32> = Vec::new();
         for i in 0..child_count {
@@ -1723,7 +1717,7 @@ mod tests {
         crate::blitz_adapter::resolve(&mut doc);
 
         let mc_id_raw = collect_multicol_node_ids(&doc)[0];
-        let mc_node_id = NodeId::from(mc_id_raw);
+        let mc_node_id = taffy_node_id(mc_id_raw);
         let pre_hook_height = doc.get_unrounded_layout(mc_node_id).size.height;
 
         let column_styles = crate::column_css::ColumnStyleTable::new();
@@ -1758,11 +1752,11 @@ mod tests {
         crate::blitz_adapter::resolve(&mut doc);
 
         // Find nodes by element id for readability in the assertion.
-        fn find_by_id(doc: &BaseDocument, id: &str) -> Option<usize> {
-            fn walk(doc: &BaseDocument, node_id: usize, target: &str) -> Option<usize> {
+        fn find_by_id(doc: &BaseDocument, id: &str) -> Option<NodeId> {
+            fn walk(doc: &BaseDocument, node_id: NodeId, target: &str) -> Option<usize> {
                 let node = doc.get_node(node_id)?;
                 if let Some(ed) = node.element_data() {
-                    if let Some(attr_id) = ed.attrs().iter().find(|a| a.name.local.as_ref() == "id")
+                    if let Some(attr_id) = ed.attrs().iter().find(|a| (&*a.name.local) == "id")
                     {
                         if attr_id.value.as_str() == target {
                             return Some(node_id);
@@ -1782,10 +1776,10 @@ mod tests {
         let mc_id = find_by_id(&doc, "mc").expect("multicol node");
         let after_id = find_by_id(&doc, "after").expect("after paragraph");
 
-        let mc_y_before = doc.get_node(mc_id).unwrap().unrounded_layout.location.y;
-        let mc_h_before = doc.get_node(mc_id).unwrap().unrounded_layout.size.height;
+        let mc_y_before = doc.get_node(mc_id).unwrap().unrounded_layout().location.y;
+        let mc_h_before = doc.get_node(mc_id).unwrap().unrounded_layout().size.height;
         let mc_bottom_before = mc_y_before + mc_h_before;
-        let after_y_before = doc.get_node(after_id).unwrap().unrounded_layout.location.y;
+        let after_y_before = doc.get_node(after_id).unwrap().unrounded_layout().location.y;
         // Assert blitz stacked them in order with no overlap. CSS margins
         // can widen the gap, so just require `after` to start at or below
         // multicol's bottom.
@@ -1798,9 +1792,9 @@ mod tests {
         let mut tree = FulgurLayoutTree::new(&mut doc, &column_styles);
         tree.layout_multicol_subtrees();
 
-        let mc_h_after = doc.get_node(mc_id).unwrap().unrounded_layout.size.height;
-        let mc_bottom_after = doc.get_node(mc_id).unwrap().unrounded_layout.location.y + mc_h_after;
-        let after_y_after = doc.get_node(after_id).unwrap().unrounded_layout.location.y;
+        let mc_h_after = doc.get_node(mc_id).unwrap().unrounded_layout().size.height;
+        let mc_bottom_after = doc.get_node(mc_id).unwrap().unrounded_layout().location.y + mc_h_after;
+        let after_y_after = doc.get_node(after_id).unwrap().unrounded_layout().location.y;
 
         // After balance, the multicol is shorter and the sibling below
         // it has moved up by the same delta (propagate_height_delta).
@@ -1954,7 +1948,7 @@ mod tests {
         (0..n)
             .map(|i| {
                 (
-                    NodeId::from(i),
+                    taffy_node_id(i),
                     Size {
                         width: 100.0,
                         height: h,
@@ -2142,11 +2136,11 @@ mod tests {
     /// a non-zero final_layout size. Used for delta-propagation assertions.
     fn node_layouts(doc: &BaseDocument) -> Vec<(usize, f32, f32)> {
         let mut out = Vec::new();
-        fn walk(doc: &BaseDocument, id: usize, out: &mut Vec<(usize, f32, f32)>) {
+        fn walk(doc: &BaseDocument, id: NodeId, out: &mut Vec<(usize, f32, f32)>) {
             let Some(node) = doc.get_node(id) else { return };
-            let sz = node.unrounded_layout.size;
+            let sz = node.unrounded_layout().size;
             if sz.width > 0.0 || sz.height > 0.0 {
-                out.push((id, node.unrounded_layout.location.y, sz.height));
+                out.push((id, node.unrounded_layout().location.y, sz.height));
             }
             for &c in &node.children {
                 walk(doc, c, out);
@@ -2198,7 +2192,7 @@ mod tests {
 
         let before_id = {
             let mut found = None;
-            fn walk(doc: &BaseDocument, id: usize, out: &mut Option<usize>) {
+            fn walk(doc: &BaseDocument, id: NodeId, out: &mut Option<usize>) {
                 if out.is_some() {
                     return;
                 }
@@ -2207,7 +2201,7 @@ mod tests {
                     && ed
                         .attrs()
                         .iter()
-                        .any(|a| a.name.local.as_ref() == "id" && a.value.as_str() == "before")
+                        .any(|a| (&*a.name.local) == "id" && a.value.as_str() == "before")
                 {
                     *out = Some(id);
                     return;
@@ -2220,13 +2214,13 @@ mod tests {
             found.expect("before node")
         };
 
-        let before_y_pre = doc.get_node(before_id).unwrap().unrounded_layout.location.y;
+        let before_y_pre = doc.get_node(before_id).unwrap().unrounded_layout().location.y;
 
         let column_styles = crate::column_css::ColumnStyleTable::new();
         let mut tree = FulgurLayoutTree::new(&mut doc, &column_styles);
         tree.layout_multicol_subtrees();
 
-        let before_y_post = doc.get_node(before_id).unwrap().unrounded_layout.location.y;
+        let before_y_post = doc.get_node(before_id).unwrap().unrounded_layout().location.y;
         assert!(
             (before_y_pre - before_y_post).abs() < 0.01,
             "earlier sibling y should not move: pre={before_y_pre}, post={before_y_post}"
@@ -2389,7 +2383,7 @@ mod tests {
 
         let outer_id = {
             let mut found = None;
-            fn walk(doc: &BaseDocument, id: usize, out: &mut Option<usize>) {
+            fn walk(doc: &BaseDocument, id: NodeId, out: &mut Option<usize>) {
                 if out.is_some() {
                     return;
                 }
@@ -2398,7 +2392,7 @@ mod tests {
                     && ed
                         .attrs()
                         .iter()
-                        .any(|a| a.name.local.as_ref() == "id" && a.value.as_str() == "outer")
+                        .any(|a| (&*a.name.local) == "id" && a.value.as_str() == "outer")
                 {
                     *out = Some(id);
                     return;
@@ -2411,13 +2405,13 @@ mod tests {
             found.expect("outer div")
         };
 
-        let outer_h_pre = doc.get_node(outer_id).unwrap().unrounded_layout.size.height;
+        let outer_h_pre = doc.get_node(outer_id).unwrap().unrounded_layout().size.height;
 
         let column_styles = crate::column_css::ColumnStyleTable::new();
         let mut tree = FulgurLayoutTree::new(&mut doc, &column_styles);
         tree.layout_multicol_subtrees();
 
-        let outer_h_post = doc.get_node(outer_id).unwrap().unrounded_layout.size.height;
+        let outer_h_post = doc.get_node(outer_id).unwrap().unrounded_layout().size.height;
         assert!(
             (outer_h_pre - outer_h_post).abs() > 0.1,
             "the multicol's ancestor should have absorbed the height delta: \
@@ -2447,7 +2441,7 @@ mod tests {
 
         // Sanity: two distinct x positions exist after the refactor.
         let mc_id = collect_multicol_node_ids(&doc)[0];
-        let mc_node_id = NodeId::from(mc_id);
+        let mc_node_id = taffy_node_id(mc_id);
         let child_count = doc.child_count(mc_node_id);
         let mut xs: Vec<f32> = (0..child_count)
             .map(|i| {
@@ -2465,13 +2459,13 @@ mod tests {
 
     /// Find the layout of a child node of the multicol container by its DOM id.
     fn layout_of_id(doc: &BaseDocument, html_id: &str) -> taffy::Layout {
-        fn walk(doc: &BaseDocument, node_id: usize, target: &str) -> Option<usize> {
+        fn walk(doc: &BaseDocument, node_id: NodeId, target: &str) -> Option<usize> {
             let node = doc.get_node(node_id)?;
             if let Some(ed) = node.element_data()
                 && ed
                     .attrs()
                     .iter()
-                    .any(|a| a.name.local.as_ref() == "id" && a.value.as_str() == target)
+                    .any(|a| (&*a.name.local) == "id" && a.value.as_str() == target)
             {
                 return Some(node_id);
             }
@@ -2483,7 +2477,7 @@ mod tests {
             None
         }
         let id = walk(doc, doc.root_element().id, html_id).expect("id not found");
-        doc.get_unrounded_layout(NodeId::from(id))
+        doc.get_unrounded_layout(taffy_node_id(id))
     }
 
     #[test]
@@ -2906,7 +2900,7 @@ mod tests {
         crate::blitz_adapter::resolve(&mut doc);
 
         let mc_id = collect_multicol_node_ids(&doc)[0];
-        let mc_node_id = NodeId::from(mc_id);
+        let mc_node_id = taffy_node_id(mc_id);
 
         let column_styles = crate::column_css::ColumnStyleTable::new();
         let geometry_table = run_pass(&mut doc, &column_styles);
@@ -3494,7 +3488,7 @@ mod tests {
         let children: Vec<(NodeId, Size<f32>)> = (0..10usize)
             .map(|i| {
                 (
-                    NodeId::from(i),
+                    taffy_node_id(i),
                     Size {
                         width: 100.0,
                         height: 0.0,

@@ -1,3 +1,4 @@
+use blitz_dom::NodeId;
 use super::*;
 use super::{inline_root, list_marker, positioned, pseudo};
 use crate::units::F32Units;
@@ -9,7 +10,7 @@ use crate::units::F32Units;
 /// marker). Returns `false` to fall through to the next dispatch stage.
 pub(super) fn try_convert(
     doc: &BaseDocument,
-    node_id: usize,
+    node_id: NodeId,
     ctx: &mut super::ConvertContext<'_>,
     depth: usize,
     out: &mut crate::drawables::Drawables,
@@ -17,7 +18,7 @@ pub(super) fn try_convert(
     let Some(node) = doc.get_node(node_id) else {
         return false;
     };
-    let (width, height) = size_in_pt(node.final_layout.size);
+    let (width, height) = size_in_pt(node.final_layout().size);
 
     // Outside marker (must run before inline-root check).
     if let Some(elem_data) = node.element_data()
@@ -79,8 +80,8 @@ pub(super) fn try_convert(
 
         let line_height = {
             use ::style::values::computed::font::LineHeight;
-            let font_size_pt = styles.clone_font_size().used_size().px().as_px().in_pt();
-            match styles.clone_line_height() {
+            let font_size_pt = styles.slow_clone_font_size().used_size().px().as_px().in_pt();
+            match styles.slow_clone_line_height() {
                 LineHeight::Normal => font_size_pt * DEFAULT_LINE_HEIGHT_RATIO,
                 LineHeight::Number(num) => font_size_pt * num.0,
                 LineHeight::Length(value) => value.0.px().as_px().in_pt(),
@@ -131,10 +132,10 @@ pub(super) fn try_convert(
         let content_box = compute_content_box(node, &style);
 
         let (font_size_pt, line_height) = if let Some(styles) = node.primary_styles() {
-            let fs = styles.clone_font_size().used_size().px().as_px().in_pt();
+            let fs = styles.slow_clone_font_size().used_size().px().as_px().in_pt();
             let lh = {
                 use ::style::values::computed::font::LineHeight;
-                match styles.clone_line_height() {
+                match styles.slow_clone_line_height() {
                     LineHeight::Normal => fs * DEFAULT_LINE_HEIGHT_RATIO,
                     LineHeight::Number(num) => fs * num.0,
                     LineHeight::Length(value) => value.0.px().as_px().in_pt(),
@@ -149,7 +150,7 @@ pub(super) fn try_convert(
         let color = get_text_color(doc, node_id);
 
         let layout_children_guard_inside = node.layout_children.borrow();
-        let children: &[usize] = layout_children_guard_inside
+        let children: &[NodeId] = layout_children_guard_inside
             .as_deref()
             .unwrap_or(&node.children);
 
@@ -348,7 +349,7 @@ fn build_list_item_body(
         let paragraph_opt = inline_root::extract_paragraph(doc, node, ctx, depth, out);
 
         let before_inline = node
-            .before
+            .before()
             .and_then(|id| doc.get_node(id))
             .filter(|p| !pseudo::is_block_pseudo(p))
             .and_then(|p| {
@@ -364,7 +365,7 @@ fn build_list_item_body(
                 img
             });
         let after_inline = node
-            .after
+            .after()
             .and_then(|id| doc.get_node(id))
             .filter(|p| !pseudo::is_block_pseudo(p))
             .and_then(|p| {
@@ -430,13 +431,13 @@ fn build_list_item_body(
             // Inline root with no text and no inline pseudo images — fall
             // through to non-inline-root walk.
             let layout_children_guard_1 = node.layout_children.borrow();
-            let children: &[usize] = layout_children_guard_1.as_deref().unwrap_or(&node.children);
+            let children: &[NodeId] = layout_children_guard_1.as_deref().unwrap_or(&node.children);
             positioned::walk_children_into_drawables(doc, children, ctx, depth, out);
             pseudo::register_pseudo_content(doc, node, ctx, depth, content_box, out);
         }
     } else {
         let layout_children_guard_2 = node.layout_children.borrow();
-        let children: &[usize] = layout_children_guard_2.as_deref().unwrap_or(&node.children);
+        let children: &[NodeId] = layout_children_guard_2.as_deref().unwrap_or(&node.children);
         positioned::walk_children_into_drawables(doc, children, ctx, depth, out);
         pseudo::register_pseudo_content(doc, node, ctx, depth, content_box, out);
     }
@@ -447,13 +448,13 @@ fn build_list_item_body(
 /// `mark` is `Some` only when the caller decided this node has a clip or
 /// opacity scope worth tracking. See [`crate::drawables::Drawables::drawn_since`].
 fn record_li_clip_opacity_descendants(
-    node_id: usize,
+    node_id: NodeId,
     clipping: bool,
     mark: Option<crate::drawables::DrawMark>,
     out: &mut crate::drawables::Drawables,
 ) {
     let Some(mark) = mark else { return };
-    let descendants: Vec<usize> = out
+    let descendants: Vec<NodeId> = out
         .drawn_since(mark)
         .into_iter()
         .filter(|&id| id != node_id)

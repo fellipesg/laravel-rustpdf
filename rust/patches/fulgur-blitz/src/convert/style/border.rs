@@ -12,10 +12,10 @@ pub(super) fn apply_to(style: &mut BlockStyle, ctx: &StyleContext<'_>) {
     // keeps the top color for code that reads a single color.
     let resolve = |c: style::values::computed::Color| absolute_to_rgba(c.resolve_to_absolute(ctx.current_color));
     let colors = [
-        resolve(ctx.styles.clone_border_top_color()),
-        resolve(ctx.styles.clone_border_right_color()),
-        resolve(ctx.styles.clone_border_bottom_color()),
-        resolve(ctx.styles.clone_border_left_color()),
+        resolve(ctx.styles.slow_clone_border_top_color()),
+        resolve(ctx.styles.slow_clone_border_right_color()),
+        resolve(ctx.styles.slow_clone_border_bottom_color()),
+        resolve(ctx.styles.slow_clone_border_left_color()),
     ];
     style.border_color = colors[0];
     style.border_colors = Some(colors);
@@ -27,10 +27,10 @@ pub(super) fn apply_to(style: &mut BlockStyle, ctx: &StyleContext<'_>) {
     let width = ctx.layout.size.width;
     let height = ctx.layout.size.height;
 
-    let tl = ctx.styles.clone_border_top_left_radius();
-    let tr = ctx.styles.clone_border_top_right_radius();
-    let br = ctx.styles.clone_border_bottom_right_radius();
-    let bl = ctx.styles.clone_border_bottom_left_radius();
+    let tl = ctx.styles.slow_clone_border_top_left_radius();
+    let tr = ctx.styles.slow_clone_border_top_right_radius();
+    let br = ctx.styles.slow_clone_border_bottom_right_radius();
+    let bl = ctx.styles.slow_clone_border_bottom_left_radius();
 
     style.border_radii = [
         [
@@ -52,10 +52,10 @@ pub(super) fn apply_to(style: &mut BlockStyle, ctx: &StyleContext<'_>) {
     ];
 
     style.border_styles = [
-        map_border_style(ctx.styles.clone_border_top_style()),
-        map_border_style(ctx.styles.clone_border_right_style()),
-        map_border_style(ctx.styles.clone_border_bottom_style()),
-        map_border_style(ctx.styles.clone_border_left_style()),
+        map_border_style(ctx.styles.slow_clone_border_top_style()),
+        map_border_style(ctx.styles.slow_clone_border_right_style()),
+        map_border_style(ctx.styles.slow_clone_border_bottom_style()),
+        map_border_style(ctx.styles.slow_clone_border_left_style()),
     ];
 }
 

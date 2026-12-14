@@ -4,6 +4,19 @@
 
 pub use fulgur_core::tagging::*;
 
+use blitz_dom::NodeId;
+
+/// Semantic classification of one DOM node. Same as `fulgur_core::tagging::SemanticEntry`, but
+/// `parent` is a (versioned) Blitz [`NodeId`] instead of a `usize`.
+#[derive(Debug, Clone)]
+pub struct SemanticEntry {
+    pub tag: PdfTag,
+    pub parent: Option<NodeId>,
+    /// Alt text for `Figure` nodes (`<img alt="...">`).
+    /// `Some("")` = decorative image; `None` = alt attribute absent.
+    pub alt_text: Option<String>,
+}
+
 /// Map a fulgur-internal [`PdfTag`] to the Krilla [`TagKind`] used when
 /// building the PDF StructTree.
 ///

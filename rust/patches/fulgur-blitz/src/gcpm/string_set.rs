@@ -3,6 +3,8 @@
 //! Manages string-set values extracted from the DOM via `string-set: name content(text)`.
 //! Values are stored with their DOM node IDs for later insertion into the drawable tree.
 
+use blitz_dom::NodeId;
+
 /// A single string-set entry extracted from the DOM.
 #[derive(Debug, Clone)]
 pub struct StringSetEntry {
@@ -11,7 +13,7 @@ pub struct StringSetEntry {
     /// The resolved text value.
     pub value: String,
     /// Blitz DOM node ID, used to position the marker in the drawable tree.
-    pub node_id: usize,
+    pub node_id: NodeId,
 }
 
 /// Stores string-set entries collected during DOM traversal.
@@ -78,13 +80,13 @@ impl Default for StringSetStore {
 /// Without this, indented templates like
 /// `<h1>\n    Chapter 1\n  </h1>` would produce a named string with stray
 /// newlines and indentation.
-pub fn extract_text_content(doc: &blitz_dom::BaseDocument, node_id: usize) -> String {
+pub fn extract_text_content(doc: &blitz_dom::BaseDocument, node_id: NodeId) -> String {
     let mut raw = String::new();
     collect_text(doc, node_id, &mut raw, 0);
     normalize_whitespace(&raw)
 }
 
-fn collect_text(doc: &blitz_dom::BaseDocument, node_id: usize, out: &mut String, depth: usize) {
+fn collect_text(doc: &blitz_dom::BaseDocument, node_id: NodeId, out: &mut String, depth: usize) {
     use crate::MAX_DOM_DEPTH;
 
     if depth >= MAX_DOM_DEPTH {
@@ -98,7 +100,7 @@ fn collect_text(doc: &blitz_dom::BaseDocument, node_id: usize, out: &mut String,
     // string-set target.
     if let Some(elem) = node.element_data() {
         if matches!(
-            elem.name.local.as_ref(),
+            (&*elem.name.local),
             "head" | "script" | "style" | "link" | "meta" | "title" | "noscript"
         ) {
             return;

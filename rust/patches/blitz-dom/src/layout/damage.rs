@@ -1,92 +1,179 @@
-use crate::NON_INCREMENTAL;
-use crate::node::NodeFlags;
-use crate::{BaseDocument, net::ImageHandler, node::BackgroundImageData, util::ImageType};
-use blitz_traits::net::Request;
+use blitz_traits::node_id::NodeId;
+#[cfg(feature = "svg")]
 use markup5ever::local_name;
+use stylo_taffy::CopyStyleGetters;
+
+use crate::net::ResourceHandler;
+use crate::node::NodeFlags;
+use crate::stylo::BlitzNode;
+use crate::tree::NodeTree;
+use crate::{
+    BaseDocument, net::ImageHandler, node::ImageResourceData, node::Status, util::ImageLayerKind,
+};
+use style::matching::StyleChange;
 use style::properties::ComputedValues;
 use style::properties::generated::longhands::position::computed_value::T as Position;
-use style::selector_parser::RestyleDamage;
-use style::servo::url::ComputedUrl;
+use style::selector_parser::{PseudoElement, RestyleDamage};
+use style::shared_lock::StylesheetGuards;
+use style::url::ComputedUrl;
 use style::values::generics::image::Image as StyloImage;
 use style::values::specified::align::AlignFlags;
 use style::values::specified::box_::DisplayInside;
 use style::values::specified::box_::DisplayOutside;
+use thin_vec::ThinVec;
 
-pub(crate) const CONSTRUCT_BOX: RestyleDamage =
-    RestyleDamage::from_bits_retain(0b_0000_0000_0001_0000);
-pub(crate) const CONSTRUCT_FC: RestyleDamage =
-    RestyleDamage::from_bits_retain(0b_0000_0000_0010_0000);
-pub(crate) const CONSTRUCT_DESCENDENT: RestyleDamage =
-    RestyleDamage::from_bits_retain(0b_0000_0000_0100_0000);
+// Blitz-specific damage bits, in increasing order of severity above Servo's
+// `RestyleDamage::RELAYOUT` (0b1111).
 
 pub(crate) const ONLY_RELAYOUT: RestyleDamage =
     RestyleDamage::from_bits_retain(0b_0000_0000_0000_1000);
 
+/// The node's `order` changed: its flex/grid container must re-collect its
+/// `layout_children` (which sorts them). Consumed by the container in
+/// `propagate_damage_flags`, which marks itself `CONSTRUCT_BOX` without
+/// forwarding that further up. Deliberately not part of `ALL_DAMAGE`.
+pub(crate) const REORDER_CHILDREN: RestyleDamage =
+    RestyleDamage::from_bits_retain(0b_0000_0000_0001_0000);
+
+pub(crate) const CONSTRUCT_BOX: RestyleDamage =
+    RestyleDamage::from_bits_retain(0b_0000_0000_0010_0000);
+pub(crate) const CONSTRUCT_FC: RestyleDamage =
+    RestyleDamage::from_bits_retain(0b_0000_0000_0100_0000);
+pub(crate) const CONSTRUCT_DESCENDENT: RestyleDamage =
+    RestyleDamage::from_bits_retain(0b_0000_0000_1000_0000);
+
 pub(crate) const ALL_DAMAGE: RestyleDamage =
-    RestyleDamage::from_bits_retain(0b_0000_0000_0111_1111);
+    RestyleDamage::from_bits_retain(0b_0000_0000_1110_1111);
 
 impl BaseDocument {
-    #[cfg(feature = "incremental")]
-    pub(crate) fn propagate_damage_flags(
-        &mut self,
-        node_id: usize,
-        damage_from_parent: RestyleDamage,
-    ) -> RestyleDamage {
-        let Some(mut damage) = self.nodes[node_id].damage() else {
+    /// Union `RestyleDamage` up the tree and clear the layout caches of every
+    /// node whose subtree needs relayout.
+    ///
+    /// Damage is stored on (styled) DOM nodes, so this pass walks the DOM tree
+    /// (`children` + `::before`/`::after`): `display:contents` nodes and the
+    /// inline descendants of inline roots carry damage but are not layout
+    /// children. Owned anonymous boxes are refreshed through `anonymous_blocks`,
+    /// without revisiting their DOM children. Damage inside an anonymous box
+    /// also invalidates its cache by walking `layout_parent` upward.
+    pub(crate) fn propagate_damage_flags(&mut self, node_id: NodeId) -> RestyleDamage {
+        let own_damage = if let Some(data) = self.nodes[node_id]
+            .try_stylo_element_data_mut()
+            .and_then(|s| s.get_mut())
+        {
+            data.damage
+        } else {
             return RestyleDamage::empty();
         };
-        damage |= damage_from_parent;
+        let mut damage = own_damage;
 
-        let damage_for_children = RestyleDamage::empty();
-        let children = std::mem::take(&mut self.nodes[node_id].children);
-        let layout_children = std::mem::take(self.nodes[node_id].layout_children.get_mut());
-        let use_layout_children = self.nodes[node_id].should_traverse_layout_children();
-        if use_layout_children {
-            let layout_children = layout_children.as_ref().unwrap();
-            for child in layout_children.iter() {
-                damage |= self.propagate_damage_flags(*child, damage_for_children);
-            }
-        } else {
-            for child in children.iter() {
-                damage |= self.propagate_damage_flags(*child, damage_for_children);
-            }
-            if let Some(before_id) = self.nodes[node_id].before {
-                damage |= self.propagate_damage_flags(before_id, damage_for_children);
-            }
-            if let Some(after_id) = self.nodes[node_id].after {
-                damage |= self.propagate_damage_flags(after_id, damage_for_children);
+        // Skip subtrees which contain no damage. Anonymous nodes are never
+        // skipped themselves because damage marking walks the DOM parent
+        // chain, which bypasses anonymous boxes: a damaged node's flagged
+        // ancestors may reach it only through an unflagged anonymous wrapper.
+        {
+            let node = &self.nodes[node_id];
+            if damage.is_empty() && !node.has_damaged_descendants() && !node.is_anonymous() {
+                return RestyleDamage::empty();
             }
         }
 
-        let node = &mut self.nodes[node_id];
+        let mut damage_from_children = RestyleDamage::empty();
+        let children = std::mem::take(&mut self.nodes[node_id].children);
+        for child in children.iter() {
+            damage_from_children |= self.propagate_damage_flags(*child);
+        }
+        if let Some(before_id) = self.nodes[node_id].before() {
+            damage_from_children |= self.propagate_damage_flags(before_id);
+        }
+        if let Some(after_id) = self.nodes[node_id].after() {
+            damage_from_children |= self.propagate_damage_flags(after_id);
+        }
+
+        // A child's `order` changed: this container re-collects (and so re-sorts)
+        // its layout children. Only the direct parent consumes the flag, and the
+        // resulting `CONSTRUCT_BOX` is not forwarded further up: the container's
+        // own box is unchanged, so ancestors need only `RELAYOUT` (always set
+        // alongside `REORDER_CHILDREN`) plus `CONSTRUCT_DESCENDENT` so that a
+        // traversal gated on it still reaches this container.
+        let reorder = damage_from_children.contains(REORDER_CHILDREN)
+            && matches!(
+                self.nodes[node_id].display_constructed_as().inside(),
+                DisplayInside::Flex | DisplayInside::Grid
+            );
+        damage_from_children.remove(REORDER_CHILDREN);
+        damage |= damage_from_children;
 
         // Put children back
-        node.children = children;
-        *node.layout_children.get_mut() = layout_children;
+        self.nodes[node_id].children = children;
 
         if damage.contains(CONSTRUCT_BOX) {
             damage.insert(RestyleDamage::RELAYOUT);
         }
 
         // Compute damage to propagate to parent
-        let damage_for_parent = damage; // & RestyleDamage::RELAYOUT;
+        let mut damage_for_parent = damage; // & RestyleDamage::RELAYOUT;
+
+        if reorder {
+            damage.insert(CONSTRUCT_BOX);
+            damage_for_parent.insert(CONSTRUCT_DESCENDENT);
+        }
+
+        // An inline `<svg>` is rendered from a snapshot of its subtree (with
+        // `currentColor` resolved) taken during box construction, so it must be
+        // rebuilt whenever the style of the `<svg>` or any descendant changes.
+        #[cfg(feature = "svg")]
+        if !damage.is_empty()
+            && self.nodes[node_id]
+                .data
+                .is_element_with_tag_name(&local_name!("svg"))
+        {
+            damage.insert(CONSTRUCT_BOX);
+        }
+
+        // Reconstruction replaces the anonymous boxes with freshly styled ones.
+        if !own_damage.is_empty() && !damage.intersects(CONSTRUCT_BOX | CONSTRUCT_FC) {
+            let anonymous_damage = self.refresh_anonymous_block_styles(node_id);
+            damage |= anonymous_damage;
+            damage_for_parent |= anonymous_damage;
+        }
+
+        let node = &mut self.nodes[node_id];
 
         // If the node or any of it's children have been mutated or their layout styles
         // have changed, then we should clear it's layout cache.
+        let mut invalidate_anonymous_ancestors = false;
         if damage.intersects(ONLY_RELAYOUT | CONSTRUCT_BOX) {
-            node.cache.clear();
-            if let Some(inline_layout) = node
-                .data
-                .downcast_element_mut()
-                .and_then(|el| el.inline_layout_data.as_mut())
-            {
-                inline_layout.content_widths = None;
-            }
+            node.invalidate_layout_cache();
+            invalidate_anonymous_ancestors = true;
             damage.remove(ONLY_RELAYOUT);
         }
 
         // Store damage for current node
         node.set_damage(damage);
+
+        // Anonymous boxes between this node and its nearest element ancestor
+        // are not visited by the DOM walk, so invalidate them here by walking
+        // `layout_parent`. Stop at the first non-anonymous node: elements are
+        // DOM ancestors and clear themselves when RELAYOUT reaches them.
+        //
+        // The chain is always usable: anonymous blocks are only freed by the
+        // reconstruct branch of `resolve_layout_children` (which immediately
+        // re-collects and resets `layout_parent` for every child it visits,
+        // recursing through the fresh anonymous blocks which are born with
+        // `ALL_DAMAGE`) and by node removal (the subtree leaves the document).
+        // So when this pass runs, a node's `layout_parent` chain is either
+        // current or owned by a container which reconstructs this frame. A
+        // stale key for a freed block yields `None` (slab keys are versioned).
+        if invalidate_anonymous_ancestors {
+            let mut current = self.nodes[node_id].layout_parent.get();
+            while let Some(ancestor) = current.and_then(|id| self.nodes.get_mut(id)) {
+                if !ancestor.is_anonymous() {
+                    break;
+                }
+                ancestor.invalidate_layout_cache();
+                current = ancestor.layout_parent.get();
+            }
+        }
 
         // let _is_fc_root = node
         //     .primary_styles()
@@ -108,9 +195,144 @@ impl BaseDocument {
         // Propagate damage to parent
         damage_for_parent
     }
+
+    /// Refresh owned anonymous boxes without revisiting their DOM children.
+    fn refresh_anonymous_block_styles(&mut self, node_id: NodeId) -> RestyleDamage {
+        // Skip owners with no anonymous boxes to refresh.
+        if self.nodes[node_id].anonymous_blocks.is_empty() {
+            return RestyleDamage::empty();
+        }
+
+        // Cascade once from the owner, sharing the result across its anonymous boxes.
+        let style = {
+            let Some(parent_style) = self.nodes[node_id].primary_styles() else {
+                return RestyleDamage::empty();
+            };
+            let read_guard = self.guard.read();
+            let guards = StylesheetGuards::same(&read_guard);
+            self.stylist.style_for_anonymous::<BlitzNode>(
+                &guards,
+                &PseudoElement::ServoAnonymousBox,
+                &parent_style,
+            )
+        };
+
+        // Take the ownership list so we can mutate nodes without copying it.
+        let anonymous_blocks = std::mem::take(&mut self.nodes[node_id].anonymous_blocks);
+        let mut damage_for_parent = RestyleDamage::empty();
+        for &anonymous_id in &anonymous_blocks {
+            let (mut damage, changed) = {
+                // Skip boxes whose node, style data, or previous style is unavailable.
+                let Some(node) = self.nodes.get_mut(anonymous_id) else {
+                    continue;
+                };
+                let Some(mut data) = node.try_stylo_element_data_mut().and_then(|s| s.get_mut())
+                else {
+                    continue;
+                };
+                let Some(old_style) = data.styles.primary.as_ref() else {
+                    continue;
+                };
+
+                // Compute precise damage, retaining the old style allocation if unchanged.
+                let diff = RestyleDamage::compute_style_difference::<BlitzNode>(old_style, &style);
+                let changed = matches!(diff.change, StyleChange::Changed { .. });
+                if changed {
+                    data.styles.primary = Some(style.clone());
+                    data.set_restyled();
+                }
+                (data.damage | diff.damage, changed)
+            };
+
+            // Refresh nested owned boxes unless reconstruction will replace them.
+            if changed && !damage.intersects(CONSTRUCT_BOX | CONSTRUCT_FC) {
+                damage |= self.refresh_anonymous_block_styles(anonymous_id);
+            }
+
+            // Reconstruction also requires relayout; propagate all damage to the owner.
+            if damage.contains(CONSTRUCT_BOX) {
+                damage.insert(RestyleDamage::RELAYOUT);
+            }
+            damage_for_parent |= damage;
+
+            // Invalidate cached layout and consume only the relayout bit.
+            let node = &mut self.nodes[anonymous_id];
+            if damage.intersects(ONLY_RELAYOUT | CONSTRUCT_BOX) {
+                node.invalidate_layout_cache();
+                damage.remove(ONLY_RELAYOUT);
+            }
+
+            // Store remaining damage and mark the ancestor path when needed.
+            node.set_damage(damage);
+            if !damage.is_empty() {
+                node.mark_damaged();
+            }
+        }
+
+        // Restore the ownership list and return the combined damage.
+        self.nodes[node_id].anonymous_blocks = anonymous_blocks;
+        damage_for_parent
+    }
+
+    /// Mark every node in the document with `ALL_DAMAGE` (non-incremental
+    /// mode). Iterates the node slotmap directly rather than walking the tree,
+    /// which is cheaper and also reaches pseudo-elements and anonymous boxes
+    /// without special-casing them. Detached nodes get marked too, which is
+    /// harmless: they are reconstructed on re-attachment anyway.
+    pub(crate) fn mark_all_damaged(&mut self) {
+        for (_, node) in self.nodes.iter_mut() {
+            node.insert_damage(ALL_DAMAGE);
+        }
+    }
+
+    /// Clear damage and the `damaged_descendants`/`dirty_descendants` flags
+    /// on all nodes which may carry them, using the `damaged_descendants`
+    /// flags to skip clean subtrees (mirroring `propagate_damage_flags`).
+    ///
+    /// Every node is visited exactly once: DOM nodes through their parent's
+    /// `children`, pseudo-elements through their owner's `before`/`after`,
+    /// anonymous boxes through their owner's `anonymous_blocks`. An anonymous
+    /// box's `children` are DOM nodes already reached through its owner, so
+    /// they are not recursed into.
+    pub(crate) fn clear_damage_and_dirty_flags(&mut self, node_id: NodeId) {
+        // Anonymous boxes can be freed during construction while still
+        // listed in their owner's `anonymous_blocks`.
+        let Some(node) = self.nodes.get_mut(node_id) else {
+            return;
+        };
+        let is_anonymous = node.is_anonymous();
+        let has_damage = node.damage().is_some_and(|d| !d.is_empty());
+        if !has_damage && !node.has_damaged_descendants() && !is_anonymous {
+            return;
+        }
+        let anonymous_blocks = std::mem::take(&mut node.anonymous_blocks);
+        let children = std::mem::take(&mut node.children);
+        let (before, after) = (node.before(), node.after());
+
+        for anon_id in anonymous_blocks.iter() {
+            self.clear_damage_and_dirty_flags(*anon_id);
+        }
+        if !is_anonymous {
+            for child in children.iter() {
+                self.clear_damage_and_dirty_flags(*child);
+            }
+        }
+        if let Some(before_id) = before {
+            self.clear_damage_and_dirty_flags(before_id);
+        }
+        if let Some(after_id) = after {
+            self.clear_damage_and_dirty_flags(after_id);
+        }
+
+        let node = &mut self.nodes[node_id];
+        node.anonymous_blocks = anonymous_blocks;
+        node.children = children;
+        node.clear_damage_mut();
+        node.unset_damaged_descendants();
+        node.unset_dirty_descendants();
+    }
 }
 
-// #[cfg(feature = "incremental")]
 // fn is_fc_root(style: &ComputedValues) -> bool {
 //     let display = style.clone_display();
 //     let display_inside = display.inside();
@@ -146,6 +368,8 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
         if old_box.display != new_box.display
             || old_box.float != new_box.float
             || old_box.position != new_box.position
+            || old_box.contain != new_box.contain
+            || old.clone_visibility() != new.clone_visibility()
         {
             return true;
         }
@@ -158,7 +382,7 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
             && new_box.display.inside() == DisplayInside::Flow
         {
             let alignment_establishes_new_block_formatting_context = |style: &ComputedValues| {
-                style.get_position().align_content.0.primary() != AlignFlags::NORMAL
+                style.get_position().align_content.primary() != AlignFlags::NORMAL
             };
 
             let old_column = old.get_column();
@@ -185,11 +409,7 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
             }
         }
 
-        if new.is_pseudo_style() && old.get_counters().content != new.get_counters().content {
-            return true;
-        }
-
-        false
+        new.is_pseudo_style() && old.get_counters().content != new.get_counters().content
     };
 
     let text_shaping_needs_recollect = || {
@@ -201,19 +421,33 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
 
         let old_text = old.get_inherited_text();
         let new_text = new.get_inherited_text();
-        if !std::ptr::eq(old_text, new_text)
+        !std::ptr::eq(old_text, new_text)
             && (old_text.white_space_collapse != new_text.white_space_collapse
                 || old_text.text_transform != new_text.text_transform
                 || old_text.word_break != new_text.word_break
+                || old_text.line_break != new_text.line_break
                 || old_text.overflow_wrap != new_text.overflow_wrap
                 || old_text.letter_spacing != new_text.letter_spacing
                 || old_text.word_spacing != new_text.word_spacing
                 || old_text.text_rendering != new_text.text_rendering)
-        {
-            return true;
-        }
+    };
 
-        false
+    // Table layout bakes the sizes of the table and its internal boxes into the table
+    // context when the table is constructed.
+    let table_needs_rebuild = || {
+        matches!(
+            new.get_box().display.inside(),
+            DisplayInside::Table
+                | DisplayInside::TableRowGroup
+                | DisplayInside::TableColumn
+                | DisplayInside::TableColumnGroup
+                | DisplayInside::TableHeaderGroup
+                | DisplayInside::TableFooterGroup
+                | DisplayInside::TableRow
+                | DisplayInside::TableCell
+        ) && (old.get_position() != new.get_position()
+            || old.get_padding() != new.get_padding()
+            || old.get_border() != new.get_border())
     };
 
     #[allow(
@@ -224,12 +458,37 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
         ALL_DAMAGE
     } else if text_shaping_needs_recollect() {
         ALL_DAMAGE
+    } else if table_needs_rebuild() {
+        ALL_DAMAGE
+    } else if old.get_position().order != new.get_position().order
+        // `position` is unchanged here (else the box tree would be rebuilt), so
+        // checking the new style suffices. Out-of-flow children are not flex/grid
+        // items: `Node::order()` keys them as 0 regardless of `order`.
+        && !matches!(
+            new.get_box().position,
+            Position::Absolute | Position::Fixed
+        )
+    {
+        RestyleDamage::RELAYOUT | REORDER_CHILDREN
     } else {
         // This element needs to be laid out again, but does not have any damage to
         // its box. In the future, we will distinguish between types of damage to the
         // fragment as well.
         RestyleDamage::RELAYOUT
     }
+}
+
+/// Stable-sort a flex/grid container's freshly constructed `layout_children`
+/// (in document order) by `order`. Skips the sort when every child has the
+/// default `order` (0).
+pub(crate) fn sort_layout_children_by_order(
+    nodes: &NodeTree,
+    layout_children: &mut ThinVec<NodeId>,
+) {
+    if layout_children.iter().all(|id| nodes[*id].order() == 0) {
+        return;
+    }
+    layout_children.sort_by_cached_key(|id| nodes[*id].order());
 }
 
 impl BaseDocument {
@@ -239,206 +498,147 @@ impl BaseDocument {
         let font_ctx = &self.font_ctx;
         let layout_ctx = &mut self.layout_ctx;
 
+        let mut anon_nodes = Vec::new();
+
         for (_, node) in self.nodes.iter_mut() {
             if !(node.flags.contains(NodeFlags::IS_IN_DOCUMENT)) {
                 continue;
             }
+
             let Some(element) = node.data.downcast_element_mut() else {
                 continue;
             };
 
             if element.inline_layout_data.is_some() {
-                node.insert_damage(ALL_DAMAGE);
+                if node.is_anonymous() {
+                    anon_nodes.push(node.id);
+                } else {
+                    node.insert_damage(ALL_DAMAGE);
+                }
             } else if let Some(input) = element.text_input_data_mut() {
-                input.editor.set_scale(scale);
-                let mut font_ctx = font_ctx.lock().unwrap();
-                input.editor.refresh_layout(&mut font_ctx, layout_ctx);
+                input.set_scale(scale);
+                // A textarea's text is laid out again once layout knows its width.
+                if !input.is_multiline {
+                    let mut font_ctx = font_ctx.lock().unwrap();
+                    input.editor.refresh_layout(&mut font_ctx, layout_ctx);
+                }
                 node.insert_damage(ONLY_RELAYOUT);
+            }
+        }
+
+        for node_id in anon_nodes {
+            if let Some(parent_id) = *(self.nodes[node_id].layout_parent.get_mut()) {
+                self.nodes[parent_id].insert_damage(ALL_DAMAGE);
             }
         }
     }
 
-    /// Walk the whole tree, converting styles to layout
-    pub fn flush_styles_to_layout(&mut self, node_id: usize) {
+    /// Flush the image layers of nodes whose style changed during the last
+    /// style traversal (or whose pseudo-element boxes were (re)constructed).
+    pub(crate) fn flush_pending_style_images(&mut self) {
+        let mut pending = std::mem::take(&mut self.pending_style_image_nodes);
+        pending.sort_unstable();
+        pending.dedup();
+        for node_id in pending {
+            // Anonymous boxes (including pseudo-elements) can be removed from
+            // the slab between queueing and flushing; skip stale IDs.
+            if !self.nodes.contains_key(node_id) {
+                continue;
+            }
+            self.flush_image_layers_from_style(node_id, ImageLayerKind::Background);
+            self.flush_image_layers_from_style(node_id, ImageLayerKind::Mask);
+        }
+    }
+
+    /// Flush a CSS image layer list (`background-image` or `mask-image`) from style
+    /// to dedicated storage on the node, fetching any images which are not yet loaded.
+    fn flush_image_layers_from_style(&mut self, node_id: NodeId, kind: ImageLayerKind) {
         let doc_id = self.id();
-
-        // Child of a container that lays its floats out as a flex row (`construct::float_row_of`)?
-        let in_float_row = self.nodes[node_id]
-            .layout_parent
-            .get()
-            .is_some_and(|parent_id| self.nodes[parent_id].flags.is_float_row());
-
-        let display = {
-            let node = self.nodes.get_mut(node_id).unwrap();
-            let _damage = node.damage().unwrap_or(ALL_DAMAGE);
-            let stylo_element_data = node.stylo_element_data.borrow();
+        let node = self.nodes.get_mut(node_id).unwrap();
+        // Clone the primary style `Arc` into an owned value so the immutable
+        // borrow of `node` (held by the stylo element data guard) is released
+        // before we take a mutable borrow of `node.data` below.
+        let style = {
+            let stylo_element_data = node.try_stylo_element_data().and_then(|s| s.get());
             let primary_styles = stylo_element_data
                 .as_ref()
                 .and_then(|data| data.styles.get_primary());
-
             let Some(style) = primary_styles else {
                 return;
             };
-
-            // if damage.intersects(RestyleDamage::RELAYOUT | CONSTRUCT_BOX) {
-            node.style = stylo_taffy::to_taffy_style(style);
-            // A row group (or row) whose children are not rows (or cells), or that is not inside
-            // a table at all, gets an anonymous row and ONE anonymous cell around its consecutive
-            // children (CSS 2.1 17.2.1): they stack like blocks in that cell. Taffy has no such
-            // display and its fallback laid the children out side by side, each as a column (the
-            // package cards of the real-world previews). The table builder (`build_table_context`)
-            // reads the real rows and groups from the stylo style, not from this one.
-            if matches!(
-                style.clone_display().inside(),
-                style::values::specified::box_::DisplayInside::TableRowGroup
-                    | style::values::specified::box_::DisplayInside::TableHeaderGroup
-                    | style::values::specified::box_::DisplayInside::TableFooterGroup
-            ) {
-                node.style.display = taffy::Display::Block;
-                // A row group has no margin, border or padding (CSS 2.1 17.5.1; Chrome wraps it in an
-                // anonymous table and ignores all three: the cards' `padding: 25px` is not applied).
-                node.style.padding = taffy::style_helpers::zero();
-                node.style.border = taffy::style_helpers::zero();
-                node.style.margin = taffy::style_helpers::zero();
-            }
-            // Float shim: a block whose children are floats and in-flow content on one line is a flex
-            // row (left floats, the content filling the rest, right floats). Floats keep their size
-            // (`float` boxes shrink-wrap, they do not shrink with the line).
-            if node.flags.is_float_row() {
-                node.style.display = taffy::Display::Flex;
-                node.style.flex_direction = taffy::FlexDirection::Row;
-                node.style.flex_wrap = taffy::FlexWrap::NoWrap;
-                node.style.align_items = Some(taffy::AlignItems::FlexStart);
-                node.style.align_content = None;
-                node.style.justify_content = None;
-            }
-            if in_float_row {
-                if node.flags.contains(NodeFlags::FLOAT_ROW_FLOAT) {
-                    node.style.flex_grow = 0.0;
-                    node.style.flex_shrink = 0.0;
-                    // Browsers size a checkbox / radio as a border box (`width: 20px` is 20px wide); Blitz's
-                    // `input` rule (1px border, 2px padding) made a floated `width: 20px` one 26px wide.
-                    let is_check = node.data.downcast_element().is_some_and(|el| {
-                        el.name.local == local_name!("input")
-                            && matches!(el.attr(local_name!("type")), Some("checkbox" | "radio"))
-                    });
-                    if is_check {
-                        node.style.box_sizing = taffy::BoxSizing::BorderBox;
-                    }
-                } else if node.flags.contains(NodeFlags::FLOAT_ROW_FILL) {
-                    // A block with its own `width` keeps it, as it would next to a float.
-                    if node.style.size.width.tag() == taffy::CompactLength::AUTO_TAG {
-                        node.style.flex_grow = 1.0;
-                    }
-                    node.style.flex_shrink = 1.0;
-                }
-            }
-            node.display_constructed_as = style.clone_display();
-            // }
-
-            // Flush background image from style to dedicated storage on the node
-            // TODO: handle multiple background images
-            if let Some(elem) = node.data.downcast_element_mut() {
-                let style_bgs = &style.get_background().background_image.0;
-                let elem_bgs = &mut elem.background_images;
-
-                let len = style_bgs.len();
-                elem_bgs.resize_with(len, || None);
-
-                for idx in 0..len {
-                    let background_image = &style_bgs[idx];
-                    let new_bg_image = match background_image {
-                        StyloImage::Url(ComputedUrl::Valid(new_url)) => {
-                            let old_bg_image = elem_bgs[idx].as_ref();
-                            let old_bg_image_url = old_bg_image.map(|data| &data.url);
-                            if old_bg_image_url.is_some_and(|old_url| **new_url == **old_url) {
-                                break;
-                            }
-
-                            self.net_provider.fetch(
-                                doc_id,
-                                Request::get((**new_url).clone()),
-                                Box::new(ImageHandler::new(node_id, ImageType::Background(idx))),
-                            );
-
-                            let bg_image_data = BackgroundImageData::new(new_url.clone());
-                            Some(bg_image_data)
-                        }
-                        _ => None,
-                    };
-
-                    // Element will always exist due to resize_with above
-                    elem_bgs[idx] = new_bg_image;
-                }
-            }
-
-            // In non-incremental mode we unconditionally clear the Taffy cache.
-            // In incremental mode this is handled as part of damage propagation.
-            if NON_INCREMENTAL {
-                node.cache.clear();
-                if let Some(inline_layout) = node
-                    .data
-                    .downcast_element_mut()
-                    .and_then(|el| el.inline_layout_data.as_mut())
-                {
-                    inline_layout.content_widths = None;
-                }
-            }
-
-            node.style.display
+            style.clone()
+        };
+        let Some(elem) = node.data.downcast_element_mut() else {
+            return;
         };
 
-        // If the node has children, then take those children and...
-        let children = self.nodes[node_id].layout_children.borrow_mut().take();
-        if let Some(mut children) = children {
-            // Recursively call flush_styles_to_layout on each child
-            for child in children.iter() {
-                self.flush_styles_to_layout(*child);
-            }
+        let (style_images, elem_images) = match kind {
+            ImageLayerKind::Background => (
+                &style.get_background().background_image.0,
+                &mut elem.background_images,
+            ),
+            ImageLayerKind::Mask => (&style.get_svg().mask_image.0, &mut elem.mask_images),
+        };
 
-            // If the node is a Flexbox or Grid node then sort by css order property
-            if matches!(display, taffy::Display::Flex | taffy::Display::Grid) {
-                children.sort_by(|left, right| {
-                    let left_node = self.nodes.get(*left).unwrap();
-                    let right_node = self.nodes.get(*right).unwrap();
-                    left_node.order().cmp(&right_node.order())
-                });
-            }
+        let len = style_images.len();
+        elem_images.resize(len, None);
 
-            // Put children back
-            *self.nodes[node_id].layout_children.borrow_mut() = Some(children);
+        for idx in 0..len {
+            let style_image = &style_images[idx];
+            let new_image = match style_image {
+                StyloImage::Url(ComputedUrl::Valid(new_url)) => {
+                    let old_image = elem_images[idx].as_ref();
+                    let old_image_url = old_image.map(|data| &data.url);
+                    if old_image_url.is_some_and(|old_url| **new_url == **old_url) {
+                        continue;
+                    }
 
-            // Sort paint_children in place
-            self.nodes[node_id]
-                .paint_children
-                .borrow_mut()
-                .as_mut()
-                .unwrap()
-                .sort_by(|left, right| {
-                    let left_node = self.nodes.get(*left).unwrap();
-                    let right_node = self.nodes.get(*right).unwrap();
-                    left_node
-                        .z_index()
-                        .cmp(&right_node.z_index())
-                        .then_with(|| {
-                            fn position_to_order(pos: Position) -> u8 {
-                                match pos {
-                                    Position::Static | Position::Relative | Position::Sticky => 0,
-                                    Position::Absolute | Position::Fixed => 1,
-                                }
-                            }
-                            let left_position = left_node
-                                .primary_styles()
-                                .map(|s| position_to_order(s.clone_position()))
-                                .unwrap_or(0);
-                            let right_position = right_node
-                                .primary_styles()
-                                .map(|s| position_to_order(s.clone_position()))
-                                .unwrap_or(0);
-
-                            left_position.cmp(&right_position)
+                    // Check cache first
+                    let url_str = new_url.as_str();
+                    if let Some(cached_image) = self.image_cache.get(url_str) {
+                        #[cfg(feature = "tracing")]
+                        tracing::info!("Loading image {url_str} from cache");
+                        Some(ImageResourceData {
+                            url: new_url.clone(),
+                            status: Status::Ok,
+                            image: cached_image.clone(),
                         })
-                })
+                    } else if let Some(waiting_list) = self.pending_images.get_mut(url_str) {
+                        // Image is already being fetched, queue this node
+                        #[cfg(feature = "tracing")]
+                        tracing::info!("Image {url_str} already pending, queueing node {node_id}");
+                        waiting_list.push((node_id, kind.image_type(idx)));
+                        Some(ImageResourceData::new(new_url.clone()))
+                    } else {
+                        // Start fetch and track as pending
+                        #[cfg(feature = "tracing")]
+                        tracing::info!("Fetching image {url_str}");
+                        self.pending_images
+                            .insert(url_str.to_string(), vec![(node_id, kind.image_type(idx))]);
+
+                        self.net_provider.fetch(
+                            doc_id,
+                            crate::net::stamped_request(
+                                (**new_url).clone(),
+                                self.abort_signal.as_ref(),
+                            ),
+                            ResourceHandler::boxed(
+                                self.tx.clone(),
+                                doc_id,
+                                None, // Don't pass node_id, we'll handle via pending_images
+                                self.shell_provider.clone(),
+                                ImageHandler::new(kind.image_type(idx), self.font_ctx.clone()),
+                            ),
+                        );
+
+                        Some(ImageResourceData::new(new_url.clone()))
+                    }
+                }
+                _ => None,
+            };
+
+            // Element will always exist due to resize_with above
+            elem_images[idx] = new_image;
         }
     }
 }

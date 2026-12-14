@@ -5,6 +5,7 @@
 //! assigned each DOM element a page) and consumed by pass 2 via the
 //! resolver helpers below.
 
+use blitz_dom::NodeId;
 use crate::gcpm::counter::{format_counter, format_counter_chain};
 use crate::gcpm::{CounterStyle, TargetTextKind};
 use crate::pagination_layout::PaginationGeometryTable;
@@ -214,7 +215,7 @@ fn compute_first_letter(text: &str) -> String {
 /// the first fragment in the node's pagination geometry. Returns
 /// `None` if the node has no fragments (out-of-flow nodes the
 /// fragmenter skipped, or non-laid-out subtrees).
-pub fn page_for_node(geometry: &PaginationGeometryTable, node_id: usize) -> Option<u32> {
+pub fn page_for_node(geometry: &PaginationGeometryTable, node_id: NodeId) -> Option<u32> {
     geometry
         .get(&node_id)
         .and_then(|g| g.fragments.first())

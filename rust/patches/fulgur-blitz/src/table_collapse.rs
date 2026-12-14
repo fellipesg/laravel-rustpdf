@@ -23,6 +23,7 @@
 //! edge; `<col>` borders and `border-radius` are not
 //! considered.
 
+use blitz_dom::NodeId;
 use blitz_html::HtmlDocument;
 use style::computed_values::border_collapse::T as Collapse;
 use style::values::specified::BorderStyle as BS;
@@ -45,24 +46,24 @@ type Sides = [Option<Edge>; 4];
 /// Rewrite every not yet handled `border-collapse: collapse` table of `doc`. Returns `true` when
 /// something changed, so the caller lays the document out again.
 pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
-    let tables: Vec<usize> = doc
+    let tables: Vec<NodeId> = doc
         .tree()
         .iter()
         .filter(|(_, node)| {
             node.element_data().is_some_and(|e| {
-                e.name.local.as_ref() == "table"
+                (&*e.name.local) == "table"
                     && crate::blitz_adapter::get_attr(e, MARKER).is_none()
             }) && node
                 .primary_styles()
-                .is_some_and(|s| s.clone_border_collapse() == Collapse::Collapse)
+                .is_some_and(|s| s.slow_clone_border_collapse() == Collapse::Collapse)
         })
         .map(|(id, _)| id)
         .collect();
     if tables.is_empty() {
         return false;
     }
-    let mut edits: Vec<(usize, String)> = Vec::new();
-    let mut marked: Vec<usize> = Vec::new();
+    let mut edits: Vec<(NodeId, String)> = Vec::new();
+    let mut marked: Vec<NodeId> = Vec::new();
     for table in tables {
         let before = edits.len();
         plan_table(doc, table, &mut edits);
@@ -93,11 +94,11 @@ pub(crate) fn apply(doc: &mut HtmlDocument) -> bool {
     true
 }
 
-fn read_sides(doc: &HtmlDocument, id: usize) -> Sides {
+fn read_sides(doc: &HtmlDocument, id: NodeId) -> Sides {
     let Some(s) = doc.get_node(id).and_then(|n| n.primary_styles()) else {
         return [None; 4];
     };
-    let cur = s.clone_color();
+    let cur = s.slow_clone_color();
     let one = |style: BS, width: f32, color: style::values::computed::Color| {
         // `none` computes to a width of 0; `hidden` must survive to win conflicts.
         (style == BS::Hidden || (style != BS::None && width > 0.0)).then(|| Edge {
@@ -107,10 +108,10 @@ fn read_sides(doc: &HtmlDocument, id: usize) -> Sides {
         })
     };
     [
-        one(s.clone_border_top_style(), s.clone_border_top_width().to_f32_px(), s.clone_border_top_color()),
-        one(s.clone_border_right_style(), s.clone_border_right_width().to_f32_px(), s.clone_border_right_color()),
-        one(s.clone_border_bottom_style(), s.clone_border_bottom_width().to_f32_px(), s.clone_border_bottom_color()),
-        one(s.clone_border_left_style(), s.clone_border_left_width().to_f32_px(), s.clone_border_left_color()),
+        one(s.slow_clone_border_top_style(), s.slow_clone_border_top_width().0.to_f32_px(), s.slow_clone_border_top_color()),
+        one(s.slow_clone_border_right_style(), s.slow_clone_border_right_width().0.to_f32_px(), s.slow_clone_border_right_color()),
+        one(s.slow_clone_border_bottom_style(), s.slow_clone_border_bottom_width().0.to_f32_px(), s.slow_clone_border_bottom_color()),
+        one(s.slow_clone_border_left_style(), s.slow_clone_border_left_width().0.to_f32_px(), s.slow_clone_border_left_color()),
     ]
 }
 
@@ -154,12 +155,12 @@ fn resolve(candidates: impl IntoIterator<Item = Option<Edge>>) -> Option<Edge> {
     best
 }
 
-fn display_inside(doc: &HtmlDocument, id: usize) -> Option<DisplayInside> {
-    doc.get_node(id)?.primary_styles().map(|s| s.clone_display().inside())
+fn display_inside(doc: &HtmlDocument, id: NodeId) -> Option<DisplayInside> {
+    doc.get_node(id)?.primary_styles().map(|s| s.slow_clone_display().inside())
 }
 
 struct Cell {
-    id: usize,
+    id: NodeId,
     row: usize,
     /// One past the last row the cell covers (`rowspan`).
     r1: usize,
@@ -169,22 +170,22 @@ struct Cell {
 }
 
 struct Row {
-    id: usize,
+    id: NodeId,
     group: Option<usize>,
     sides: Sides,
 }
 
-fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>) {
+fn plan_table(doc: &HtmlDocument, table: NodeId, edits: &mut Vec<(NodeId, String)>) {
     let Some(node) = doc.get_node(table) else { return };
     let mut rows: Vec<Row> = Vec::new();
-    let mut groups: Vec<(usize, Sides)> = Vec::new();
+    let mut groups: Vec<(NodeId, Sides)> = Vec::new();
     let mut cells: Vec<Cell> = Vec::new();
 
     // Slots of 0-based row `r` taken by a `rowspan` cell of an earlier row (HTML occupied-slot matrix).
     let mut occupied: Vec<Vec<bool>> = Vec::new();
     // `group_end`: one past the last row of the row group (a `rowspan` never leaves it).
     let add_row = |doc: &HtmlDocument,
-                   row_id: usize,
+                   row_id: NodeId,
                    group: Option<usize>,
                    group_end: usize,
                    rows: &mut Vec<Row>,
@@ -227,7 +228,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
         }
     };
     // Rows directly under the table share one implicit group that ends with the last row.
-    let is_row = |doc: &HtmlDocument, id: usize| display_inside(doc, id) == Some(DisplayInside::TableRow);
+    let is_row = |doc: &HtmlDocument, id: NodeId| display_inside(doc, id) == Some(DisplayInside::TableRow);
     let loose_rows = node.children.iter().filter(|&&c| is_row(doc, c)).count();
     let group_rows: usize = node
         .children
@@ -242,7 +243,7 @@ fn plan_table(doc: &HtmlDocument, table: usize, edits: &mut Vec<(usize, String)>
             Some(DisplayInside::TableRowGroup | DisplayInside::TableHeaderGroup | DisplayInside::TableFooterGroup) => {
                 groups.push((child, read_sides(doc, child)));
                 let g = groups.len() - 1;
-                let members: Vec<usize> = doc
+                let members: Vec<NodeId> = doc
                     .get_node(child)
                     .map(|n| n.children.iter().copied().filter(|&r| is_row(doc, r)).collect())
                     .unwrap_or_default();
@@ -444,10 +445,10 @@ mod tests {
         let (_, n) = doc
             .tree()
             .iter()
-            .filter(|(_, n)| n.element_data().is_some_and(|e| e.name.local.as_ref() == tag))
+            .filter(|(_, n)| n.element_data().is_some_and(|e| (&*e.name.local) == tag))
             .nth(nth)
             .unwrap();
-        let b = n.final_layout.border;
+        let b = n.final_layout().border;
         [b.top, b.right, b.bottom, b.left]
     }
 

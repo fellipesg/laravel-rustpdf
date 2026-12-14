@@ -25,13 +25,13 @@ pub(super) struct StyleContext<'a> {
 
 /// Extract visual style (background, borders, padding, background-image) from a node.
 pub(super) fn extract_block_style(node: &Node, assets: Option<&AssetBundle>) -> BlockStyle {
-    let layout = node.final_layout;
+    let layout = node.final_layout();
     let mut style = BlockStyle::default();
     box_metrics::apply_to(&mut style, &layout);
 
     // Extract colors from computed styles
     if let Some(styles) = node.primary_styles() {
-        let current_color = styles.clone_color();
+        let current_color = styles.slow_clone_color();
         let ctx = StyleContext {
             styles: &styles,
             current_color: &current_color,

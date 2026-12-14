@@ -33,26 +33,27 @@ These crates are licensed under the Mozilla Public License 2.0 (https://www.mozi
 
 | Crate | Version |
 | --- | --- |
-| stylo | 0.8.0 |
-| stylo_atoms | 0.8.0 |
-| stylo_config | 0.8.0 |
-| stylo_derive | 0.8.0 |
-| stylo_dom | 0.8.0 |
-| stylo_static_prefs | 0.8.0 |
-| stylo_traits | 0.8.0 |
-| selectors | 0.32.0 |
-| cssparser | 0.35.0 and 0.37.0 |
-| cssparser-macros | 0.6.1 and 0.7.1 |
+| stylo | 0.25.0 |
+| stylo_atoms | 0.25.0 |
+| stylo_derive | 0.25.0 |
+| stylo_dom | 0.25.0 |
+| stylo_static_prefs | 0.25.0 |
+| stylo_traits | 0.25.0 |
+| selectors | 0.43.0 |
+| cssparser | 0.38.0 |
+| cssparser-macros | 0.7.1 |
 | app_units | 0.7.8 |
 | dtoa-short | 0.3.5 |
-| to_shmem | 0.2.0 |
-| to_shmem_derive | 0.1.0 |
+| to_shmem | 0.8.0 |
+| to_shmem_derive | 0.3.0 |
 | uluru | 3.1.0 |
 
 Source: `https://crates.io/crates/<name>` (for example https://crates.io/crates/stylo). MPL-2.0 applies to those files only; it does not extend to the rest of htmlpdf.
 
-(`stylo_taffy` 0.2.0 is "MIT OR Apache-2.0 OR MPL-2.0" and is used under MIT.)
+(`stylo_taffy` 0.3.0-beta.7 is "MIT OR Apache-2.0 OR MPL-2.0" and is used under MIT.)
 
-## fulgur-blitz (patched, vendored)
+## fulgur-blitz and blitz-dom (patched, vendored)
 
-`fulgur-blitz` 0.41.0 (MIT OR Apache-2.0) is vendored in `patches/fulgur-blitz/` with htmlpdf's modifications and wired in through `[patch.crates-io]` in `Cargo.toml`. Its licence applies to those files; the modifications are offered under the same terms. Upstream source and licence: https://crates.io/crates/fulgur-blitz.
+`fulgur-blitz` 0.41.0 (MIT OR Apache-2.0) and `blitz-dom` 0.3.0-beta.7 (MIT OR Apache-2.0) are vendored in `patches/fulgur-blitz/` and `patches/blitz-dom/` with htmlpdf's modifications (`patches/*.diff` against the published crates; `patches/README.md` lists every change) and wired in through `[patch.crates-io]` in `Cargo.toml`. Their licences apply to those files; the modifications are offered under the same terms. Upstream source and licences: https://crates.io/crates/fulgur-blitz and https://crates.io/crates/blitz-dom. `blitz-html`, `blitz-traits` and `stylo_taffy` (0.3.0-beta.7), `taffy` 0.16.1 and `parley` 0.14.0 are used unmodified from crates.io. Blitz 0.3 is a pre-release (beta); the Blitz crates are pinned exactly.
+
+Licence check of the resolved dependency set (`cargo metadata` for `aarch64-unknown-linux-musl`, 327 crates, run on 2026-12-14): 154 "MIT OR Apache-2.0", 55 MIT, 27 "Apache-2.0 OR MIT", 24 Unicode-3.0, 14 MPL-2.0 (listed above, unmodified), and the rest BSD-2/3-Clause, Zlib, Unlicense, 0BSD, BSL-1.0, Apache-2.0 or combinations of these; no GPL, LGPL, AGPL or crate without a licence. Compared with 0.3.0 the new crates are mostly the Blitz 0.3 / Parley 0.14 / Taffy 0.16 set (`parley_web`, `parlance`, `wuff`/`woff2-patched` for web fonts, `icu_*` for `text-transform`, `usvg` 0.51 next to usvg 0.45); all are MIT / Apache-2.0 / Unicode-3.0 licensed.
