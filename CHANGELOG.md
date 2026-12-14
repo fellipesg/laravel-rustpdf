@@ -2,6 +2,20 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Batch mode: `htmlpdf batch` and `Pdf::batch()`
+
+Many documents from one invocation, so the process start, the binary page-in and the allocator warm-up are paid once, and `--jobs N` documents render in parallel.
+
+- **CLI.** `htmlpdf batch [--jobs <n>]` reads jobs as JSON Lines on stdin (`id`, `input` or `html`, `output`, `options`, `strict`) and writes one JSON result line per job to stdout, in completion order (`id`, `ok`, `output`, `bytes`, `ms`, `warnings`, or `error` with `code`, `message`, `exit`). A failing job does not stop the others. Exit code `0` when all succeed, new code `6` when any failed. Protocol and details: `rust/README.md`, "Batch mode".
+- **Same bytes.** Each document goes through the same function as `htmlpdf render`, so its PDF is byte-identical to the single-document run (tests in `rust/tests/batch.rs`).
+- **Parallelism by processes.** `--jobs` (default: the CPU count) re-executes the binary as workers, because Stylo's traversal lock is process-global and the output capture redirects fd 1. A worker that dies fails only its in-flight job (`worker_failed`) and is replaced.
+- **Memory.** One-shot renders still leak the document (fast exit); batch workers drop each one (`fulgur_blitz::engine::set_leak_documents(false)`, patched `fulgur-blitz`, diff regenerated), so memory stays bounded.
+- **Speed.** Several documents per process pay the start-up once; with `--jobs`, workers run in parallel, which is where most of the gain is.
+- **Laravel.** `Pdf::batch()` (or `$pdf->batch()`) returns a `RustPdf\Batch`: `addView()`, `addHtml()`, `addFile()`, `addMany()`, the usual `setPaper()` / `setOptions()` / `collapseAdjacentBreaks()` defaults for every document, `jobs()`, `timeout()`, `run()`. `run()` returns a `BatchResult` of `BatchItemResult`s in the order added, with per-document warnings and errors; `throwIfFailed()` raises one `RenderException` naming every failed document. One process, PDFs written to files by the binary.
+- `Renderer::batch()` is the low-level call; `tests/fixtures/fake-htmlpdf` understands `batch`.
+
 ## 0.4.0 — 2026-12-14
 
 The engine moves from Blitz 0.2 to **Blitz 0.3.0-beta.7** (a pre-release), which lays out `float` natively. fulgur 0.41 has no Blitz 0.3 release, so `fulgur-blitz` and `blitz-dom` are vendored and ported (`rust/patches/README.md`). Documents that use floats, tables or inline-blocks can render slightly differently: check them before upgrading.

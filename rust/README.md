@@ -4,6 +4,7 @@ HTML to PDF command line tool. A thin, strict wrapper around the [fulgur](https:
 
 ```
 htmlpdf render [--input <file>|-] [--output <file>|-] [--options <json> | --options-file <file>] [--strict]
+htmlpdf batch [--jobs <n>]    # many documents in one invocation: see "Batch mode"
 htmlpdf --version     # two lines: "htmlpdf <version>" and "fulgur <version>"
 htmlpdf --help
 ```
@@ -23,8 +24,43 @@ htmlpdf --help
 | 4 | The render failed: engine error or panic (`render_failed`), or `--strict` found asset warnings (`strict_violation`). |
 | 5 | The output cannot be written (`output_unwritable`). |
 | 1 | Anything unexpected (a panic outside the engine). |
+| 6 | `batch` only: the run finished but at least one document failed (each result line says why). Never returned by `render`. |
 
 On every non-zero exit the last stderr line is an `error` diagnostic with the codes above, and stdout is empty.
+
+## Batch mode
+
+`htmlpdf batch [--jobs <n>]` renders many documents from one invocation, so the process start, the binary page-in, the user-agent stylesheet parse and the allocator warm-up are paid once instead of per document. Every document goes through the same function as `htmlpdf render`, so **its PDF is byte-identical to the single-document run of the same job** (`tests/batch.rs`).
+
+**Input: JSON Lines on stdin**, one job per line (blank lines are skipped). A job is an object:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id` | any JSON value | Echoed back in the result. Use it to match results to jobs; results arrive in completion order. Default `null`. |
+| `input` | string | HTML file (relative URLs resolve against its directory, as `render --input`). |
+| `html` | string | The document text, instead of `input` (as `render` reading stdin: relative URLs need `options.base_path`). Exactly one of `input` and `html`. |
+| `output` | string | PDF file, written atomically as `render --output` does. Required; `-` is not allowed (a batch has no stdout PDFs). Relative paths are relative to the working directory. |
+| `options` | object | The options JSON of `render`, same keys and same defaults. |
+| `strict` | bool | `--strict` for this job. |
+
+Unknown keys are ignored with an `unknown_job_field` warning in that job's result.
+
+**Output: JSON Lines on stdout**, one line per job, written as the job finishes:
+
+```json
+{"id":"inv-1","ok":true,"output":"/tmp/inv-1.pdf","bytes":18423,"ms":24,"warnings":[{"level":"warn","code":"asset_not_found","message":"...","url":"img/x.png"}]}
+{"id":"inv-2","ok":false,"error":{"code":"input_unreadable","message":"cannot read input `x.html`: ...","exit":3},"ms":0,"warnings":[]}
+```
+
+`warnings` holds the diagnostics `render` would have put on stderr for that job (same objects, including `engine` ones and the options warnings), and only that job's: the once-per-(code, url) rule and the `--strict` counter restart with each document. `error.code` is any error code of `render` (`invalid_option`, `input_unreadable`, `render_failed`, `strict_violation`, `output_unwritable`, ...) plus `invalid_job` (the line is not valid JSON, or lacks `output` / `input` / `html`, or has a wrong type), and `worker_failed` (the worker process died, for example out of memory, while rendering this document; the next job gets a fresh worker). `error.exit` is the exit code `render` would have used. A line that is not JSON has `id: null`. Nothing is written for a failed document, and an existing output file is left untouched.
+
+**Failures do not abort the batch.** Exit code: `0` when every job succeeded, `6` when at least one failed, `2` for usage errors (`--jobs 0`, unknown arguments), `3` when stdin cannot be read. Stderr stays empty except for a diagnostic of those batch-level errors (and anything the workers cannot report as a result).
+
+**Parallelism: `--jobs N`** (default: the number of available CPUs, never more than the number of jobs). Stylo has a process-global traversal lock and the engine output capture redirects fd 1, so threads in one process could not render at once; the parent therefore re-executes itself as `N` `batch --worker` processes (an internal flag: jobs one per line in, result lines out), hands each worker the next job when it answers (dynamic scheduling, so one big document does not hold the queue) and forwards the result lines. `--jobs 1`, or a single job, renders in the parent itself with the same loop. The parent reads all of stdin before starting, so the job list is not streamed.
+
+**Memory.** A single render leaks the parsed document on purpose (see Performance notes); a batch worker drops each document after layout (`fulgur_blitz::engine::set_leak_documents(false)`), so memory stays bounded. 
+
+**Warm state** inside a worker: the allocator, rayon's pool (used by big documents), Stylo's global state and the user-agent stylesheet (already parsed once per process by a `LazyLock`). Per-document state, notably the fonts a document registers, is rebuilt for each job, because it depends on the document and its options.
 
 ## Options JSON
 
@@ -187,8 +223,9 @@ One process renders one document, so the fixed cost of a process matters as much
 - **Allocator: mimalloc** (`#[global_allocator]` in `main.rs`; MIT, the binary stays static) replaces musl's malloc, which was a large share of a render.
 - **Fonts** are shared with the engine instead of copied, and only the faces a document can use are registered (see Fonts).
 - **Threads**: Stylo's parallel traversal is used for HTML of 400 KB or more, and inline layout construction runs on rayon's threads when 1000 or more layouts are pending; smaller documents stay on one thread.
-- **No teardown**: the parsed document is leaked at the end of the layout (the process exits right after).
+- **No teardown**: the parsed document is leaked at the end of the layout (the process exits right after). `htmlpdf batch` drops each document instead, because a worker renders many.
 - **The executable's location matters.** On Docker Desktop a binary run from a bind mount is paged in through virtiofs and starts much slower than one inside the image; put the binary in the image (`COPY --from=ghcr.io/fellipesg/htmlpdf`), not on a mount.
+- **Batch mode** (`htmlpdf batch`, see above) pays the process start, the binary page-in and the allocator warm-up once for many documents, and `--jobs` runs workers in parallel. The per-document work (parse, style, layout, PDF writing) and the font registration are not shared.
 
 ## Building and testing
 
@@ -202,7 +239,7 @@ scripts/rust.sh shell     # shell in the dev image
 
 For distribution, `rust/Dockerfile` builds the same static binary into a `FROM scratch` image holding only `/htmlpdf` (published as `ghcr.io/fellipesg/htmlpdf` by `.github/workflows/htmlpdf-image.yml`); apps `COPY --from` it. The image also carries the licence and third-party notices (including the DejaVu fonts' licence) in `/licenses/`. `build` uses `rust:1-alpine` (`Dockerfile.build`), so it produces the host's architecture (aarch64 on Apple Silicon, x86_64 on Intel/CI). Cross-building x86_64 from arm64 is not set up; CI should build each architecture natively. macOS binaries come from CI. The binary has no runtime dependencies and was run in `debian:bookworm-slim` (glibc 2.36, where fulgur's own prebuilt binary does not start) and in `alpine`.
 
-Tests: `src/*.rs` unit tests (options, generic-family rewriting, embedded font registration, CLI parsing, CSS `url()` scanner, chroot, `<link>` inlining, data URIs, JPEG fix), `tests/cli.rs` (the built binary: exit codes, stdin/stdout, atomic output, `--strict`, JSON Lines on stderr), `tests/golden.rs` (fixture HTML to PDF to extracted text, fonts, images, page counts: accents, embedded font, images, a table across pages, `Página N de M` margin boxes, and the embedded fonts: DejaVu Sans with no configuration, every generic family and the `font` shorthand mapped, linked stylesheets and CSS variables, author fonts winning, `default_fonts: false`). The other tests pass `default_fonts: false` (via `base_options()`) so they stay deterministic on Pacifico. Fixtures are in `tests/fixtures/` (Pacifico is SIL OFL 1.1, licence next to it).
+Tests: `tests/batch.rs` (batch: byte identity with `render`, failure isolation, per-job warnings, exit codes), `src/*.rs` unit tests (options, generic-family rewriting, embedded font registration, CLI parsing, CSS `url()` scanner, chroot, `<link>` inlining, data URIs, JPEG fix), `tests/cli.rs` (the built binary: exit codes, stdin/stdout, atomic output, `--strict`, JSON Lines on stderr), `tests/golden.rs` (fixture HTML to PDF to extracted text, fonts, images, page counts: accents, embedded font, images, a table across pages, `Página N de M` margin boxes, and the embedded fonts: DejaVu Sans with no configuration, every generic family and the `font` shorthand mapped, linked stylesheets and CSS variables, author fonts winning, `default_fonts: false`). The other tests pass `default_fonts: false` (via `base_options()`) so they stay deterministic on Pacifico. Fixtures are in `tests/fixtures/` (Pacifico is SIL OFL 1.1, licence next to it).
 
 ## Behaviour of fulgur 0.41 this tool had to account for
 

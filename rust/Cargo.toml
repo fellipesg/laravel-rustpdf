@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 # Pinned exactly: fulgur is 0.x and may break its API (or its rendering) in any minor.
 fulgur = "=0.41.0"
+# The vendored copy (see [patch.crates-io]): `htmlpdf batch` switches off its "leak the document" shortcut.
+fulgur-blitz = "=0.41.0"
 base64 = "0.22"
 html5ever = "0.35"
 imagesize = "0.13"

@@ -178,7 +178,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
      let base_url = base_path.and_then(canonical_directory_url);
  
      let mut doc = parse_inner(
-@@ -315,45 +309,15 @@
+@@ -315,44 +309,14 @@
          font_data,
          system_fonts,
          Some(provider),
@@ -192,12 +192,7 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 -    // triggered for them.
 -    let rewrites = collect_link_media_rewrites(&doc);
 -    let rewrite_node_ids: HashSet<usize> = rewrites.iter().map(|r| r.link_node_id).collect();
-+    // Blitz 0.3 applies a loaded stylesheet itself (the provider hands the
-+    // handler the cleaned bytes synchronously) and honours `<link media>`
-+    // natively, so there is no resource queue to drain and no `<link media>`
-+    // rewrite to do. Apply what the handlers sent so far.
-+    doc.handle_messages();
- 
+-
 -    // First drain: load resources that correspond to <link> elements
 -    // WITHOUT a media rewrite. Discard resources for nodes we are about
 -    // to rewrite — their @import replacements will re-fetch with the
@@ -226,10 +221,14 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 -    for resource in net_provider.drain_pending_resources() {
 -        doc.load_resource(resource);
 -    }
--
++    // Blitz 0.3 applies a loaded stylesheet itself (the provider hands the
++    // handler the cleaned bytes synchronously) and honours `<link media>`
++    // natively, so there is no resource queue to drain and no `<link media>`
++    // rewrite to do. Apply what the handlers sent so far.
++    doc.handle_messages();
+ 
      // Fold the per-stylesheet GCPM contexts into one. The caller still
      // has to merge this with its own AssetBundle-derived context.
-     let mut gcpm = crate::gcpm::GcpmContext::default();
 @@ -361,51 +325,66 @@
          gcpm.extend_from(ctx);
      }
@@ -930,11 +929,11 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 -        _ => None,
 +        ImageData::Svg(_) => {}
 +        _ => return None,
-     }
++    }
 +    let mut source = node.outer_html();
 +    if !source.contains("xmlns") {
 +        source = source.replace("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"");
-+    }
+     }
 +    usvg::Tree::from_str(&source, &crate::svg::sandboxed_options())
 +        .ok()
 +        .map(std::sync::Arc::new)
@@ -1197,15 +1196,15 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
      }
  
      #[test]
-@@ -2773,14 +2852,235 @@
+@@ -2773,7 +2852,226 @@
          ParsedSelector::Class(name) => get_attr(elem, "class")
              .is_some_and(|cls| cls.split_whitespace().any(|c| c == name.as_str())),
          ParsedSelector::Id(name) => get_attr(elem, "id") == Some(name.as_str()),
 -        ParsedSelector::Tag(name) => elem.name.local.as_ref().eq_ignore_ascii_case(name),
 +        ParsedSelector::Tag(name) => (&*elem.name.local).eq_ignore_ascii_case(name),
-     }
- }
- 
++    }
++}
++
 +/// True when every compound of `ancestors` (outermost first) matches some
 +/// ancestor of `node`, in order. An empty list always matches.
 +fn ancestors_match(doc: &HtmlDocument, node: &blitz_dom::Node, ancestors: &[ParsedSelector]) -> bool {
@@ -1422,10 +1421,10 @@ diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
 +            Some(next) => m.insert_nodes_before(next, &copies),
 +            None => m.append_children(parent_id, &copies),
 +        }
-+    }
-+}
-+
- /// Extracts running elements from the DOM and stores their serialized HTML.
+     }
+ }
+ 
+@@ -2781,6 +3079,8 @@
  pub struct RunningElementPass {
      mappings: Vec<RunningMapping>,
      store: RefCell<RunningElementStore>,
@@ -3005,11 +3004,10 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
          })
          .expect("div");
          let a_id = find_node_with(&doc, |n| {
-@@ -2723,5 +2818,25 @@
-             1,
+@@ -2724,4 +2819,24 @@
              "the selector before a trailing comma must be returned"
          );
-+    }
+     }
 +
 +    #[test]
 +    fn descendant_chain_rule_applies_break_inside_to_the_row() {
@@ -3029,7 +3027,7 @@ diff -ruN a/src/column_css.rs b/src/column_css.rs
 +        };
 +        assert_eq!(with("a"), Some(crate::draw_primitives::BreakInside::Avoid));
 +        assert_eq!(with("b"), None);
-     }
++    }
  }
 diff -ruN a/src/convert/block.rs b/src/convert/block.rs
 --- a/src/convert/block.rs
@@ -3930,11 +3928,10 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
          {
              return Some(start_id);
          }
-@@ -2290,4 +2288,37 @@
-             bad_block_ids.len()
+@@ -2291,3 +2289,36 @@
          );
      }
-+}
+ }
 +
 +/// Pairs every glyph of `run` (visual order) with the text range it should map back to.
 +///
@@ -3967,7 +3964,7 @@ diff -ruN a/src/convert/mod.rs b/src/convert/mod.rs
 +        }
 +    }
 +    out
- }
++}
 diff -ruN a/src/convert/positioned.rs b/src/convert/positioned.rs
 --- a/src/convert/positioned.rs
 +++ b/src/convert/positioned.rs
@@ -4383,20 +4380,18 @@ diff -ruN a/src/convert/replaced.rs b/src/convert/replaced.rs
      let style = extract_block_style(node, assets);
      let (opacity, visible) = extract_opacity_visible(node);
  
-@@ -225,12 +226,9 @@
+@@ -225,10 +226,7 @@
      assets: Option<&AssetBundle>,
      out: &mut crate::drawables::Drawables,
  ) -> bool {
 -    let Some(elem) = node.element_data() else {
+-        return false;
+-    };
+-    let Some(tree) = extract_inline_svg_tree(elem) else {
 +    let Some(tree) = extract_inline_svg_tree(node) else {
          return false;
      };
--    let Some(tree) = extract_inline_svg_tree(elem) else {
--        return false;
--    };
  
-     let (content_w, content_h, opacity, visible) =
-         maybe_insert_block_for_replaced(node, assets, out);
 @@ -381,10 +379,10 @@
          )
      }
@@ -4808,7 +4803,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
  use crate::asset::AssetBundle;
  use crate::config::{Config, ConfigBuilder, Margin, PageSize};
  use crate::convert::ConvertContext;
-@@ -64,14 +65,24 @@
+@@ -64,12 +65,31 @@
      pagination_geometry: crate::pagination_layout::PaginationGeometryTable,
      gcpm: crate::gcpm::GcpmContext,
      running_store: crate::gcpm::running::RunningElementStore,
@@ -4821,8 +4816,8 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      needs_pass_two: bool,
 +    /// What the second pass needs to copy fixed blocks per page.
 +    page_copies: PageCopies,
- }
- 
++}
++
 +/// Pass-1 findings about `position: fixed` blocks that print the page counters.
 +struct PageCopies {
 +    /// Pages in the document.
@@ -4831,10 +4826,17 @@ diff -ruN a/src/engine.rs b/src/engine.rs
 +    roots: Vec<NodeId>,
 +}
 +
++/// Whether `Engine::render` skips the teardown of the parsed document (default `true`: the one-shot CLI
++/// exits right after). Rendering many documents in one process needs `false` so memory stays bounded.
++static LEAK_DOCUMENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// Choose between leaking (fast exit) and dropping (bounded memory) the document after layout. Process-wide.
++pub fn set_leak_documents(leak: bool) {
++    LEAK_DOCUMENTS.store(leak, std::sync::atomic::Ordering::Relaxed);
+ }
+ 
  impl Engine {
-     pub fn builder() -> EngineBuilder {
-         EngineBuilder {
-@@ -130,7 +141,7 @@
+@@ -130,7 +150,7 @@
          // Pass 1 does NOT invoke `render_v2` — its PDF output would be
          // discarded on the 2-pass path (fulgur-6vl0). Mirrors `layout()`'s
          // 2-pass loop; the final PDF serialization happens exactly once.
@@ -4843,7 +4845,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          if !pass1.needs_pass_two {
              return self.render_artifacts(pass1, None);
          }
-@@ -139,9 +150,10 @@
+@@ -139,9 +159,10 @@
          // serialize once.
          let LayoutArtifacts {
              collected_anchor_map: anchor_map,
@@ -4855,7 +4857,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          self.render_artifacts(pass2, Some(&anchor_map))
      }
  
-@@ -161,10 +173,16 @@
+@@ -161,10 +182,16 @@
      /// (which feeds the artifacts to `render_artifacts` for PDF serialization)
      /// and the public [`layout`](Engine::layout) build on it. See
      /// [`LayoutArtifacts`] for the returned fields.
@@ -4872,7 +4874,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      ) -> Result<LayoutArtifacts> {
          // Reject non-finite/non-positive page size or margin values before
          // they reach Blitz parsing below — an unvalidated f32 here can
-@@ -424,6 +442,18 @@
+@@ -424,6 +451,18 @@
              )
          };
  
@@ -4891,7 +4893,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          // Extract counter operations and resolve body content.
          // Also harvest per-node counter snapshots for BookmarkPass
          // (`counter(name)` / `counters(name, sep)` inside
-@@ -495,7 +525,7 @@
+@@ -495,7 +534,7 @@
                  (false, true) => (BTreeMap::new(), counter_snapshots),
                  (false, false) => (BTreeMap::new(), BTreeMap::new()),
              };
@@ -4900,7 +4902,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              if bookmark_active {
                  let pass = crate::blitz_adapter::BookmarkPass::new_with_snapshots(
                      gcpm.bookmark_mappings.clone(),
-@@ -659,6 +689,13 @@
+@@ -659,6 +698,13 @@
          // so anchor pages reflect the final paginated layout.
          // `walk_anchors` short-circuits on `MAX_DOM_DEPTH`.
          let needs_anchor_map_for_pass_two = anchor_map.is_none() && has_target_refs;
@@ -4914,7 +4916,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          let collected_anchor_map = if needs_anchor_map_for_pass_two {
              build_anchor_map(&doc, &pagination_geometry, &counter_snapshots_for_anchor)
          } else {
-@@ -687,8 +724,8 @@
+@@ -687,8 +733,8 @@
  
          // --- Convert DOM to Drawables and render ---
          // Build string-set lookup map
@@ -4925,7 +4927,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              for entry in string_set_store.entries() {
                  map.entry(entry.node_id)
                      .or_default()
-@@ -698,7 +735,7 @@
+@@ -698,7 +744,7 @@
          };
  
          // Build counter_ops_by_node map
@@ -4934,17 +4936,20 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              let mut map = HashMap::new();
              for (node_id, ops) in counter_ops_by_node_vec {
                  map.insert(node_id, ops);
-@@ -740,6 +777,9 @@
+@@ -740,6 +786,12 @@
          // `running_store` can be moved into the artifacts.
          let pagination_geometry = std::mem::take(&mut convert_ctx.pagination_geometry);
          drop(convert_ctx);
-+        // The process ends right after the render; tearing the document down (Stylo's rule tree, every node)
-+        // was ~8% of a small document's time.
-+        std::mem::forget(doc);
++        // A one-document process ends right after the render; tearing the document down (Stylo's rule tree,
++        // every node) was ~8% of a small document's time. A process that renders many documents opts out with
++        // `set_leak_documents(false)`, or its memory would grow with every one.
++        if LEAK_DOCUMENTS.load(std::sync::atomic::Ordering::Relaxed) {
++            std::mem::forget(doc);
++        }
          Ok(LayoutArtifacts {
              drawables,
              pagination_geometry,
-@@ -750,7 +790,11 @@
+@@ -750,7 +802,11 @@
              html_lang,
              implicit_href_map,
              collected_anchor_map,
@@ -4957,7 +4962,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          })
      }
  
-@@ -846,7 +890,7 @@
+@@ -846,7 +902,7 @@
          // Mirror `render`'s 2-pass loop: pass 1 always runs; when it reports
          // `target-*` cross-references, pass 2 re-lays-out with the pass-1
          // AnchorMap so those resolve. Project the final artifacts once.
@@ -4966,7 +4971,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          let artifacts = if pass1.needs_pass_two {
              // Retain only the AnchorMap across passes (as `render`'s loop
              // does — its pass-1 drawables/geometry are dropped when only
-@@ -856,9 +900,10 @@
+@@ -856,9 +912,10 @@
              // for large raster/OCR inputs.
              let LayoutArtifacts {
                  collected_anchor_map,
@@ -4978,7 +4983,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          } else {
              pass1
          };
-@@ -1108,7 +1153,7 @@
+@@ -1108,7 +1165,7 @@
  fn build_anchor_map(
      doc: &BaseDocument,
      pagination_geometry: &PaginationGeometryTable,
@@ -4987,7 +4992,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
  ) -> AnchorMap {
      let mut map = AnchorMap::new();
      walk_anchors(
-@@ -1124,10 +1169,10 @@
+@@ -1124,10 +1181,10 @@
  
  fn walk_anchors(
      doc: &BaseDocument,
@@ -5000,7 +5005,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      out: &mut AnchorMap,
  ) {
      if depth >= crate::MAX_DOM_DEPTH {
-@@ -1147,8 +1192,8 @@
+@@ -1147,8 +1204,8 @@
      {
          let counters = snapshots.get(&node_id).cloned().unwrap_or_default();
          let text = collect_text_content(doc, node_id);
@@ -5011,7 +5016,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          out.insert(
              frag.to_string(),
              AnchorEntry {
-@@ -1160,7 +1205,7 @@
+@@ -1160,7 +1217,7 @@
              },
          );
      }
@@ -5020,7 +5025,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      for c in children {
          walk_anchors(doc, c, depth + 1, geometry, snapshots, out);
      }
-@@ -1190,7 +1235,7 @@
+@@ -1190,7 +1247,7 @@
  /// as empty here.
  fn collect_pseudo_text(
      doc: &BaseDocument,
@@ -5029,7 +5034,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      parent_elem: &blitz_dom::node::ElementData,
  ) -> String {
      use style::values::generics::counters::{Content, ContentItem as Sci};
-@@ -1213,13 +1258,6 @@
+@@ -1213,13 +1270,6 @@
      for item in &item_data.items[..item_data.alt_start] {
          match item {
              Sci::String(s) => out.push_str(s.as_ref()),
@@ -5043,7 +5048,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              _ => {}
          }
      }
-@@ -1256,7 +1294,7 @@
+@@ -1256,7 +1306,7 @@
      r
  }
  
@@ -5052,7 +5057,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      let raw = crate::blitz_adapter::element_text(doc, node_id);
      raw.split_whitespace().collect::<Vec<_>>().join(" ")
  }
-@@ -1295,7 +1333,7 @@
+@@ -1295,7 +1345,7 @@
  
  fn walk_implicit_href(
      doc: &BaseDocument,
@@ -5061,7 +5066,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      depth: usize,
      inherited_page: Option<u32>,
      geometry: &PaginationGeometryTable,
-@@ -1313,7 +1351,7 @@
+@@ -1313,7 +1363,7 @@
      // assigned to their nearest paginated ancestor.
      let resolved_page = page_for_node(geometry, node_id).or(inherited_page);
      if let Some(elem) = node.element_data()
@@ -5070,7 +5075,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          && let Some(href) = get_attr(elem, "href")
          && fragment_id_from_href(href).is_some()
          && let Some(page_num) = resolved_page
-@@ -1321,7 +1359,7 @@
+@@ -1321,7 +1371,7 @@
          let page_idx = page_num.saturating_sub(1) as usize;
          out.entry(page_idx).or_insert_with(|| href.to_string());
      }
@@ -5079,7 +5084,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
      for c in children {
          walk_implicit_href(doc, c, depth + 1, resolved_page, geometry, out);
      }
-@@ -1677,17 +1715,17 @@
+@@ -1677,17 +1727,17 @@
      /// Locate every `<a>` element in document order. Used by the
      /// implicit-href tests to drive synthetic `PaginationGeometryTable`
      /// fixtures that don't run a real fragmenter.
@@ -5101,7 +5106,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
              for c in children {
                  walk(doc, c, out);
              }
-@@ -1708,7 +1746,7 @@
+@@ -1708,7 +1758,7 @@
      }
  
      fn geometry_with_anchor_pages(
@@ -5110,7 +5115,7 @@ diff -ruN a/src/engine.rs b/src/engine.rs
          page_indices: &[u32],
      ) -> PaginationGeometryTable {
          assert_eq!(anchor_ids.len(), page_indices.len());
-@@ -1812,11 +1850,11 @@
+@@ -1812,11 +1862,11 @@
          let doc = crate::blitz_adapter::parse(html, 400.0, &[]);
          // Locate the `<p>` (block-level) by walking; the `<a>` inside
          // it is inline and intentionally has no geometry entry.
@@ -5314,7 +5319,7 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
          let mut boxes = Vec::new();
          let mut size = None;
          let mut margin = PartialMargin::default();
-@@ -118,17 +118,38 @@
+@@ -118,6 +118,27 @@
  struct QualifiedPrelude {
      selector: ParsedSelector,
      pseudo: Option<PseudoElement>,
@@ -5322,8 +5327,8 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +    /// accepted together with a `::before` / `::after` pseudo-element, and
 +    /// only `content` declarations are read from such a rule.
 +    ancestors: Vec<ParsedSelector>,
- }
- 
++}
++
 +/// Parse one simple selector (`.class`, `#id` or `tag`) from an already read
 +/// token.
 +fn simple_selector_from_token<'i>(
@@ -5339,10 +5344,10 @@ diff -ruN a/src/gcpm/parser.rs b/src/gcpm/parser.rs
 +        Token::Ident(ref name) => Some(ParsedSelector::Tag(name.to_string())),
 +        _ => None,
 +    })
-+}
-+
+ }
+ 
  impl<'i, 'a> QualifiedRuleParser<'i> for GcpmSheetParser<'a> {
-     type Prelude = Option<QualifiedPrelude>;
+@@ -125,10 +146,10 @@
      type QualifiedRule = TopLevelItem;
      type Error = ();
  
@@ -7382,8 +7387,7 @@ diff -ruN a/src/net.rs b/src/net.rs
              top
          };
          let gcpm_start = self.inner.lock().unwrap().gcpm_contexts.len();
-+        let url_key = request.url.to_string();
- 
+-
 -        // Set by the callback below when Blitz reports this fetch's own
 -        // `Resource::Css(node_id, _)` — read back after `handler.bytes`
 -        // returns, the same way `column_css_text`/`raw_text_fallback` are
@@ -7409,7 +7413,8 @@ diff -ruN a/src/net.rs b/src/net.rs
 -                }
 -            },
 -        );
--
++        let url_key = request.url.to_string();
+ 
          // `handler.bytes` parses the CSS via stylo, which synchronously
          // triggers `fetch()` again for every `@import` before returning.
          // When it does return, every imported child stylesheet has
@@ -8112,8 +8117,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        sort_cells_by_position(doc, &mut body_cell_ids);
 +    }
 +    if (header_cell_ids.is_empty() && footer_cell_ids.is_empty()) || body_cell_ids.is_empty() {
-         return None;
-     }
++        return None;
++    }
 +    let (footer_top_px, footer_gap_px, footer_band_px) = match (
 +        top_of(&footer_cell_ids),
 +        bottom_of(&footer_cell_ids),
@@ -8130,8 +8135,8 @@ diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
 +        }
 +    };
 +    if header_cell_ids.is_empty() && footer_cell_ids.is_empty() {
-+        return None;
-+    }
+         return None;
+     }
  
 -    let header_top_px = header_cell_ids
 -        .iter()

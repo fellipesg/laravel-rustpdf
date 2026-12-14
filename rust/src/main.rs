@@ -1,6 +1,7 @@
 //! htmlpdf: HTML to PDF through the fulgur engine. See README.md for the CLI contract.
 
 mod assets;
+mod batch;
 mod cli;
 mod css;
 mod errors;
@@ -68,6 +69,14 @@ fn run(args: &[String]) -> Result<(), CliError> {
             Ok(())
         }
         Command::Render(a) => render_command(&a),
+        Command::Batch(a) => {
+            let code = batch::run(&a)?;
+            if code != 0 {
+                // Per-job failures are already in the result lines; only the exit code is left.
+                std::process::exit(code);
+            }
+            Ok(())
+        }
     }
 }
 
@@ -81,10 +90,30 @@ fn read_options(a: &RenderArgs) -> Result<options::Options, CliError> {
     options::Options::parse(&json)
 }
 
-fn read_input(a: &RenderArgs) -> Result<String, CliError> {
-    let bytes = match a.input_path() {
-        Some(p) => std::fs::read(p).map_err(|e| CliError::input(format!("cannot read input `{p}`: {e}")))?,
-        None => {
+/// Where a document comes from.
+pub enum Source {
+    /// A file (relative URLs resolve against its directory unless `base_path` is set).
+    File(String),
+    /// Standard input.
+    Stdin,
+    /// HTML already in memory (batch jobs with `html`).
+    Html(String),
+}
+
+impl Source {
+    fn path(&self) -> Option<&str> {
+        match self {
+            Source::File(p) => Some(p),
+            _ => None,
+        }
+    }
+}
+
+fn read_input(source: Source) -> Result<String, CliError> {
+    let bytes = match source {
+        Source::Html(h) => return Ok(h),
+        Source::File(p) => std::fs::read(&p).map_err(|e| CliError::input(format!("cannot read input `{p}`: {e}")))?,
+        Source::Stdin => {
             let mut buf = Vec::new();
             std::io::stdin()
                 .lock()
@@ -104,16 +133,29 @@ fn read_input(a: &RenderArgs) -> Result<String, CliError> {
 
 fn render_command(a: &RenderArgs) -> Result<(), CliError> {
     let opts = read_options(a)?;
+    let source = match a.input_path() {
+        Some(p) => Source::File(p.to_string()),
+        None => Source::Stdin,
+    };
+    let pdf = render_pdf(source, &opts, a.strict)?;
+    write_output(a.output_path(), &pdf)
+}
+
+/// The whole single-document pipeline up to the PDF bytes. `htmlpdf render` and every `batch` job go through
+/// here, which is what keeps their output identical.
+pub fn render_pdf(source: Source, opts: &options::Options, strict: bool) -> Result<Vec<u8>, CliError> {
     for w in &opts.warnings {
         errors::warn_with(w.code, &w.message, json!({ "option": w.option }));
     }
 
-    let html = read_input(a)?;
+    let input_path = source.path().map(str::to_string);
+    let html = read_input(source)?;
     render::install_logger();
 
     // Without an explicit base_path, a file input resolves relative URLs against its own directory.
     let base: Option<PathBuf> = opts.base_path.clone().or_else(|| {
-        a.input_path()
+        input_path
+            .as_deref()
             .and_then(|p| Path::new(p).parent().map(|d| if d.as_os_str().is_empty() { PathBuf::from(".") } else { d.to_path_buf() }))
     });
     let policy = assets::Policy::new(base.as_deref(), &opts.chroot);
@@ -155,7 +197,7 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
         );
     }
 
-    if a.strict && errors::asset_warning_count() > 0 {
+    if strict && errors::asset_warning_count() > 0 {
         return Err(CliError::strict(format!(
             "--strict: {} asset warning(s); not rendering",
             errors::asset_warning_count()
@@ -165,10 +207,10 @@ fn render_command(a: &RenderArgs) -> Result<(), CliError> {
     let engine = render::build_engine(&opts, bundle, policy.base.as_deref());
     let pdf = render::render(&engine, &html)?;
 
-    if a.strict && errors::asset_warning_count() > 0 {
+    if strict && errors::asset_warning_count() > 0 {
         return Err(CliError::strict("--strict: asset warnings while rendering"));
     }
-    write_output(a.output_path(), &pdf)
+    Ok(pdf)
 }
 
 fn write_output(path: Option<&str>, pdf: &[u8]) -> Result<(), CliError> {

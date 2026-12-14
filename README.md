@@ -65,6 +65,45 @@ The codes are listed in [`rust/README.md`](rust/README.md#diagnostics-stderr-is-
 
 Documents written for wkhtmltopdf often have an empty `<div style="page-break-before: always; page-break-after: always">` between sections. wkhtmltopdf collapses the two breaks into one; Chrome and htmlpdf leave a blank page. `Pdf::loadView(...)->collapseAdjacentBreaks()`, `setOption('collapse_adjacent_breaks', true)`, `options.collapse_adjacent_breaks` in the config or `RUSTPDF_COLLAPSE_ADJACENT_BREAKS=true` in `.env` turn on the wkhtmltopdf behaviour: forced breaks with no content between them are one break. Off by default.
 
+## Many documents at once (batch)
+
+Rendering 79 invoices as 79 `Pdf::...->save()` calls starts 79 processes. `Pdf::batch()` renders them from one `htmlpdf batch` process, in parallel, and each PDF is byte-identical to the one `save()` would write:
+
+```php
+use RustPdf\Facades\Pdf;
+
+$result = Pdf::batch()
+    ->setPaper('a4')                                   // options for every document
+    ->collapseAdjacentBreaks()
+    ->jobs(4)                                          // worker processes (default: CPU count)
+    ->addView('invoices.show', ['invoice' => $a], storage_path('app/invoices/a.pdf'), id: 'a')
+    ->addHtml($html, storage_path('app/invoices/b.pdf'), ['margin' => 10], id: 'b')   // options for this one
+    ->addFile(resource_path('legacy/c.html'), storage_path('app/invoices/c.pdf'), id: 'c')
+    ->run();
+
+// or, from a list
+$result = Pdf::batch(
+    $invoices->map(fn ($i) => [
+        'view' => 'invoices.show', 'data' => ['invoice' => $i],
+        'output' => storage_path("app/invoices/{$i->id}.pdf"), 'id' => $i->id,
+    ])->all()
+)->run();
+
+foreach ($result->failed() as $item) {
+    Log::error("invoice {$item->id}: {$item->errorCode()} {$item->errorMessage()}");
+}
+$result->throwIfFailed();          // or throw a RenderException naming every failed document
+```
+
+- Documents are always written to files (`output` is required); the PDFs never enter PHP memory.
+- `run()` returns a `BatchResult` (iterable, `count()`, `successful()`, `failed()`, `allSucceeded()`, `get($id)`) of `BatchItemResult`s in the order the documents were added, each with `ok`, `output`, `bytes`, `milliseconds`, `diagnostics` (that document's warnings, as `getWarnings()` gives for one document) and `errorCode()` / `errorMessage()`.
+- **One failing document does not stop the others.** Only a failure of the process itself (binary missing, `timeout()` exceeded, bad arguments) throws `RenderException`.
+- Without an `id` the position is used. Ids must be unique.
+- Views and HTML are rendered by Blade in PHP, so the whole list is built in memory before the process starts; for tens of thousands of documents, run several batches of a few hundred.
+- `timeout(seconds)` limits the whole batch (default: no limit; `rustpdf.timeout` is the per-document limit of single renders).
+
+See [`rust/README.md`](rust/README.md#batch-mode) for the protocol.
+
 ## Configuration
 
 `config/rustpdf.php`: `binary`, `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options` (`paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled`, `collapse_adjacent_breaks`). Paper, orientation and margin left at `null` let the document's `@page` rule decide. All options are described in [`rust/README.md`](rust/README.md#options-json).

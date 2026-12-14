@@ -110,6 +110,30 @@ class RealBinaryTest extends TestCase
         }
     }
 
+    public function test_batch_renders_many_documents_in_one_process_with_the_same_bytes(): void
+    {
+        $single = $this->dir.'/single.pdf';
+        Pdf::loadView('invoice', ['number' => 5, 'customer' => 'Zé'])->setPaper('a5')->save($single);
+
+        $result = Pdf::batch()
+            ->setPaper('a5')
+            ->jobs(2)
+            ->addView('invoice', ['number' => 5, 'customer' => 'Zé'], $this->dir.'/a.pdf', id: 'a')
+            ->addHtml('<p>Olá</p>', $this->dir.'/b.pdf', id: 'b')
+            ->addFile($this->dir.'/missing.html', $this->dir.'/c.pdf', id: 'c')
+            ->addHtml('<p>Fim</p><img src="img/none.png">', $this->dir.'/d.pdf', id: 'd')
+            ->run();
+
+        $this->assertCount(4, $result);
+        $this->assertSame(['c'], array_map(fn ($i) => $i->id, $result->failed()));
+        $this->assertSame('input_unreadable', $result->get('c')->errorCode());
+        $this->assertFileDoesNotExist($this->dir.'/c.pdf');
+        $this->assertSame(file_get_contents($single), file_get_contents($this->dir.'/a.pdf'), 'a batch document is byte-identical to its single render');
+        $this->assertStringContainsString('Olá', $this->text(file_get_contents($this->dir.'/b.pdf')));
+        $this->assertSame(['asset_not_found'], array_map(fn ($d) => $d->code, $result->get('d')->diagnostics));
+        $this->assertGreaterThan(0, $result->get('a')->bytes);
+    }
+
     public function test_title_metadata(): void
     {
         $path = $this->dir.'/meta.pdf';

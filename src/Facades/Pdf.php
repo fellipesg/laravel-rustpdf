@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static \RustPdf\PDF setStrict(bool $strict = true)
  * @method static \RustPdf\PDF setBasePath(string $path)
  * @method static \RustPdf\PDF addInfo(array $info)
+ * @method static \RustPdf\Batch batch(array $items = [])
  *
  * @see \RustPdf\PDF
  */

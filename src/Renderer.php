@@ -67,6 +67,57 @@ class Renderer
         return new RenderResult($outputFile === null ? $process->getOutput() : null, $diagnostics);
     }
 
+    /**
+     * Run `htmlpdf batch`: one process, many documents. Returns the decoded result lines in completion order.
+     * Per-document failures are in the lines; only a failure of the process itself throws.
+     *
+     * @param  list<array<string, mixed>>  $jobs  `id`, `output`, `input` or `html`, `options`, `strict`
+     * @return list<array<string, mixed>>
+     *
+     * @throws RenderException when htmlpdf cannot run the batch (exit other than 0 or 6) or times out
+     */
+    public function batch(array $jobs, ?int $workers = null, ?float $timeout = null): array
+    {
+        $command = [$this->binaryPath(), 'batch'];
+        if ($workers !== null) {
+            array_push($command, '--jobs', (string) $workers);
+        }
+
+        $input = '';
+        foreach ($jobs as $job) {
+            if (isset($job['options'])) {
+                $job['options'] = Options::compact($job['options']);
+                if ($job['options'] === []) {
+                    unset($job['options']);
+                }
+            }
+            $input .= json_encode($job, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n";
+        }
+
+        $process = new Process($command, null, null, $input, $timeout);
+
+        try {
+            $process->run();
+        } catch (ProcessTimedOutException) {
+            throw new RenderException("htmlpdf batch did not finish within {$timeout} seconds.", 'timeout');
+        }
+
+        // Exit 6: some documents failed (their lines say which). Any other non-zero exit is a failure of the run.
+        if (! in_array($process->getExitCode(), [0, 6], true)) {
+            throw RenderException::fromFailedRun((int) $process->getExitCode(), Diagnostic::parse($process->getErrorOutput()), $process->getErrorOutput());
+        }
+
+        $lines = [];
+        foreach (preg_split('/\R/', $process->getOutput()) ?: [] as $line) {
+            $decoded = trim($line) === '' ? null : json_decode($line, true);
+            if (is_array($decoded)) {
+                $lines[] = $decoded;
+            }
+        }
+
+        return $lines;
+    }
+
     public function version(): string
     {
         $process = new Process([$this->binaryPath(), '--version']);

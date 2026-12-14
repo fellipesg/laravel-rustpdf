@@ -6,6 +6,7 @@ use crate::errors::CliError;
 pub const USAGE: &str = "\
 usage:
   htmlpdf render [--input <file>|-] [--output <file>|-] [--options <json> | --options-file <file>] [--strict]
+  htmlpdf batch [--jobs <n>]    (JSON Lines jobs on stdin, one JSON result line per job on stdout)
   htmlpdf --version
   htmlpdf --help";
 
@@ -14,6 +15,15 @@ pub enum Command {
     Version,
     Help,
     Render(RenderArgs),
+    Batch(BatchArgs),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BatchArgs {
+    /// `None`: the number of available CPUs.
+    pub jobs: Option<usize>,
+    /// Internal: this process is a worker of a parent `batch` (jobs come one per line, results go back the same way).
+    pub worker: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -43,6 +53,7 @@ pub fn parse(args: &[String]) -> Result<Command, CliError> {
     match first.as_str() {
         "--version" | "-V" | "version" => return Ok(Command::Version),
         "--help" | "-h" | "help" => return Ok(Command::Help),
+        "batch" => return parse_batch(it.collect()),
         "render" => {}
         other => return Err(CliError::usage(format!("unknown command `{other}`\n{USAGE}"))),
     }
@@ -86,6 +97,37 @@ pub fn parse(args: &[String]) -> Result<Command, CliError> {
     Ok(Command::Render(out))
 }
 
+fn parse_batch(rest: Vec<&String>) -> Result<Command, CliError> {
+    let mut out = BatchArgs::default();
+    let mut i = 0;
+    while i < rest.len() {
+        let arg = rest[i].as_str();
+        let (name, inline) = match arg.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n, Some(v.to_string())),
+            _ => (arg, None),
+        };
+        match name {
+            "--jobs" | "-j" => {
+                let v = match inline {
+                    Some(v) => v,
+                    None => {
+                        i += 1;
+                        rest.get(i).map(|s| s.to_string()).ok_or_else(|| CliError::usage("option `--jobs` needs a value"))?
+                    }
+                };
+                match v.parse::<usize>() {
+                    Ok(n) if n >= 1 => out.jobs = Some(n),
+                    _ => return Err(CliError::usage(format!("`--jobs` must be a positive integer, got `{v}`"))),
+                }
+            }
+            "--worker" if inline.is_none() => out.worker = true,
+            _ => return Err(CliError::usage(format!("unknown argument `{arg}`\n{USAGE}"))),
+        }
+        i += 1;
+    }
+    Ok(Command::Batch(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +168,19 @@ mod tests {
         let Command::Render(a) = p(&["render", "-i", "-", "-o", "-"]).unwrap() else { panic!() };
         assert_eq!(a.input_path(), None);
         assert_eq!(a.output_path(), None);
+    }
+
+    #[test]
+    fn batch_flags() {
+        let Command::Batch(a) = p(&["batch"]).unwrap() else { panic!() };
+        assert_eq!((a.jobs, a.worker), (None, false));
+        let Command::Batch(a) = p(&["batch", "--jobs", "4"]).unwrap() else { panic!() };
+        assert_eq!(a.jobs, Some(4));
+        let Command::Batch(a) = p(&["batch", "--jobs=2", "--worker"]).unwrap() else { panic!() };
+        assert_eq!((a.jobs, a.worker), (Some(2), true));
+        for bad in [vec!["batch", "--jobs", "0"], vec!["batch", "--jobs", "x"], vec!["batch", "--jobs"], vec!["batch", "--nope"]] {
+            assert_eq!(p(&bad).unwrap_err().exit, 2, "{bad:?}");
+        }
     }
 
     #[test]

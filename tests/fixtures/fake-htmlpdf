@@ -13,6 +13,47 @@ if ($args === ['--version']) {
     exit(0);
 }
 
+// `batch`: read JSON Lines jobs from stdin, answer one result line per job (in reverse order, to prove the
+// caller does not rely on it). FAKE_FAIL in the html fails that job, FAKE_WARN adds a warning, FAKE_EXIT6_ALL is
+// not needed: exit 6 whenever a job failed, like the real binary. FAKE_BATCH_DIE exits 1 before answering.
+if (($args[0] ?? null) === 'batch') {
+    $jobs = [];
+    foreach (preg_split('/\R/', stream_get_contents(STDIN)) as $line) {
+        if (trim($line) !== '') {
+            $jobs[] = json_decode($line, true);
+        }
+    }
+    if ($log = getenv('RUSTPDF_FAKE_LOG')) {
+        file_put_contents($log, json_encode(['args' => $args, 'jobs' => $jobs]));
+    }
+    $failed = false;
+    $results = [];
+    foreach ($jobs as $job) {
+        $html = $job['html'] ?? file_get_contents($job['input']);
+        if (str_contains($html, 'FAKE_BATCH_DIE')) {
+            fwrite(STDERR, json_encode(['level' => 'error', 'code' => 'usage', 'message' => 'fake batch usage error'])."\n");
+            exit(2);
+        }
+        $warnings = [];
+        if (str_contains($html, 'FAKE_WARN')) {
+            $warnings[] = ['level' => 'warn', 'code' => 'asset_not_found', 'message' => 'img/x.png: not found', 'url' => 'img/x.png'];
+        }
+        if (str_contains($html, 'FAKE_FAIL')) {
+            $failed = true;
+            $results[] = ['id' => $job['id'], 'ok' => false, 'error' => ['code' => 'render_failed', 'message' => 'engine exploded', 'exit' => 4], 'warnings' => $warnings, 'ms' => 1];
+
+            continue;
+        }
+        $pdf = "%PDF-1.7\n%fake\n".md5($html)."\n%%EOF\n";
+        file_put_contents($job['output'], $pdf);
+        $results[] = ['id' => $job['id'], 'ok' => true, 'output' => $job['output'], 'bytes' => strlen($pdf), 'warnings' => $warnings, 'ms' => 1];
+    }
+    foreach (array_reverse($results) as $r) {
+        echo json_encode($r)."\n";
+    }
+    exit($failed ? 6 : 0);
+}
+
 $get = function (string $flag) use ($args): ?string {
     $i = array_search($flag, $args, true);
 

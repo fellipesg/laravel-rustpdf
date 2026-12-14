@@ -264,6 +264,45 @@ class PDF
         return $this->renderer;
     }
 
+    /**
+     * Start a batch of documents rendered by one htmlpdf process. This document's options (config defaults plus
+     * anything set on it) are the defaults of every item; its own HTML, if any, is not rendered.
+     *
+     * @param  list<array<string, mixed>>  $items  see Batch::addMany()
+     */
+    public function batch(array $items = []): Batch
+    {
+        $template = clone $this;
+        $template->html = null;
+        $template->file = null;
+        $batch = new Batch($this->renderer, $template);
+
+        return $items === [] ? $batch : $batch->addMany($items);
+    }
+
+    /**
+     * This document as one job of `htmlpdf batch` (everything but `id` and `output`).
+     *
+     * @return array<string, mixed>
+     */
+    public function toJob(): array
+    {
+        if ($this->html === null && $this->file === null) {
+            throw new RenderException('Nothing to render: call loadView(), loadHTML() or loadFile() first.');
+        }
+
+        $job = $this->file !== null ? ['input' => $this->file] : ['html' => $this->html];
+        $options = $this->getOptions();
+        if ($options !== []) {
+            $job['options'] = $options;
+        }
+        if ($this->strict) {
+            $job['strict'] = true;
+        }
+
+        return $job;
+    }
+
     private function run(?string $outputFile): RenderResult
     {
         if ($this->html === null && $this->file === null) {

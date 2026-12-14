@@ -6,6 +6,7 @@
 use serde_json::{json, Map, Value};
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub const EXIT_UNEXPECTED: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
@@ -34,8 +35,24 @@ impl Level {
     }
 }
 
-/// Build one diagnostic line (without the trailing newline). `extra` must be a JSON object or null.
-pub fn format_line(level: Level, code: &str, message: &str, extra: &Value) -> String {
+/// Where diagnostics go while a batch job runs: `Some` collects them (they become the job's `warnings` in its
+/// result line) instead of writing to stderr.
+static COLLECTOR: Mutex<Option<Vec<Value>>> = Mutex::new(None);
+
+/// Start collecting diagnostics for one batch job and reset the per-run counters (`--strict`, engine cap).
+pub fn begin_collect() {
+    ASSET_WARNINGS.store(0, Ordering::SeqCst);
+    ENGINE_MESSAGES.store(0, Ordering::SeqCst);
+    *COLLECTOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(Vec::new());
+}
+
+/// Stop collecting and return what was collected.
+pub fn end_collect() -> Vec<Value> {
+    COLLECTOR.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default()
+}
+
+/// The diagnostic as a JSON object. `extra` must be a JSON object or null.
+pub fn build_object(level: Level, code: &str, message: &str, extra: &Value) -> Value {
     let mut obj = Map::new();
     obj.insert("level".into(), json!(level.as_str()));
     obj.insert("code".into(), json!(code));
@@ -47,12 +64,24 @@ pub fn format_line(level: Level, code: &str, message: &str, extra: &Value) -> St
             }
         }
     }
-    Value::Object(obj).to_string()
+    Value::Object(obj)
+}
+
+/// Build one diagnostic line (without the trailing newline). `extra` must be a JSON object or null.
+pub fn format_line(level: Level, code: &str, message: &str, extra: &Value) -> String {
+    build_object(level, code, message, extra).to_string()
 }
 
 pub fn emit(level: Level, code: &str, message: &str, extra: Value) {
     if level == Level::Warn && code.starts_with("asset_") {
         ASSET_WARNINGS.fetch_add(1, Ordering::SeqCst);
+    }
+    {
+        let mut c = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = c.as_mut() {
+            v.push(build_object(level, code, message, &extra));
+            return;
+        }
     }
     let line = format_line(level, code, message, &extra);
     let stderr = std::io::stderr();

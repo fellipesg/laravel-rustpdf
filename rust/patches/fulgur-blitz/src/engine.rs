@@ -83,6 +83,15 @@ struct PageCopies {
     roots: Vec<NodeId>,
 }
 
+/// Whether `Engine::render` skips the teardown of the parsed document (default `true`: the one-shot CLI
+/// exits right after). Rendering many documents in one process needs `false` so memory stays bounded.
+static LEAK_DOCUMENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Choose between leaking (fast exit) and dropping (bounded memory) the document after layout. Process-wide.
+pub fn set_leak_documents(leak: bool) {
+    LEAK_DOCUMENTS.store(leak, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Engine {
     pub fn builder() -> EngineBuilder {
         EngineBuilder {
@@ -777,9 +786,12 @@ impl Engine {
         // `running_store` can be moved into the artifacts.
         let pagination_geometry = std::mem::take(&mut convert_ctx.pagination_geometry);
         drop(convert_ctx);
-        // The process ends right after the render; tearing the document down (Stylo's rule tree, every node)
-        // was ~8% of a small document's time.
-        std::mem::forget(doc);
+        // A one-document process ends right after the render; tearing the document down (Stylo's rule tree,
+        // every node) was ~8% of a small document's time. A process that renders many documents opts out with
+        // `set_leak_documents(false)`, or its memory would grow with every one.
+        if LEAK_DOCUMENTS.load(std::sync::atomic::Ordering::Relaxed) {
+            std::mem::forget(doc);
+        }
         Ok(LayoutArtifacts {
             drawables,
             pagination_geometry,

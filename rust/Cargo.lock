@@ -993,6 +993,7 @@ version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "fulgur",
+ "fulgur-blitz",
  "html5ever 0.35.0",
  "imagesize 0.13.0",
  "libc",
