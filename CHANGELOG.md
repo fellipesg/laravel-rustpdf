@@ -2,7 +2,24 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.3.0 — 2026-12-14
+
+Simple `float` layout, table column widths and row / column backgrounds, no content lost at page breaks, `text-transform`, Helvetica / Arial metrics (Liberation Sans), quirks-mode tables, a single, faster layout pass, and the new opt-in `collapse_adjacent_breaks` option. Several of these change how existing documents render: read "Changed" before upgrading.
+
+Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.3 /htmlpdf /usr/local/bin/htmlpdf`
+
+### Changed (may alter existing PDFs)
+
+Upgrading from 0.2: re-check the PDFs of documents that use any of the following. The binary also grows by about 1.6 MB (the embedded Liberation Sans).
+
+- A document without a doctype (quirks mode, like the real-world estimates and the Bootstrap pages written for wkhtmltopdf) draws its tables with `font-size`, `line-height`, `font-weight`, `font-style`, `white-space` and `text-align` reset instead of inherited from the body, as Chrome and wkhtmltopdf do (HTML spec, quirks-mode `table` rule); a rule of the document still wins. With `body { line-height: 1.43 }` the lines of every table cell were 18.6px instead of Chrome's 15px, so the real-world estimates were taller than in Chrome and wkhtmltopdf and their last lines spilled onto an extra page (estimate_bulk_290: 650 pages, 580 with this change; 290 with `collapse_adjacent_breaks`).
+- Rendering a document with `border-collapse: collapse` tables or row / column backgrounds is about 15% faster (estimate_bulk_290: 2.10 s to 1.80 s): the document was laid out twice and is now laid out once, and the cells' `style` rewrite no longer restyles their whole subtrees. The PDFs are byte-identical (checked on the 152 real-world documents). A checked radio or checkbox is styled as `:checked` on the first style pass, so it no longer depends on the document having a table.
+- Text set in `Helvetica`, `Arial` or `Helvetica Neue` is drawn with the embedded Liberation Sans (Helvetica / Arial metrics, SIL OFL; the binary grows by 1.6 MB) instead of DejaVu Sans, which is about 12% wider; lines wrap and pages break accordingly. `sans-serif` and documents that do not name these families are unchanged.
+- Tables whose cells have a `width` (px or %) are laid out with the new column algorithm: a table that used to come out narrower than its `width` is now as wide as asked, and fixed cell widths include the cell's border and padding as in `content-box`.
+
+### Added
+
+- Option `collapse_adjacent_breaks` (default `false`; JSON option, `options.collapse_adjacent_breaks` in `config/rustpdf.php` / `RUSTPDF_COLLAPSE_ADJACENT_BREAKS`, `Pdf::collapseAdjacentBreaks()`): wkhtmltopdf-compatible page breaks. A forced `break-after` of an empty block does not start another page when nothing was placed since the previous forced break, so the real-world `page-break-pdf` div (empty, `page-break-before` and `page-break-after: always`) no longer leaves a blank page. With the option on, a forced break at the very end of the document does not print the empty last page either (wkhtmltopdf does not; Chrome does).
 
 ### Fixed
 
@@ -18,24 +35,15 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 - `background` on `<tr>`, `<tbody>` / `<thead>` / `<tfoot>` and `<col>` / `<colgroup>` is now painted (behind the cells, not in `border-spacing`). Header bars written as `tr { background: #0be440; color: #fff }` were white on white.
 - Table column widths follow CSS: percentage and fixed `width`s of every row count (not only the first), a column is never narrower than its content, a `width: 100%` table is 100% wide and the surplus is shared like Chrome, and `table-layout: fixed` uses the first row. Text no longer overlaps in tables with percentage columns.
 - An element with `position: running(name)` is taken out of the normal flow: the content after it no longer moves down by its height (the margin box still shows it). It spans the whole width between the page margins when it is the only box on its edge.
-
 - An `inline-block` (a badge such as "SERVICE DESCRIPTIONS") that does not fit at the page end is moved to the next page with its text; it used to be dropped from the PDF. A wrapper whose first child does not fit moves as a whole, without leaving a border line behind.
 - `data:` images with no size, or with only a width and `height: auto` (logos, stamps), are drawn at their intrinsic size or ratio, as in Chrome; they were dropped. A JPEG without width and height gets only `width` (not `height`) added, so `max-width` keeps the ratio.
 - A table row that straddles the page end keeps its cells together: single-line and empty cells stay on the first page next to the cut cell (they used to be pushed to the next page), and the last line of a cut cell is no longer lost.
 - A `page-break-inside: avoid` row that does not fit the end of the page, inside a table nested in a table cell, moves to the next page instead of staying below the page end where its text was not drawn (introduced by the `page-break-inside` alias above, never released).
 - `tr { page-break-inside: avoid }` (the legacy spelling, as dompdf documents it) keeps the row whole: a row crossing the page end no longer leaves its single-line cells on the next page. `page-break-inside` now works as an alias of `break-inside` everywhere.
 
-### Added
+### Known limitations
 
-- Option `collapse_adjacent_breaks` (default `false`; JSON option, `options.collapse_adjacent_breaks` in `config/rustpdf.php` / `RUSTPDF_COLLAPSE_ADJACENT_BREAKS`, `Pdf::collapseAdjacentBreaks()`): wkhtmltopdf-compatible page breaks. A forced `break-after` of an empty block does not start another page when nothing was placed since the previous forced break, so the real-world `page-break-pdf` div (empty, `page-break-before` and `page-break-after: always`) no longer leaves a blank page. With the option on, a forced break at the very end of the document does not print the empty last page either (wkhtmltopdf does not; Chrome does).
-
-### Changed (may alter existing PDFs)
-
-- A document without a doctype (quirks mode, like the real-world estimates and the Bootstrap pages written for wkhtmltopdf) draws its tables with `font-size`, `line-height`, `font-weight`, `font-style`, `white-space` and `text-align` reset instead of inherited from the body, as Chrome and wkhtmltopdf do (HTML spec, quirks-mode `table` rule); a rule of the document still wins. With `body { line-height: 1.43 }` the lines of every table cell were 18.6px instead of Chrome's 15px, so the real-world estimates were taller than in Chrome and wkhtmltopdf and their last lines spilled onto an extra page (estimate_bulk_290: 650 pages, 580 with this change; 290 with `collapse_adjacent_breaks`).
-- Rendering a document with `border-collapse: collapse` tables or row / column backgrounds is about 15% faster (estimate_bulk_290: 2.10 s to 1.80 s): the document was laid out twice and is now laid out once, and the cells' `style` rewrite no longer restyles their whole subtrees. The PDFs are byte-identical (checked on the 152 real-world documents). A checked radio or checkbox is styled as `:checked` on the first style pass, so it no longer depends on the document having a table.
-
-- Text set in `Helvetica`, `Arial` or `Helvetica Neue` is drawn with the embedded Liberation Sans (Helvetica / Arial metrics, SIL OFL; the binary grows by 1.6 MB) instead of DejaVu Sans, which is about 12% wider; lines wrap and pages break accordingly. `sans-serif` and documents that do not name these families are unchanged.
-- Tables whose cells have a `width` (px or %) are laid out with the new column algorithm: a table that used to come out narrower than its `width` is now as wide as asked, and fixed cell widths include the cell's border and padding as in `content-box`.
+- `float` is only laid out for the simple case above (a row of floated boxes plus one line of content). Text wrapping around a float, `clear` and wrapping rows of floats are not supported.
 
 ## 0.2.0 — 2026-12-12
 
