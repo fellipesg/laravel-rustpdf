@@ -294,6 +294,10 @@ Page-break behaviour (forced breaks, `break-inside`/`break-after: avoid`, repeat
 
 ![breaks](results/montage/breaks.png)
 
+## Laravel package level
+
+The same documents through the real Laravel packages (laravel-dompdf, laravel-snappy, Browsershot, spatie/laravel-pdf, laravel-rustpdf), cold and warm, with memory and fidelity: see [`laravel-packages/RESULTS.md`](laravel-packages/RESULTS.md).
+
 ## Reproduce
 
 ```bash

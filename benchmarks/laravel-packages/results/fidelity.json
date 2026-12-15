@@ -1,0 +1,466 @@
+{
+    "invoice": {
+        "browsershot": {
+            "checks_passed": 9,
+            "checks_total": 9,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "dompdf": {
+            "checks_passed": 9,
+            "checks_total": 9,
+            "rmse": 0.16432,
+            "diff_pixels_pct": 11.25,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "snappy": {
+            "checks_passed": 9,
+            "checks_total": 9,
+            "rmse": 0.186717,
+            "diff_pixels_pct": 11.91,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "rustpdf": {
+            "checks_passed": 8,
+            "checks_total": 9,
+            "rmse": 0.0891837,
+            "diff_pixels_pct": 4.66,
+            "failed_checks": [
+                "float left notes and float right totals side by side (never on one line)"
+            ],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "spatie": {
+            "checks_passed": 9,
+            "checks_total": 9,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        }
+    },
+    "report-50-fixed": {
+        "browsershot": {
+            "checks_passed": 1,
+            "checks_total": 2,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [
+                "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom) (not on page 2)"
+            ],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "dompdf": {
+            "checks_passed": 1,
+            "checks_total": 2,
+            "rmse": 0.238517,
+            "diff_pixels_pct": 23.82,
+            "failed_checks": [
+                "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom) (not on page 2)"
+            ],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "snappy": {
+            "checks_passed": 0,
+            "checks_total": 2,
+            "rmse": 0.226238,
+            "diff_pixels_pct": 24.14,
+            "failed_checks": [
+                "50 pages (25 pages (want 50-50))",
+                "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom) (not on page 2)"
+            ],
+            "pages": 25,
+            "chrome_pages": 50
+        },
+        "rustpdf": {
+            "checks_passed": 2,
+            "checks_total": 2,
+            "rmse": 0.117689,
+            "diff_pixels_pct": 10.71,
+            "failed_checks": [],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "spatie": {
+            "checks_passed": 1,
+            "checks_total": 2,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [
+                "dompdf idiom: Página 2 de 50 on page 2 (Chrome cannot render this idiom) (not on page 2)"
+            ],
+            "pages": 50,
+            "chrome_pages": 50
+        }
+    },
+    "report-50-gcpm": {
+        "browsershot": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "dompdf": {
+            "checks_passed": 1,
+            "checks_total": 5,
+            "rmse": 0.234696,
+            "diff_pixels_pct": 23.27,
+            "failed_checks": [
+                "margin-box header on every page (missing on pages 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50)",
+                "Página 1 de 50 on page 1 (not on page 1)",
+                "Página 2 de 50 on page 2 (not on page 2)",
+                "Página 50 de 50 on the last page (not on page 50)"
+            ],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "snappy": {
+            "checks_passed": 0,
+            "checks_total": 5,
+            "rmse": 0.22426,
+            "diff_pixels_pct": 23.95,
+            "failed_checks": [
+                "50 pages (25 pages (want 50-50))",
+                "margin-box header on every page (missing on pages 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25)",
+                "Página 1 de 50 on page 1 (not on page 1)",
+                "Página 2 de 50 on page 2 (not on page 2)",
+                "Página 50 de 50 on the last page (not on page 25)"
+            ],
+            "pages": 25,
+            "chrome_pages": 50
+        },
+        "rustpdf": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0.109485,
+            "diff_pixels_pct": 10.17,
+            "failed_checks": [],
+            "pages": 50,
+            "chrome_pages": 50
+        },
+        "spatie": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 50,
+            "chrome_pages": 50
+        }
+    },
+    "table-20k": {
+        "browsershot": {
+            "checks_passed": 0,
+            "checks_total": 4,
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "failed_checks": [
+                "between 300 and 500 pages (Chrome cannot render 20,000 rows) (no PDF produced)",
+                "thead repeated on page 2 (no PDF produced)",
+                "thead repeated on the last page (no PDF produced)",
+                "last row present (no PDF produced)"
+            ],
+            "pages": null,
+            "chrome_pages": null
+        },
+        "dompdf": {
+            "checks_passed": 0,
+            "checks_total": 4,
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "failed_checks": [
+                "between 300 and 500 pages (Chrome cannot render 20,000 rows) (no PDF produced)",
+                "thead repeated on page 2 (no PDF produced)",
+                "thead repeated on the last page (no PDF produced)",
+                "last row present (no PDF produced)"
+            ],
+            "pages": null,
+            "chrome_pages": null
+        },
+        "snappy": {
+            "checks_passed": 4,
+            "checks_total": 4,
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "failed_checks": [],
+            "pages": 328,
+            "chrome_pages": null
+        },
+        "rustpdf": {
+            "checks_passed": 2,
+            "checks_total": 4,
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "failed_checks": [
+                "between 300 and 500 pages (Chrome cannot render 20,000 rows) (182 pages (want 300-500))",
+                "last row present (not on page 182)"
+            ],
+            "pages": 182,
+            "chrome_pages": null
+        },
+        "spatie": {
+            "checks_passed": 0,
+            "checks_total": 4,
+            "rmse": null,
+            "diff_pixels_pct": null,
+            "failed_checks": [
+                "between 300 and 500 pages (Chrome cannot render 20,000 rows) (no PDF produced)",
+                "thead repeated on page 2 (no PDF produced)",
+                "thead repeated on the last page (no PDF produced)",
+                "last row present (no PDF produced)"
+            ],
+            "pages": null,
+            "chrome_pages": null
+        }
+    },
+    "dashboard": {
+        "browsershot": {
+            "checks_passed": 7,
+            "checks_total": 7,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "dompdf": {
+            "checks_passed": 3,
+            "checks_total": 7,
+            "rmse": 0.131657,
+            "diff_pixels_pct": 14.99,
+            "failed_checks": [
+                "one page (2 pages (want 1-1))",
+                "KPI tiles in one row (flex) (never on one line)",
+                "three cards in one row (grid) (never on one line)",
+                "bar label and value on one line (never on one line)"
+            ],
+            "pages": 2,
+            "chrome_pages": 1
+        },
+        "snappy": {
+            "checks_passed": 3,
+            "checks_total": 7,
+            "rmse": 0.143103,
+            "diff_pixels_pct": 13.74,
+            "failed_checks": [
+                "one page (2 pages (want 1-1))",
+                "KPI tiles in one row (flex) (never on one line)",
+                "three cards in one row (grid) (never on one line)",
+                "bar label and value on one line (never on one line)"
+            ],
+            "pages": 2,
+            "chrome_pages": 1
+        },
+        "rustpdf": {
+            "checks_passed": 7,
+            "checks_total": 7,
+            "rmse": 0.0494414,
+            "diff_pixels_pct": 2.12,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "spatie": {
+            "checks_passed": 7,
+            "checks_total": 7,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        }
+    },
+    "fonts-images": {
+        "browsershot": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "dompdf": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0.21797,
+            "diff_pixels_pct": 16.54,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "snappy": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0.209173,
+            "diff_pixels_pct": 14.38,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "rustpdf": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0.0475589,
+            "diff_pixels_pct": 1.55,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "spatie": {
+            "checks_passed": 5,
+            "checks_total": 5,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        }
+    },
+    "tailwind": {
+        "browsershot": {
+            "checks_passed": 13,
+            "checks_total": 13,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "dompdf": {
+            "checks_passed": 7,
+            "checks_total": 13,
+            "rmse": 0.303006,
+            "diff_pixels_pct": 18.67,
+            "failed_checks": [
+                "fits on one page (2 pages (want 1-1))",
+                "grid-cols-3: three KPI values on one line (never on one line)",
+                "...including the third (oklch colour card) (never on one line)",
+                "grid-cols-2: client and technician side by side (never on one line)",
+                "flex justify-between header: title and pill (never on one line)",
+                "text-uppercase applied (VEÍCULOS ATIVOS) (not found)"
+            ],
+            "pages": 2,
+            "chrome_pages": 1
+        },
+        "snappy": {
+            "checks_passed": 8,
+            "checks_total": 13,
+            "rmse": 0.300774,
+            "diff_pixels_pct": 18.99,
+            "failed_checks": [
+                "grid-cols-3: three KPI values on one line (never on one line)",
+                "...including the third (oklch colour card) (never on one line)",
+                "grid-cols-2: client and technician side by side (never on one line)",
+                "flex justify-between header: title and pill (never on one line)",
+                "text-uppercase applied (VEÍCULOS ATIVOS) (not found)"
+            ],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "rustpdf": {
+            "checks_passed": 13,
+            "checks_total": 13,
+            "rmse": 0.252125,
+            "diff_pixels_pct": 17.06,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        },
+        "spatie": {
+            "checks_passed": 13,
+            "checks_total": 13,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 1,
+            "chrome_pages": 1
+        }
+    },
+    "breaks": {
+        "browsershot": {
+            "checks_passed": 19,
+            "checks_total": 19,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 17,
+            "chrome_pages": 17
+        },
+        "dompdf": {
+            "checks_passed": 10,
+            "checks_total": 19,
+            "rmse": 0.0804646,
+            "diff_pixels_pct": 1.99,
+            "failed_checks": [
+                "17 pages, like Chrome (15 pages (want 17-17))",
+                "break-before: page starts a new page (first thing on p2) (page 1 starts with: [[P1-TOP]] Quebras de página)",
+                "...and it is not on page 1 ([[BEFORE-PAGE]] on page 1 (want 2))",
+                "page-break-before: always starts p3 ([[BEFORE-ALWAYS]] on page 2 (want 3))",
+                "break-after: page: next block starts p4 ([[AFTER-NEXT]] on page 2 (want 4))",
+                "<div style=\"page-break-after: always\"> then next block on p5 ([[IDIOM-NEXT]] on page 3 (want 5))",
+                "thead repeats on every page of the 70-row table (p8-10) (missing on pages 8,9,10)",
+                "last table row is on the third table page ([[LROW-070]] on page 7 (want 10))",
+                "...and rows are spread over p11-13 (5 per page) ([[TROW-14-L1]] on page 11 (want 13))"
+            ],
+            "pages": 15,
+            "chrome_pages": 17
+        },
+        "snappy": {
+            "checks_passed": 8,
+            "checks_total": 19,
+            "rmse": 0.0658406,
+            "diff_pixels_pct": 1.81,
+            "failed_checks": [
+                "17 pages, like Chrome (10 pages (want 17-17))",
+                "break-before: page starts a new page (first thing on p2) (page 1 starts with: [[P1-TOP]] Quebras de página)",
+                "...and it is not on page 1 ([[BEFORE-PAGE]] on page 1 (want 2))",
+                "page-break-before: always starts p3 ([[BEFORE-ALWAYS]] on page 2 (want 3))",
+                "break-after: page: next block starts p4 ([[AFTER-NEXT]] on page 2 (want 4))",
+                "<div style=\"page-break-after: always\"> then next block on p5 ([[IDIOM-NEXT]] on page 3 (want 5))",
+                "...and moved to the next page, not left straddling ([[CARD-SPACER]] p3, [[CARD-A-TOP]] p3)",
+                "thead repeats on every page of the 70-row table (p8-10) (missing on pages 8,9,10)",
+                "last table row is on the third table page ([[LROW-070]] on page 6 (want 10))",
+                "...and rows are spread over p11-13 (5 per page) ([[TROW-14-L1]] on page 8 (want 13))",
+                "...and the paragraph did break (9 lines then 3) ([[WID-L01]] p10, [[WID-L12]] p10)"
+            ],
+            "pages": 10,
+            "chrome_pages": 17
+        },
+        "rustpdf": {
+            "checks_passed": 17,
+            "checks_total": 19,
+            "rmse": 0.0103293,
+            "diff_pixels_pct": 0.29,
+            "failed_checks": [
+                "break-after: avoid: heading is not orphaned at the page bottom ([[HEAD-AVOID]] p6, [[HEAD-AVOID-BODY]] p7)",
+                "...and the paragraph did break (9 lines then 3) ([[WID-L01]] p17, [[WID-L12]] p17)"
+            ],
+            "pages": 17,
+            "chrome_pages": 17
+        },
+        "spatie": {
+            "checks_passed": 19,
+            "checks_total": 19,
+            "rmse": 0,
+            "diff_pixels_pct": 0,
+            "failed_checks": [],
+            "pages": 17,
+            "chrome_pages": 17
+        }
+    }
+}

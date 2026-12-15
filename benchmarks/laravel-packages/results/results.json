@@ -1,0 +1,3443 @@
+{
+    "invoice": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3177,
+                    "rss_kb": 76144,
+                    "render_seconds": 0.167016792,
+                    "php_peak_bytes": 39845888,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2687,
+                    "rss_kb": 75972,
+                    "render_seconds": 0.156795,
+                    "php_peak_bytes": 39845888,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.247,
+                    "rss_kb": 76100,
+                    "render_seconds": 0.146859083,
+                    "php_peak_bytes": 39845888,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 882239,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 77472,
+                "peak_tree_pss_kb": 62803,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.143714792,
+                            0.125283959,
+                            0.126293416,
+                            0.1264775,
+                            0.12510875,
+                            0.127372584,
+                            0.129432709,
+                            0.124553042,
+                            0.125362958,
+                            0.127202834
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.144282251,
+                            0.125617625,
+                            0.125528167,
+                            0.125536375,
+                            0.126015958,
+                            0.124274125,
+                            0.144009,
+                            0.126060625,
+                            0.12482075,
+                            0.126508833
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.143700417,
+                            0.123795708,
+                            0.124878833,
+                            0.126483417,
+                            0.126190291,
+                            0.127056167,
+                            0.129323791,
+                            0.1303125,
+                            0.127069042,
+                            0.126047208
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    }
+                ],
+                "first": 0.143714792,
+                "median": 0.126060625
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3888,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.290336417,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3656,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.259999833,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3615,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.259712833,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 28485,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 106452,
+                "peak_tree_pss_kb": 86097,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.252072791,
+                            0.257424583,
+                            0.259646,
+                            0.264240666,
+                            0.251838251,
+                            0.266267083,
+                            0.259481167,
+                            0.257690917,
+                            0.258968458,
+                            0.255685667
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.256039625,
+                            0.26556725,
+                            0.254977083,
+                            0.259793041,
+                            0.265278209,
+                            0.261165875,
+                            0.262454459,
+                            0.42632025,
+                            0.299119084,
+                            0.278104917
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.266584333,
+                            0.262179584,
+                            0.276967667,
+                            0.300676375,
+                            0.262981,
+                            0.263306,
+                            0.263264792,
+                            0.267670125,
+                            0.270867375,
+                            0.263079916
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.256039625,
+                "median": 0.263079916
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2154,
+                    "rss_kb": 214920,
+                    "render_seconds": 1.110703333,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.0183,
+                    "rss_kb": 219576,
+                    "render_seconds": 0.910120875,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9539,
+                    "rss_kb": 216504,
+                    "render_seconds": 0.853179834,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 53851,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1168632,
+                "peak_tree_pss_kb": 516276,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.942110375,
+                            1.103086459,
+                            1.012178667,
+                            1.518583292,
+                            0.941851625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.993977584,
+                            1.00665075,
+                            0.914193875,
+                            0.860475209,
+                            0.958534167
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.199229793,
+                            1.083011584,
+                            1.434553792,
+                            1.039038209,
+                            0.940815167
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.993977584,
+                "median": 1.0094147085
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.042,
+                    "rss_kb": 218440,
+                    "render_seconds": 0.942836125,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9553,
+                    "rss_kb": 216860,
+                    "render_seconds": 0.857998043,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9561,
+                    "rss_kb": 216476,
+                    "render_seconds": 0.854826542,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 53851,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1141548,
+                "peak_tree_pss_kb": 514957,
+                "max_processes": 14
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.058843209,
+                            0.926011501,
+                            1.816918126,
+                            1.083510208,
+                            0.974852376,
+                            0.886901167,
+                            0.899832834,
+                            0.941944126,
+                            0.923902334,
+                            1.028830792
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.839362793,
+                            0.807740417,
+                            0.808902,
+                            0.807319417,
+                            0.88184075,
+                            1.520165876,
+                            1.152588332,
+                            0.904189209,
+                            0.96561025,
+                            0.842366417
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.888149042,
+                            0.870077542,
+                            0.970885667,
+                            0.917947709,
+                            1.433601959,
+                            2.230692293,
+                            1.118114083,
+                            1.037677126,
+                            1.076851751,
+                            1.097661168
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.888149042,
+                "median": 0.96561025
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1217,
+                    "rss_kb": 61972,
+                    "render_seconds": 0.020552959,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1273,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.023244916,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1141,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.017691958,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 38096,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 92144,
+                "peak_tree_pss_kb": 77437,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.016251709,
+                            0.015302792,
+                            0.015455167,
+                            0.016588833,
+                            0.014967375,
+                            0.0158705,
+                            0.01441075,
+                            0.014508417,
+                            0.017171459,
+                            0.01672775
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.014599916,
+                            0.011667041,
+                            0.016290458,
+                            0.027822041,
+                            0.010904042,
+                            0.010704167,
+                            0.013125917,
+                            0.016363916,
+                            0.018966417,
+                            0.016537541
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.013323,
+                            0.010269,
+                            0.045748417,
+                            0.009577,
+                            0.013252667,
+                            0.011903584,
+                            0.011382916,
+                            0.011363084,
+                            0.011215583,
+                            0.010384791
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.014599916,
+                "median": 0.014508417
+            }
+        }
+    },
+    "report-50-fixed": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1034,
+                    "rss_kb": 99192,
+                    "render_seconds": 0.995008626,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.0619,
+                    "rss_kb": 99320,
+                    "render_seconds": 0.962648709,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.0419,
+                    "rss_kb": 99192,
+                    "render_seconds": 0.939601542,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 1045623,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 100636,
+                "peak_tree_pss_kb": 85933,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.056239334,
+                            1.043739251,
+                            1.138034543,
+                            0.993598251,
+                            1.196328042
+                        ],
+                        "php_peak_bytes": 71303168,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.199436417,
+                            0.977376376,
+                            1.023037709,
+                            1.099826875,
+                            1.006366292
+                        ],
+                        "php_peak_bytes": 71303168,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.921124042,
+                            1.077432999,
+                            1.76612446,
+                            1.347176209,
+                            1.247082292
+                        ],
+                        "php_peak_bytes": 71303168,
+                        "error": null
+                    }
+                ],
+                "first": 1.056239334,
+                "median": 1.0886299369999999
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.5563,
+                    "rss_kb": 61952,
+                    "render_seconds": 0.4556455,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.6059,
+                    "rss_kb": 61836,
+                    "render_seconds": 0.467535208,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.5693,
+                    "rss_kb": 61964,
+                    "render_seconds": 0.465065626,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 273581,
+            "pages": 25,
+            "memory": {
+                "peak_tree_rss_kb": 114124,
+                "peak_tree_pss_kb": 93757,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.522595,
+                            0.619532292,
+                            0.524858292,
+                            0.489131375,
+                            0.499959417,
+                            0.458304917,
+                            0.477460667,
+                            0.49096375,
+                            0.511747709,
+                            0.475808084
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.477372167,
+                            0.471634416,
+                            0.481874375,
+                            0.474863876,
+                            0.485386917,
+                            0.567748834,
+                            0.460262542,
+                            0.494795209,
+                            0.477116,
+                            0.462718625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.458048834,
+                            0.473432917,
+                            0.464765791,
+                            0.461928459,
+                            0.467455042,
+                            0.458838583,
+                            0.466703751,
+                            0.471254667,
+                            0.472688583,
+                            0.470628417
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.477372167,
+                "median": 0.474863876
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2207,
+                    "rss_kb": 231984,
+                    "render_seconds": 1.108773792,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1777,
+                    "rss_kb": 232904,
+                    "render_seconds": 1.071687292,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2544,
+                    "rss_kb": 235968,
+                    "render_seconds": 1.154677376,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 697214,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 1267724,
+                "peak_tree_pss_kb": 599558,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.082696918,
+                            1.116513001,
+                            1.053485084,
+                            1.216834167,
+                            1.2097655
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.146481417,
+                            1.162410583,
+                            1.215792376,
+                            1.130952625,
+                            1.525117709
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.309868084,
+                            1.137938625,
+                            1.676481835,
+                            1.581013584,
+                            1.237069501
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    }
+                ],
+                "first": 1.146481417,
+                "median": 1.212778938
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2318,
+                    "rss_kb": 234216,
+                    "render_seconds": 1.124188042,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1839,
+                    "rss_kb": 232216,
+                    "render_seconds": 1.086406417,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2451,
+                    "rss_kb": 233896,
+                    "render_seconds": 1.133277375,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 697214,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 1266712,
+                "peak_tree_pss_kb": 602701,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.152198167,
+                            1.174260667,
+                            1.135930917,
+                            1.117335626,
+                            1.126913834
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.056083708,
+                            1.059156709,
+                            1.337404,
+                            1.445120542,
+                            1.343075459
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.448257084,
+                            1.516793876,
+                            1.188300292,
+                            1.171821208,
+                            1.140061584
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    }
+                ],
+                "first": 1.152198167,
+                "median": 1.1730409375
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2896,
+                    "rss_kb": 105080,
+                    "render_seconds": 0.189018084,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.262,
+                    "rss_kb": 105072,
+                    "render_seconds": 0.161421292,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2824,
+                    "rss_kb": 105168,
+                    "render_seconds": 0.175373125,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 226906,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 163804,
+                "peak_tree_pss_kb": 149103,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.1638765,
+                            0.152233292,
+                            0.149757416,
+                            0.152170333,
+                            0.151811167,
+                            0.148547875,
+                            0.180439,
+                            0.16244075,
+                            0.1498525,
+                            0.165761334
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.159140666,
+                            0.14674025,
+                            0.147643042,
+                            0.164530334,
+                            0.154959251,
+                            0.173294041,
+                            0.1522985,
+                            0.150139,
+                            0.149579209,
+                            0.155798875
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.166524583,
+                            0.147201667,
+                            0.151992709,
+                            0.155496834,
+                            0.1490855,
+                            0.169724791,
+                            0.154948876,
+                            0.150046125,
+                            0.168068291,
+                            0.150905916
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.1638765,
+                "median": 0.152170333
+            }
+        }
+    },
+    "report-50-gcpm": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1963,
+                    "rss_kb": 99184,
+                    "render_seconds": 1.092106126,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.003,
+                    "rss_kb": 99196,
+                    "render_seconds": 0.902486292,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.084,
+                    "rss_kb": 99144,
+                    "render_seconds": 0.961826084,
+                    "php_peak_bytes": 62914560,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 1035758,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 100632,
+                "peak_tree_pss_kb": 85932,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.92702625,
+                            0.918812001,
+                            0.993786626,
+                            0.938846792,
+                            0.973632084
+                        ],
+                        "php_peak_bytes": 69206016,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.933042625,
+                            0.912004334,
+                            1.487423584,
+                            1.146316459,
+                            1.286475001
+                        ],
+                        "php_peak_bytes": 69206016,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.942087001,
+                            1.050924417,
+                            1.038923584,
+                            0.986229209,
+                            1.083415375
+                        ],
+                        "php_peak_bytes": 69206016,
+                        "error": null
+                    }
+                ],
+                "first": 0.933042625,
+                "median": 1.016355105
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.5604,
+                    "rss_kb": 61964,
+                    "render_seconds": 0.464543292,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.5632,
+                    "rss_kb": 61956,
+                    "render_seconds": 0.461351708,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.6837,
+                    "rss_kb": 61948,
+                    "render_seconds": 0.505452417,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 273383,
+            "pages": 25,
+            "memory": {
+                "peak_tree_rss_kb": 114040,
+                "peak_tree_pss_kb": 93708,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.504680042,
+                            0.467193292,
+                            0.522070625,
+                            0.481558376,
+                            0.477280542,
+                            0.469222,
+                            0.465511167,
+                            0.466110417,
+                            0.469538709,
+                            0.462568751
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.464853999,
+                            0.448250125,
+                            0.474494375,
+                            0.469496083,
+                            0.464643375,
+                            0.453311625,
+                            0.453727625,
+                            0.44475875,
+                            0.452634834,
+                            0.467321042
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.445291791,
+                            0.473585876,
+                            0.463854501,
+                            0.462861166,
+                            0.463409292,
+                            0.465219709,
+                            0.459846667,
+                            0.463646667,
+                            0.44811625,
+                            0.445477958
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.464853999,
+                "median": 0.464643375
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2829,
+                    "rss_kb": 234020,
+                    "render_seconds": 1.184251876,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2662,
+                    "rss_kb": 229736,
+                    "render_seconds": 1.128360834,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.6298,
+                    "rss_kb": 234072,
+                    "render_seconds": 1.493002001,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 691099,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 1266340,
+                "peak_tree_pss_kb": 602274,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.091935376,
+                            1.066657209,
+                            1.014448667,
+                            1.033995417,
+                            1.017225751
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.039992126,
+                            1.037099376,
+                            1.116811334,
+                            1.062899084,
+                            1.193785084
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.282015084,
+                            1.175201334,
+                            1.037766584,
+                            1.457276501,
+                            1.414961417
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    }
+                ],
+                "first": 1.091935376,
+                "median": 1.0647781465000001
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.6846,
+                    "rss_kb": 233908,
+                    "render_seconds": 1.483999084,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2644,
+                    "rss_kb": 234116,
+                    "render_seconds": 1.162245167,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2752,
+                    "rss_kb": 234100,
+                    "render_seconds": 1.147139917,
+                    "php_peak_bytes": 31457280,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 691099,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 1283228,
+                "peak_tree_pss_kb": 607438,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.182762208,
+                            1.075420251,
+                            1.026508875,
+                            1.039097833,
+                            1.050725043
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.027561792,
+                            1.028730209,
+                            0.984399292,
+                            1.078971751,
+                            1.054605959
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.985377917,
+                            1.036147542,
+                            1.035939542,
+                            1.041911792,
+                            1.002281293
+                        ],
+                        "php_peak_bytes": 31457280,
+                        "error": null
+                    }
+                ],
+                "first": 1.027561792,
+                "median": 1.0376226874999999
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2444,
+                    "rss_kb": 115368,
+                    "render_seconds": 0.135284667,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2208,
+                    "rss_kb": 115340,
+                    "render_seconds": 0.118498958,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2492,
+                    "rss_kb": 115344,
+                    "render_seconds": 0.138624291,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 221333,
+            "pages": 50,
+            "memory": {
+                "peak_tree_rss_kb": 176104,
+                "peak_tree_pss_kb": 161397,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.120223708,
+                            0.116682001,
+                            0.110374041,
+                            0.11391275,
+                            0.109805334,
+                            0.10988275,
+                            0.115970917,
+                            0.111374834,
+                            0.110890791,
+                            0.109713333
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.110333666,
+                            0.113711125,
+                            0.107867792,
+                            0.108824416,
+                            0.109179875,
+                            0.106186,
+                            0.106605375,
+                            0.106418583,
+                            0.110071875,
+                            0.11347
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.113236292,
+                            0.10748625,
+                            0.106634375,
+                            0.107794583,
+                            0.109985667,
+                            0.109440084,
+                            0.108105167,
+                            0.12332525,
+                            0.113214542,
+                            0.109528125
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.113236292,
+                "median": 0.109805334
+            }
+        }
+    },
+    "table-20k": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "oom",
+                    "exit_code": 137,
+                    "wall": 305.8518,
+                    "rss_kb": 4175720,
+                    "render_seconds": null,
+                    "php_peak_bytes": null,
+                    "error": null
+                }
+            ],
+            "status": "oom",
+            "error": null
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 8.6682,
+                    "rss_kb": 180012,
+                    "render_seconds": 8.439919879,
+                    "php_peak_bytes": 31838208,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 7.4268,
+                    "rss_kb": 182260,
+                    "render_seconds": 7.326631587,
+                    "php_peak_bytes": 31838208,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 8.009,
+                    "rss_kb": 179832,
+                    "render_seconds": 7.884016837,
+                    "php_peak_bytes": 31838208,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 1900873,
+            "pages": 328,
+            "memory": {
+                "peak_tree_rss_kb": 245220,
+                "peak_tree_pss_kb": 224886,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 3,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            7.373463462,
+                            8.922099504,
+                            7.290199212
+                        ],
+                        "php_peak_bytes": 31838208,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            7.422521379,
+                            7.506171544,
+                            9.043737213
+                        ],
+                        "php_peak_bytes": 31838208,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            7.407904753,
+                            7.329773296,
+                            7.677652545
+                        ],
+                        "php_peak_bytes": 31838208,
+                        "error": null
+                    }
+                ],
+                "first": 7.407904753,
+                "median": 7.5919120445
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "oom",
+                    "exit_code": 1,
+                    "wall": 11.7638,
+                    "rss_kb": 219960,
+                    "render_seconds": 11.585117588,
+                    "php_peak_bytes": 34697216,
+                    "error": "Symfony\\Component\\Process\\Exception\\ProcessFailedException: The command \"PATH=$PATH:/usr/local/bin:/opt/homebrew/bin NODE_PATH=`npm root -g`  \"node\" '/app/vendor/spatie/browsershot/src/../bin/browser.cjs' '{\"url\":\"file:\\/\\/\\/tmp\\/1315770387-0672456001797291363\\/index.html\",\"action\":\"pdf\",\"options\":{\"blockLocalFileAccess\":true,\"args\":[\"--disable-dev-shm-usage\",\"--no-sandbox\"],\"viewport\":{\"width\":800,\"height\":600},\"displayHeaderFooter\":false,\"executablePath\":\"\\/usr\\/bin\\/chromium\",\"allowLocalFileAccess\":true,\"timeout\":900000,\"format\":\"A4\",\"preferCSSPageSize\":true,\"printBackground\":true}}'\" failed.\n\nExit Code: 1(General error)\n\nWorking directory: /app\n\nOu"
+                }
+            ],
+            "status": "oom",
+            "error": "Symfony\\Component\\Process\\Exception\\ProcessFailedException: The command \"PATH=$PATH:/usr/local/bin:/opt/homebrew/bin NODE_PATH=`npm root -g`  \"node\" '/app/vendor/spatie/browsershot/src/../bin/browser.cjs' '{\"url\":\"file:\\/\\/\\/tmp\\/1315770387-0672456001797291363\\/index.html\",\"action\":\"pdf\",\"options\":{\"blockLocalFileAccess\":true,\"args\":[\"--disable-dev-shm-usage\",\"--no-sandbox\"],\"viewport\":{\"width\":800,\"height\":600},\"displayHeaderFooter\":false,\"executablePath\":\"\\/usr\\/bin\\/chromium\",\"allowLocalFileAccess\":true,\"timeout\":900000,\"format\":\"A4\",\"preferCSSPageSize\":true,\"printBackground\":true}}'\" failed.\n\nExit Code: 1(General error)\n\nWorking directory: /app\n\nOu"
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "oom",
+                    "exit_code": 1,
+                    "wall": 10.9336,
+                    "rss_kb": 220756,
+                    "render_seconds": 10.756523172,
+                    "php_peak_bytes": 34697216,
+                    "error": "Symfony\\Component\\Process\\Exception\\ProcessFailedException: The command \"PATH=$PATH:/usr/local/bin:/opt/homebrew/bin NODE_PATH=`npm root -g`  \"node\" '/app/vendor/spatie/browsershot/src/../bin/browser.cjs' '-f file:///tmp/995788437-0438102001797291375/command.js'\" failed.\n\nExit Code: 1(General error)\n\nWorking directory: /app\n\nOutput:\n================\n\n\nError Output:\n================\nProtocolError: Protocol error (Page.printToPDF): Printing failed\n    at <instance_members_initializer> (/usr/local/lib/node_modules/puppeteer/node_modules/puppeteer-core/lib/cjs/puppeteer/common/CallbackRegistry.js:103:14)\n    at new Callback (/usr/local/lib/node_modules/pup"
+                }
+            ],
+            "status": "oom",
+            "error": "Symfony\\Component\\Process\\Exception\\ProcessFailedException: The command \"PATH=$PATH:/usr/local/bin:/opt/homebrew/bin NODE_PATH=`npm root -g`  \"node\" '/app/vendor/spatie/browsershot/src/../bin/browser.cjs' '-f file:///tmp/995788437-0438102001797291375/command.js'\" failed.\n\nExit Code: 1(General error)\n\nWorking directory: /app\n\nOutput:\n================\n\n\nError Output:\n================\nProtocolError: Protocol error (Page.printToPDF): Printing failed\n    at <instance_members_initializer> (/usr/local/lib/node_modules/puppeteer/node_modules/puppeteer-core/lib/cjs/puppeteer/common/CallbackRegistry.js:103:14)\n    at new Callback (/usr/local/lib/node_modules/pup"
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 3.3376,
+                    "rss_kb": 1098652,
+                    "render_seconds": 3.064974085,
+                    "php_peak_bytes": 34549760,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 3.0903,
+                    "rss_kb": 1080216,
+                    "render_seconds": 2.950891627,
+                    "php_peak_bytes": 34549760,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 3.1453,
+                    "rss_kb": 1078800,
+                    "render_seconds": 2.982470418,
+                    "php_peak_bytes": 34549760,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 1354040,
+            "pages": 182,
+            "memory": {
+                "peak_tree_rss_kb": 1146488,
+                "peak_tree_pss_kb": 1131788,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            2.741353377,
+                            3.561248626,
+                            2.630817501,
+                            2.494416543,
+                            2.586210918
+                        ],
+                        "php_peak_bytes": 36646912,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            2.61251196,
+                            3.029198835,
+                            2.539488001,
+                            2.505551918,
+                            2.693024043
+                        ],
+                        "php_peak_bytes": 36646912,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            2.667484334,
+                            2.483749585,
+                            3.46719796,
+                            2.679324501,
+                            2.453483251
+                        ],
+                        "php_peak_bytes": 36597760,
+                        "error": null
+                    }
+                ],
+                "first": 2.667484334,
+                "median": 2.6085142095
+            }
+        }
+    },
+    "dashboard": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.288,
+                    "rss_kb": 73188,
+                    "render_seconds": 0.160723416,
+                    "php_peak_bytes": 37748736,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3071,
+                    "rss_kb": 73176,
+                    "render_seconds": 0.153106292,
+                    "php_peak_bytes": 37748736,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3107,
+                    "rss_kb": 73188,
+                    "render_seconds": 0.164655917,
+                    "php_peak_bytes": 37748736,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 892202,
+            "pages": 2,
+            "memory": {
+                "peak_tree_rss_kb": 74512,
+                "peak_tree_pss_kb": 59809,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.148422209,
+                            0.126811125,
+                            0.126196958,
+                            0.126312291,
+                            0.129448417,
+                            0.129594584,
+                            0.139749292,
+                            0.127694833,
+                            0.125577667,
+                            0.127077
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.146779375,
+                            0.1513195,
+                            0.12579225,
+                            0.126397834,
+                            0.126912083,
+                            0.127749583,
+                            0.137547916,
+                            0.133591583,
+                            0.169247584,
+                            0.130009542
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.144484667,
+                            0.129425125,
+                            0.125232709,
+                            0.154478042,
+                            0.176886208,
+                            0.134998042,
+                            0.221467125,
+                            0.149483375,
+                            0.130176541,
+                            0.130172459
+                        ],
+                        "php_peak_bytes": 62914560,
+                        "error": null
+                    }
+                ],
+                "first": 0.146779375,
+                "median": 0.129594584
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.4028,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.294161292,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.4435,
+                    "rss_kb": 61972,
+                    "render_seconds": 0.270212416,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3932,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.275489084,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 35168,
+            "pages": 2,
+            "memory": {
+                "peak_tree_rss_kb": 107608,
+                "peak_tree_pss_kb": 87249,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.290355791,
+                            0.268414417,
+                            0.263867167,
+                            0.279269209,
+                            0.271718209,
+                            0.291200208,
+                            0.281005,
+                            0.272440416,
+                            0.263327333,
+                            0.281599917
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.269331375,
+                            0.266170416,
+                            0.267380917,
+                            0.272803417,
+                            0.273331834,
+                            0.269782208,
+                            0.2677665,
+                            0.262616166,
+                            0.269952959,
+                            0.276072791
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.258581084,
+                            0.270765709,
+                            0.263523291,
+                            0.262163459,
+                            0.267847458,
+                            0.275435,
+                            0.264817834,
+                            0.271371375,
+                            0.270924126,
+                            0.272248541
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.269331375,
+                "median": 0.270765709
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2295,
+                    "rss_kb": 216580,
+                    "render_seconds": 1.127083334,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.5844,
+                    "rss_kb": 222188,
+                    "render_seconds": 1.363837792,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.9641,
+                    "rss_kb": 220548,
+                    "render_seconds": 1.852652793,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 57491,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1175972,
+                "peak_tree_pss_kb": 520566,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.919322001,
+                            0.877547459,
+                            0.943539709,
+                            0.982920625,
+                            0.855699501
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.876766833,
+                            0.856126125,
+                            0.893786293,
+                            0.841518417,
+                            0.850012959
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.827538,
+                            0.858961126,
+                            1.527424292,
+                            1.194052334,
+                            0.893415417
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.876766833,
+                "median": 0.885481438
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.054,
+                    "rss_kb": 217544,
+                    "render_seconds": 0.943957,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1501,
+                    "rss_kb": 216200,
+                    "render_seconds": 1.030208375,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.0549,
+                    "rss_kb": 220276,
+                    "render_seconds": 0.944374126,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 57491,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1184060,
+                "peak_tree_pss_kb": 525676,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.889734375,
+                            0.902062709,
+                            0.911642626,
+                            0.8509785,
+                            0.87691075
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.968449792,
+                            0.882565292,
+                            0.851967917,
+                            0.985424958,
+                            1.243782084
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.920875417,
+                            0.909856833,
+                            0.866032126,
+                            0.813164168,
+                            0.806939334
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.920875417,
+                "median": 0.879738021
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1513,
+                    "rss_kb": 61920,
+                    "render_seconds": 0.043147708,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1515,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.030256167,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1405,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.030852916,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 44648,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 94428,
+                "peak_tree_pss_kb": 79738,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.025902208,
+                            0.017033459,
+                            0.015751791,
+                            0.013239416,
+                            0.01116225,
+                            0.014365875,
+                            0.014796709,
+                            0.012538917,
+                            0.014056292,
+                            0.01322675
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.01455275,
+                            0.012122917,
+                            0.012320375,
+                            0.012840208,
+                            0.012072209,
+                            0.01343125,
+                            0.012754834,
+                            0.011872958,
+                            0.011146792,
+                            0.013237625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.014442833,
+                            0.0119465,
+                            0.013501208,
+                            0.012048125,
+                            0.013054708,
+                            0.012168125,
+                            0.012206292,
+                            0.011045042,
+                            0.012055833,
+                            0.011826333
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.01455275,
+                "median": 0.012538917
+            }
+        }
+    },
+    "fonts-images": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2287,
+                    "rss_kb": 73400,
+                    "render_seconds": 0.118882042,
+                    "php_peak_bytes": 37748736,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2171,
+                    "rss_kb": 71396,
+                    "render_seconds": 0.107909292,
+                    "php_peak_bytes": 35651584,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.2,
+                    "rss_kb": 71412,
+                    "render_seconds": 0.103107292,
+                    "php_peak_bytes": 35651584,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 624801,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 72780,
+                "peak_tree_pss_kb": 58084,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.099799042,
+                            0.080829875,
+                            0.080979916,
+                            0.081510542,
+                            0.080933416,
+                            0.081536542,
+                            0.081222125,
+                            0.080946292,
+                            0.080397375,
+                            0.081798333
+                        ],
+                        "php_peak_bytes": 60817408,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.1003205,
+                            0.082196292,
+                            0.081378958,
+                            0.081718084,
+                            0.0815285,
+                            0.081380834,
+                            0.08124375,
+                            0.080892125,
+                            0.081084958,
+                            0.080991
+                        ],
+                        "php_peak_bytes": 60817408,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.099131875,
+                            0.081736708,
+                            0.081775875,
+                            0.081595917,
+                            0.080518916,
+                            0.080566333,
+                            0.080312833,
+                            0.080539167,
+                            0.080854833,
+                            0.081627917
+                        ],
+                        "php_peak_bytes": 60817408,
+                        "error": null
+                    }
+                ],
+                "first": 0.099799042,
+                "median": 0.081222125
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3767,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.277323291,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.37,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.271367125,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3757,
+                    "rss_kb": 61920,
+                    "render_seconds": 0.270891875,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 36298,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 108180,
+                "peak_tree_pss_kb": 87813,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.269242083,
+                            0.271020084,
+                            0.270610625,
+                            0.272638334,
+                            0.265559,
+                            0.2618605,
+                            0.272876167,
+                            0.276887125,
+                            0.268533916,
+                            0.258189167
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.2712175,
+                            0.268394417,
+                            0.267112458,
+                            0.276962334,
+                            0.269772417,
+                            0.271395958,
+                            0.261997709,
+                            0.266112959,
+                            0.268813709,
+                            0.274044917
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.268029459,
+                            0.260160625,
+                            0.2642675,
+                            0.26864325,
+                            0.266736584,
+                            0.269850084,
+                            0.270261959,
+                            0.269396208,
+                            0.26828125,
+                            0.272253459
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.269242083,
+                "median": 0.268813709
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9841,
+                    "rss_kb": 216368,
+                    "render_seconds": 0.883505292,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1097,
+                    "rss_kb": 221944,
+                    "render_seconds": 1.006215959,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1243,
+                    "rss_kb": 220444,
+                    "render_seconds": 1.025623167,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 50861,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1121796,
+                "peak_tree_pss_kb": 517131,
+                "max_processes": 14
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.866913459,
+                            0.845039,
+                            0.839536667,
+                            0.870057584,
+                            0.854090875
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.309809626,
+                            0.8851015,
+                            0.843817083,
+                            0.86590225,
+                            0.842667625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.872663916,
+                            0.847633084,
+                            0.882155459,
+                            0.831638583,
+                            0.866816459
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.872663916,
+                "median": 0.8508619795000001
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9654,
+                    "rss_kb": 217616,
+                    "render_seconds": 0.864927625,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 2.071,
+                    "rss_kb": 217692,
+                    "render_seconds": 1.75558721,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2682,
+                    "rss_kb": 218124,
+                    "render_seconds": 1.163070709,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 50861,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1131328,
+                "peak_tree_pss_kb": 516850,
+                "max_processes": 14
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.863564001,
+                            0.876192167,
+                            0.805594208,
+                            0.993183668,
+                            1.337145126
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.0384455,
+                            1.066017875,
+                            1.224933917,
+                            1.018104501,
+                            1.088554209
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.093910375,
+                            0.949672584,
+                            2.610278752,
+                            1.294755084,
+                            2.081977668
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 1.0384455,
+                "median": 1.0772860419999999
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1272,
+                    "rss_kb": 61960,
+                    "render_seconds": 0.028233625,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1617,
+                    "rss_kb": 61972,
+                    "render_seconds": 0.025663958,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1347,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.01856825,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 44791,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 64472,
+                "peak_tree_pss_kb": 49765,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.024954625,
+                            0.014987333,
+                            0.010750084,
+                            0.019155833,
+                            0.010900875,
+                            0.028201375,
+                            0.023250875,
+                            0.0282575,
+                            0.016100209,
+                            0.010507292
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.018589834,
+                            0.00917975,
+                            0.013536584,
+                            0.01139775,
+                            0.008905709,
+                            0.011202917,
+                            0.017371833,
+                            0.011396417,
+                            0.012578125,
+                            0.012055625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.020475334,
+                            0.009691042,
+                            0.012829792,
+                            0.012002709,
+                            0.009065208,
+                            0.01302925,
+                            0.013633375,
+                            0.014199542,
+                            0.011339875,
+                            0.009446209
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.020475334,
+                "median": 0.012055625
+            }
+        }
+    },
+    "tailwind": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1423,
+                    "rss_kb": 70872,
+                    "render_seconds": 0.045977042,
+                    "php_peak_bytes": 33554432,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1648,
+                    "rss_kb": 70864,
+                    "render_seconds": 0.050975417,
+                    "php_peak_bytes": 33554432,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.153,
+                    "rss_kb": 70868,
+                    "render_seconds": 0.04144175,
+                    "php_peak_bytes": 33554432,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 4712,
+            "pages": 2,
+            "memory": {
+                "peak_tree_rss_kb": 70016,
+                "peak_tree_pss_kb": 55313,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.044473458,
+                            0.023437666,
+                            0.025866542,
+                            0.023114,
+                            0.022949667,
+                            0.024492083,
+                            0.024773292,
+                            0.026888792,
+                            0.024911041,
+                            0.023132083
+                        ],
+                        "php_peak_bytes": 37748736,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.041445084,
+                            0.0282345,
+                            0.026422709,
+                            0.024322666,
+                            0.029669875,
+                            0.036156542,
+                            0.028535541,
+                            0.031139583,
+                            0.023072792,
+                            0.024225
+                        ],
+                        "php_peak_bytes": 37748736,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.043155917,
+                            0.025002542,
+                            0.024209875,
+                            0.025857917,
+                            0.02821575,
+                            0.023359042,
+                            0.024082833,
+                            0.02644,
+                            0.0235405,
+                            0.023187833
+                        ],
+                        "php_peak_bytes": 37748736,
+                        "error": null
+                    }
+                ],
+                "first": 0.043155917,
+                "median": 0.024773292
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3583,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.256940917,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3863,
+                    "rss_kb": 61972,
+                    "render_seconds": 0.264573459,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3664,
+                    "rss_kb": 61920,
+                    "render_seconds": 0.268048083,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 21134,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 106232,
+                "peak_tree_pss_kb": 85888,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.256846167,
+                            0.255788167,
+                            0.251282208,
+                            0.252293291,
+                            0.254059042,
+                            0.255103917,
+                            0.258762208,
+                            0.259744084,
+                            0.255715709,
+                            0.247634792
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.258179125,
+                            0.255583458,
+                            0.256762208,
+                            0.2641575,
+                            0.255762583,
+                            0.25216225,
+                            0.252293875,
+                            0.250835084,
+                            0.258168501,
+                            0.258268875
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.269486126,
+                            0.252215708,
+                            0.257462917,
+                            0.260234084,
+                            0.253661083,
+                            0.269615417,
+                            0.250609834,
+                            0.252835125,
+                            0.2542805,
+                            0.25709175
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.258179125,
+                "median": 0.255583458
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1215,
+                    "rss_kb": 222784,
+                    "render_seconds": 1.017440459,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.2448,
+                    "rss_kb": 224884,
+                    "render_seconds": 1.13844925,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1545,
+                    "rss_kb": 224652,
+                    "render_seconds": 1.051667,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 231577,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1232320,
+                "peak_tree_pss_kb": 561800,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.168186959,
+                            1.023512167,
+                            1.082315709,
+                            1.073015292,
+                            1.032672042
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.042660417,
+                            2.084261001,
+                            1.495511709,
+                            1.231411084,
+                            1.074999667
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.093879543,
+                            1.055088126,
+                            1.097218542,
+                            1.062439042,
+                            1.269548625
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 1.093879543,
+                "median": 1.0786576879999998
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1098,
+                    "rss_kb": 223488,
+                    "render_seconds": 1.01036675,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1365,
+                    "rss_kb": 222808,
+                    "render_seconds": 1.038745958,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.141,
+                    "rss_kb": 219180,
+                    "render_seconds": 1.035982418,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 231577,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 1228868,
+                "peak_tree_pss_kb": 558838,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.08452275,
+                            1.062398167,
+                            1.092087834,
+                            1.059519542,
+                            1.094023209
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.08371875,
+                            1.146342417,
+                            1.156489126,
+                            1.104091625,
+                            1.065133209
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            1.076592584,
+                            1.064062001,
+                            1.071447375,
+                            1.031993959,
+                            1.987021709
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    }
+                ],
+                "first": 1.08371875,
+                "median": 1.0817676045
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1391,
+                    "rss_kb": 64000,
+                    "render_seconds": 0.03936725,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1273,
+                    "rss_kb": 64020,
+                    "render_seconds": 0.028624375,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1184,
+                    "rss_kb": 64012,
+                    "render_seconds": 0.020074083,
+                    "php_peak_bytes": 29360128,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 454088,
+            "pages": 1,
+            "memory": {
+                "peak_tree_rss_kb": 119604,
+                "peak_tree_pss_kb": 104906,
+                "max_processes": 3
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.032035417,
+                            0.030146125,
+                            0.019230792,
+                            0.015861,
+                            0.022084666,
+                            0.021876917,
+                            0.02514625,
+                            0.018908667,
+                            0.014783458,
+                            0.016166084
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.017873167,
+                            0.015665042,
+                            0.015561042,
+                            0.022371417,
+                            0.014062709,
+                            0.017329542,
+                            0.014625625,
+                            0.01504925,
+                            0.013901375,
+                            0.014238875
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.017086833,
+                            0.014065541,
+                            0.014925958,
+                            0.02117275,
+                            0.013898375,
+                            0.013292834,
+                            0.01395675,
+                            0.015446417,
+                            0.013609542,
+                            0.013732125
+                        ],
+                        "php_peak_bytes": 29360128,
+                        "error": null
+                    }
+                ],
+                "first": 0.017873167,
+                "median": 0.015446417
+            }
+        }
+    },
+    "breaks": {
+        "dompdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3184,
+                    "rss_kb": 81308,
+                    "render_seconds": 0.21670675,
+                    "php_peak_bytes": 46137344,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3205,
+                    "rss_kb": 81304,
+                    "render_seconds": 0.222646584,
+                    "php_peak_bytes": 46137344,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3154,
+                    "rss_kb": 81312,
+                    "render_seconds": 0.214401333,
+                    "php_peak_bytes": 46137344,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 887321,
+            "pages": 15,
+            "memory": {
+                "peak_tree_rss_kb": 82732,
+                "peak_tree_pss_kb": 68042,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.271088667,
+                            0.217556375,
+                            0.21993825,
+                            0.222915417,
+                            0.202852708,
+                            0.214006,
+                            0.209793584,
+                            0.218644083,
+                            0.206491167,
+                            0.205218125
+                        ],
+                        "php_peak_bytes": 54525952,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.235177917,
+                            0.20679025,
+                            0.254081417,
+                            0.231161417,
+                            0.203406458,
+                            0.205367834,
+                            0.199230875,
+                            0.208745459,
+                            0.200329208,
+                            0.21195525
+                        ],
+                        "php_peak_bytes": 54525952,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.216224875,
+                            0.197168,
+                            0.317468876,
+                            0.221221875,
+                            0.217648209,
+                            0.208462541,
+                            0.208510292,
+                            0.206260625,
+                            0.218300875,
+                            0.207910542
+                        ],
+                        "php_peak_bytes": 54525952,
+                        "error": null
+                    }
+                ],
+                "first": 0.235177917,
+                "median": 0.208745459
+            }
+        },
+        "snappy": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.6046,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.42220375,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3776,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.274211042,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.3734,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.273613375,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 39054,
+            "pages": 10,
+            "memory": {
+                "peak_tree_rss_kb": 105284,
+                "peak_tree_pss_kb": 84939,
+                "max_processes": 4
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.386787875,
+                            0.284147375,
+                            0.271843542,
+                            0.272161292,
+                            0.2682425,
+                            0.276308084,
+                            0.283395209,
+                            0.275294708,
+                            0.275457958,
+                            0.2723665
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.259542292,
+                            0.263904542,
+                            0.262378792,
+                            0.279318833,
+                            0.272188001,
+                            0.270843083,
+                            0.268228417,
+                            0.273357542,
+                            0.265475625,
+                            0.266665042
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.262692333,
+                            0.274746542,
+                            0.264261791,
+                            0.2854655,
+                            0.27377325,
+                            0.266855417,
+                            0.270659166,
+                            0.26935975,
+                            0.26644875,
+                            0.265568459
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.262692333,
+                "median": 0.271843542
+            }
+        },
+        "browsershot": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.3873,
+                    "rss_kb": 219512,
+                    "render_seconds": 1.170905001,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.0173,
+                    "rss_kb": 218116,
+                    "render_seconds": 0.916966125,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9433,
+                    "rss_kb": 217692,
+                    "render_seconds": 0.844503917,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 139632,
+            "pages": 17,
+            "memory": {
+                "peak_tree_rss_kb": 1141352,
+                "peak_tree_pss_kb": 525816,
+                "max_processes": 14
+            },
+            "warm": {
+                "n": 5,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.915892958,
+                            0.899058375,
+                            0.849378125,
+                            1.695764417,
+                            0.966974584
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.910699042,
+                            0.857195667,
+                            0.915792876,
+                            0.838414459,
+                            0.996408875
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.915550459,
+                            0.869774042,
+                            0.852836126,
+                            0.919979625,
+                            0.841523793
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.915550459,
+                "median": 0.8844162085
+            }
+        },
+        "spatie": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 1.1228,
+                    "rss_kb": 217812,
+                    "render_seconds": 0.995287459,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.9681,
+                    "rss_kb": 217812,
+                    "render_seconds": 0.871066459,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.996,
+                    "rss_kb": 218000,
+                    "render_seconds": 0.899672793,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 139632,
+            "pages": 17,
+            "memory": {
+                "peak_tree_rss_kb": 1184140,
+                "peak_tree_pss_kb": 527973,
+                "max_processes": 15
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.954323375,
+                            0.906680084,
+                            0.979317792,
+                            0.909085709,
+                            0.915811583,
+                            1.007812959,
+                            0.834500292,
+                            0.839265084,
+                            0.862237626,
+                            0.84407925
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.832605542,
+                            0.919935709,
+                            1.182421917,
+                            1.172215417,
+                            1.052999584,
+                            0.934135625,
+                            0.981708375,
+                            0.889507709,
+                            0.824670459,
+                            0.897553083
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            2.029419668,
+                            1.065554875,
+                            0.932297834,
+                            0.953471876,
+                            0.957788792,
+                            0.894982042,
+                            0.846065792,
+                            0.880499626,
+                            0.852398875,
+                            0.844671292
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.954323375,
+                "median": 0.909085709
+            }
+        },
+        "rustpdf": {
+            "cold": [
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1596,
+                    "rss_kb": 61976,
+                    "render_seconds": 0.024614917,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1194,
+                    "rss_kb": 61964,
+                    "render_seconds": 0.018554125,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                },
+                {
+                    "status": "ok",
+                    "exit_code": 0,
+                    "wall": 0.1155,
+                    "rss_kb": 61980,
+                    "render_seconds": 0.017136208,
+                    "php_peak_bytes": 27262976,
+                    "error": null
+                }
+            ],
+            "status": "ok",
+            "error": null,
+            "pdf_bytes": 215936,
+            "pages": 17,
+            "memory": {
+                "peak_tree_rss_kb": 63300,
+                "peak_tree_pss_kb": 48600,
+                "max_processes": 2
+            },
+            "warm": {
+                "n": 10,
+                "rounds": [
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.02067425,
+                            0.013088333,
+                            0.012825209,
+                            0.01208425,
+                            0.012412292,
+                            0.013074375,
+                            0.01319375,
+                            0.0150715,
+                            0.013780125,
+                            0.014958208
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.015767,
+                            0.011300042,
+                            0.011244584,
+                            0.017348125,
+                            0.014378667,
+                            0.012749916,
+                            0.013258375,
+                            0.011940459,
+                            0.012416208,
+                            0.011528083
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    },
+                    {
+                        "status": "ok",
+                        "times": [
+                            0.014663667,
+                            0.01095325,
+                            0.015725125,
+                            0.012227417,
+                            0.012424834,
+                            0.012983291,
+                            0.014347167,
+                            0.014761791,
+                            0.018686833,
+                            0.013922083
+                        ],
+                        "php_peak_bytes": 27262976,
+                        "error": null
+                    }
+                ],
+                "first": 0.015767,
+                "median": 0.013074375
+            }
+        }
+    }
+}

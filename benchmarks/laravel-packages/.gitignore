@@ -1,0 +1,5 @@
+.stage/
+results/pdf/
+results/tmp/
+results/montage/
+*.pdf

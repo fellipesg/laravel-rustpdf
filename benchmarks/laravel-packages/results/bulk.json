@@ -1,0 +1,260 @@
+{
+    "dompdf": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 13.366,
+                "loop_seconds": 13.235439922,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 71303168,
+                "rss_kb": 107284,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 13.133,
+                "loop_seconds": 12.998610173,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 71303168,
+                "rss_kb": 107152,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 13.61,
+                "loop_seconds": 13.463386381,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 71303168,
+                "rss_kb": 107228,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 108828,
+            "peak_tree_pss_kb": 94125,
+            "max_processes": 2
+        }
+    },
+    "snappy": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 27.118,
+                "loop_seconds": 26.945634804,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 62356,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 26.969,
+                "loop_seconds": 26.799246429,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61964,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 26.943,
+                "loop_seconds": 26.746037137,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61972,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 106596,
+            "peak_tree_pss_kb": 86223,
+            "max_processes": 4
+        }
+    },
+    "browsershot": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 91.357,
+                "loop_seconds": 91.213295583,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 223020,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 87.139,
+                "loop_seconds": 86.972872541,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 222524,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 91.076,
+                "loop_seconds": 90.930995249,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 222320,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 1213132,
+            "peak_tree_pss_kb": 560426,
+            "max_processes": 15
+        }
+    },
+    "spatie": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 97.5,
+                "loop_seconds": 97.329868836,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 222804,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 97.742,
+                "loop_seconds": 97.590125337,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 223672,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 97.563,
+                "loop_seconds": 97.427125628,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 222552,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 1219040,
+            "peak_tree_pss_kb": 541508,
+            "max_processes": 15
+        }
+    },
+    "rustpdf": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 1.504,
+                "loop_seconds": 1.251725959,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61964,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 1.095,
+                "loop_seconds": 0.967271959,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61940,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 1.074,
+                "loop_seconds": 0.952017917,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61900,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 101548,
+            "peak_tree_pss_kb": 86848,
+            "max_processes": 3
+        }
+    },
+    "rustpdf-batch": {
+        "n_requested": 100,
+        "runs": [
+            {
+                "status": "ok",
+                "process_wall": 0.494,
+                "loop_seconds": 0.385233667,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61952,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 0.465,
+                "loop_seconds": 0.358931041,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 66836,
+                "error": null,
+                "stopped_by_budget": false
+            },
+            {
+                "status": "ok",
+                "process_wall": 0.49,
+                "loop_seconds": 0.366840708,
+                "done": 100,
+                "files": 100,
+                "php_peak_bytes": 27262976,
+                "rss_kb": 61948,
+                "error": null,
+                "stopped_by_budget": false
+            }
+        ],
+        "memory": {
+            "peak_tree_rss_kb": 261544,
+            "peak_tree_pss_kb": 198102,
+            "max_processes": 7
+        }
+    }
+}

@@ -1,0 +1,8 @@
+breaks: chrome 19/19, dompdf 10/19, wkhtmltopdf 8/19, fulgur 19/19, htmlpdf 17/19
+dashboard: chrome 7/7, dompdf 3/7, wkhtmltopdf 3/7, fulgur 7/7, htmlpdf 7/7
+fonts-images: chrome 5/5, dompdf 5/5, wkhtmltopdf 5/5, fulgur 5/5, htmlpdf 5/5
+invoice: chrome 9/9, dompdf 9/9, wkhtmltopdf 9/9, fulgur 9/9, htmlpdf 8/9
+report-50-fixed: chrome 1/2, dompdf 1/2, wkhtmltopdf 0/2, fulgur 1/2, htmlpdf 2/2
+report-50-gcpm: chrome 5/5, dompdf 1/5, wkhtmltopdf 0/5, fulgur 5/5, htmlpdf 5/5
+table-20k: chrome 0/4, dompdf 0/4, wkhtmltopdf 4/4, fulgur 0/4, htmlpdf 2/4
+tailwind: chrome 13/13, dompdf 7/13, wkhtmltopdf 8/13, fulgur 13/13, htmlpdf 13/13
