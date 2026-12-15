@@ -102,4 +102,4 @@ jobs:
       - name: Integration suite
         # RUSTPDF_REQUIRE_BINARY turns "no runnable htmlpdf / no poppler" into a failure, and
         # --fail-on-skipped makes any other skipped test fail too: this job must really run them.
-        run: vendor/bin/phpunit --testsuite Integration --fail-on-skipped
+        run: vendor/bin/phpunit --testsuite Integration --exclude-group debug-binary --fail-on-skipped

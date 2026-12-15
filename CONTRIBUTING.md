@@ -39,6 +39,8 @@ scripts/rust.sh shell     # a shell in the dev image
 scripts/php-test.sh       # the whole PHP suite in Linux, against bin/htmlpdf-linux-<arch>
 ```
 
+The test group `debug-binary` (one test: a remote image fetched from a local PHP server) needs a debug build of `htmlpdf`, because only debug builds have the test hook that exempts a local `ip:port` from the private-address check; the release binary refuses loopback by design. CI excludes the group (`--exclude-group debug-binary`). To run it locally, build the debug binary in the dev image and point `RUSTPDF_DEBUG_BINARY` at it, for example: `scripts/rust.sh cargo build`, copy `/target/debug/htmlpdf` out of the `rustpdf-target` volume to `bin/htmlpdf-debug-linux`, then `RUSTPDF_DEBUG_BINARY=/repo/bin/htmlpdf-debug-linux scripts/php-test.sh --group debug-binary` (without the variable the test is skipped).
+
 Build the binary with `scripts/rust.sh build` before `scripts/php-test.sh`. Arguments after the script name go to PHPUnit, for example `scripts/php-test.sh --filter RealBinaryTest`.
 
 ## Checks that CI runs

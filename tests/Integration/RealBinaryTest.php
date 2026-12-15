@@ -4,6 +4,7 @@ namespace RustPdf\Tests\Integration;
 
 use RustPdf\Exceptions\RenderException;
 use RustPdf\Facades\Pdf;
+use PHPUnit\Framework\Attributes\Group;
 use RustPdf\Tests\TestCase;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -129,6 +130,7 @@ class RealBinaryTest extends TestCase
      * Needs a debug build of htmlpdf (RUSTPDF_DEBUG_BINARY): only debug builds have the hook that lets a
      * test exempt its own loopback server from the address check. The release binary has no such hook.
      */
+    #[Group('debug-binary')]
     public function test_a_remote_image_is_fetched_from_a_local_server_with_the_debug_binary(): void
     {
         $debug = getenv('RUSTPDF_DEBUG_BINARY');
