@@ -2,8 +2,8 @@
 #
 #   htmlpdf-<version>-linux-x86_64   static musl, built like rust/Dockerfile.build (ubuntu-24.04)
 #   htmlpdf-<version>-linux-aarch64  static musl, built like rust/Dockerfile.build (ubuntu-24.04-arm)
-#   htmlpdf-<version>-macos-aarch64  macos-14 (arm64), also runs `cargo test`
-#   htmlpdf-<version>-macos-x86_64   cross-compiled on macos-14, smoke-tested under Rosetta
+#   htmlpdf-<version>-macos-aarch64  macos-15 (arm64), also runs `cargo test`
+#   htmlpdf-<version>-macos-x86_64   cross-compiled on macos-15, smoke-tested under Rosetta
 #   SHA256SUMS                       checksums of the four files
 #
 # Each binary gets the same smoke test as htmlpdf-image.yml (`--version` and one render that starts
@@ -38,11 +38,11 @@ jobs:
           - platform: linux-aarch64
             runner: ubuntu-24.04-arm
           - platform: macos-aarch64
-            runner: macos-14
+            runner: macos-15
             target: aarch64-apple-darwin
             test: true
           - platform: macos-x86_64
-            runner: macos-14
+            runner: macos-15
             target: x86_64-apple-darwin
             run: arch -x86_64
     steps:
