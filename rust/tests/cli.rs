@@ -301,7 +301,7 @@ fn unknown_and_unsupported_options_warn_and_do_not_fail() {
     let mut opts = base_options();
     opts["colour_mode"] = json!("cmyk");
     opts["dpi"] = json!(150);
-    opts["remote_enabled"] = json!(true);
+    opts["remote_enabled"] = json!(true); // no longer unsupported: it must not warn
     let o = render_html(HELLO, &opts);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(o.is_pdf());
@@ -316,8 +316,8 @@ fn unknown_and_unsupported_options_warn_and_do_not_fail() {
         .collect();
     assert_eq!(
         unsupported,
-        vec!["dpi", "remote_enabled"],
-        "dpi is reported exactly once"
+        vec!["dpi"],
+        "dpi is reported exactly once, remote_enabled not at all"
     );
 }
 
@@ -459,11 +459,11 @@ fn repeated_missing_asset_is_reported_once() {
 }
 
 #[test]
-fn remote_assets_are_skipped_with_a_warning_even_when_enabled() {
+fn remote_assets_are_skipped_with_a_warning_when_disabled() {
     let html = r#"<html><body><img src="https://example.com/a.png"><div style="background:url(//cdn.example.com/b.png)"></div></body></html>"#;
     let o = render_html(
         html,
-        &json!({"remote_enabled": true, "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]}),
+        &json!({"remote_enabled": false, "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]}),
     );
     assert_eq!(o.code, 0, "{}", o.stderr);
     let urls: Vec<_> = o
@@ -522,7 +522,7 @@ fn strict_turns_asset_warnings_into_exit_4_and_writes_nothing() {
 fn strict_ignores_non_asset_warnings() {
     let mut opts = base_options();
     opts["colour_mode"] = json!(1);
-    opts["remote_enabled"] = json!(true);
+    opts["remote_enabled"] = json!(false);
     let html = r#"<html><body><img src="https://example.com/a.png"><p>x</p></body></html>"#;
     let o = run(
         &["render", "--strict", "--options", &opts.to_string()],
@@ -530,7 +530,7 @@ fn strict_ignores_non_asset_warnings() {
     );
     assert_eq!(
         o.code, 0,
-        "unknown_option, unsupported_option and remote_asset_skipped are not asset_* codes: {}",
+        "unknown_option and remote_asset_skipped are not asset_* codes: {}",
         o.stderr
     );
 }

@@ -67,7 +67,7 @@ The diagnostic codes are listed in [`rust/README.md`](../rust/README.md#diagnost
 
 ## Assets
 
-Local images, stylesheets and fonts are read from `public_path` and from the `chroot` directories (default `[base_path()]`), so `<img src="{{ public_path('logo.png') }}">` works. Remote URLs (`http:`, `https:`, `//`) are never fetched, whatever `remote_enabled` says: put assets on disk, or inline them as `data:` URIs. Fonts are covered in [fonts.md](fonts.md).
+Local images, stylesheets and fonts are read from `public_path` and from the `chroot` directories (default `[base_path()]`), so `<img src="{{ public_path('logo.png') }}">` works. URLs of your own app (`asset('logo.png')`, `url('/img/x.png')`, anything under `config('app.url')`) in `<img src>`, `<link href>` and `url()` are replaced by the matching file in `public_path()` before rendering, with no network (`local_app_urls`, default on; a missing file or one outside `public_path()` keeps its URL). Other remote URLs (`http:`, `https:`, `//`) are fetched only with `remote_enabled` (`RUSTPDF_REMOTE_ENABLED`), from public hosts, within the `remote_*` limits; list the hosts you trust in `allowed_remote_hosts` (`example.com`, `*.example.com`). Blocked, failed or too slow fetches are warnings (`asset_remote_*`), errors with `strict`. Private networks and proxies are not supported; see [limitations.md](limitations.md). Fonts are covered in [fonts.md](fonts.md).
 
 ## Try your own document
 

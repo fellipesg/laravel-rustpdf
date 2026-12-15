@@ -24,7 +24,7 @@ This package suits applications that render many or large documents from Blade v
 - Your templates use CSS that dompdf does not support, such as flexbox, grid or Tailwind CSS v4 output. On the `tailwind` document the page-1 RMSE against Chrome is 0.034, against 0.30 for dompdf and wkhtmltopdf, and 13 of 13 checks pass, against 7 or 8 of 13.
 - You do not want Chrome, Node or wkhtmltopdf in your image. The renderer is one static binary added with a single `COPY` line, and a small document uses about 60 MB in its largest process.
 
-It is not the right fit if you need JavaScript, remote URLs fetched at render time, output identical to Chrome, or complex floats across page breaks; see [docs/limitations.md](docs/limitations.md). In that case, look at [spatie/laravel-pdf](https://github.com/spatie/laravel-pdf) or [Browsershot](https://github.com/spatie/browsershot).
+It is not the right fit if you need JavaScript, remote assets from internal hosts, output identical to Chrome, or complex floats across page breaks; see [docs/limitations.md](docs/limitations.md). In that case, look at [spatie/laravel-pdf](https://github.com/spatie/laravel-pdf) or [Browsershot](https://github.com/spatie/browsershot).
 
 The method and the full tables are in [Benchmarks](#benchmarks).
 
@@ -100,7 +100,7 @@ See [docs/usage.md](docs/usage.md) and [docs/batch.md](docs/batch.md).
 php artisan vendor:publish --tag=rustpdf-config
 ```
 
-`config/rustpdf.php` has `binary` (`RUSTPDF_BINARY`), `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options`: `paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled` and `collapse_adjacent_breaks`. Paper, orientation and margin left at `null` let the document's `@page` rule decide. Every option is described in [`rust/README.md`](rust/README.md#options-json).
+`config/rustpdf.php` has `binary` (`RUSTPDF_BINARY`), `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options`: `paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled` (with `allowed_remote_hosts` and the `remote_*` limits), `local_app_urls` and `collapse_adjacent_breaks`. Paper, orientation and margin left at `null` let the document's `@page` rule decide. Every option is described in [`rust/README.md`](rust/README.md#options-json).
 
 Relative URLs resolve against `public_path()`, and local files may be read from it and from the `chroot` list (default `[base_path()]`).
 
@@ -110,7 +110,7 @@ Change the import from `Barryvdh\DomPDF\Facade\Pdf` to `RustPdf\Facades\Pdf`: `l
 
 ## Known limitations
 
-- Remote URLs (`http:`, `https:`) are never fetched; assets must be local files or `data:` URIs.
+- Remote URLs (`http:`, `https:`) are fetched only with `remote_enabled` (off by default), from public hosts only: internal asset servers are unreachable and environment proxies are ignored. URLs of your own app (`asset()`, `url()`) are replaced by the file in `public_path()` and need no network. Without `remote_enabled`, assets must be local files or `data:` URIs.
 - No JavaScript. Images are PNG, JPEG, GIF and SVG.
 - Floats that cross a page end, and a `rowspan` cell cut by a page break, differ from Chrome; `background-clip: text` is drawn as `border-box`.
 - The engine (fulgur 0.41 on Blitz 0.3) is a pre-release stack: check the output of your own documents.
