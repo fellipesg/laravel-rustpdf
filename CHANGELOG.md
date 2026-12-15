@@ -2,6 +2,12 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+Versions 0.3.0, 0.4.0, 0.5.0 and 0.5.1 were removed from Packagist on 2026-12-15 after the repository history was rewritten: their tags now point to different commits, which Packagist does not accept for an existing stable version. The git tags still exist.
+
+0.5.2 ships the same `htmlpdf` binary as 0.5.1 (image tag `0.5`), so `^0.5` resolves to it; use it instead.
+
 ## 0.5.2 — 2026-12-15
 
 Package and documentation release; the `htmlpdf` binary is unchanged (0.5.1, image tag `0.5`).
