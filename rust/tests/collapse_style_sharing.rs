@@ -7,7 +7,13 @@
 use fulgur_blitz::units::F32Units;
 
 fn computed_style_addresses(html: &str, tag: &str) -> Vec<usize> {
-    let doc = fulgur_blitz::blitz_adapter::parse_and_layout(html, 600.0_f32.as_px(), 800.0_f32.as_px(), &[], false);
+    let doc = fulgur_blitz::blitz_adapter::parse_and_layout(
+        html,
+        600.0_f32.as_px(),
+        800.0_f32.as_px(),
+        &[],
+        false,
+    );
     doc.tree()
         .iter()
         .filter(|(_, n)| n.element_data().is_some_and(|e| &*e.name.local == tag))
@@ -30,5 +36,9 @@ fn cells_of_a_collapsed_table_share_computed_styles() {
     distinct.dedup();
     // First row / column and the last ones resolve to other borders than the interior, but the
     // number of distinct styles stays tiny and does not grow with the number of rows.
-    assert!(distinct.len() <= 12, "{} distinct computed styles for 600 cells", distinct.len());
+    assert!(
+        distinct.len() <= 12,
+        "{} distinct computed styles for 600 cells",
+        distinct.len()
+    );
 }

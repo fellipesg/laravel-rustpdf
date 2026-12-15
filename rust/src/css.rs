@@ -62,8 +62,17 @@ fn read_import(src: &str, at: usize, mut i: usize) -> Option<ImportRef> {
     if lower.contains("layer") || lower.contains("supports(") {
         return None;
     }
-    let end = if j < b.len() && b[j] == b';' { j + 1 } else { j };
-    Some(ImportRef { start: at, end, value, media: (!rest.is_empty()).then(|| rest.to_string()) })
+    let end = if j < b.len() && b[j] == b';' {
+        j + 1
+    } else {
+        j
+    };
+    Some(ImportRef {
+        start: at,
+        end,
+        value,
+        media: (!rest.is_empty()).then(|| rest.to_string()),
+    })
 }
 
 fn is_ident_byte(b: u8) -> bool {
@@ -71,7 +80,8 @@ fn is_ident_byte(b: u8) -> bool {
 }
 
 fn starts_with_ci(hay: &[u8], at: usize, needle: &str) -> bool {
-    hay.len() >= at + needle.len() && hay[at..at + needle.len()].eq_ignore_ascii_case(needle.as_bytes())
+    hay.len() >= at + needle.len()
+        && hay[at..at + needle.len()].eq_ignore_ascii_case(needle.as_bytes())
 }
 
 /// Read a quoted string starting at `i` (which points at the quote). Returns (value, index after the closing quote).
@@ -178,7 +188,10 @@ pub fn scan(src: &str) -> Scan {
     while i < b.len() {
         match b[i] {
             b'/' if b.get(i + 1) == Some(&b'*') => {
-                i = src[i + 2..].find("*/").map(|p| i + 2 + p + 2).unwrap_or(b.len());
+                i = src[i + 2..]
+                    .find("*/")
+                    .map(|p| i + 2 + p + 2)
+                    .unwrap_or(b.len());
             }
             b'"' | b'\'' => {
                 let (_, next) = read_string(src, i);
@@ -204,10 +217,14 @@ pub fn scan(src: &str) -> Scan {
             }
             b';' => i += 1,
             b'@' => {
-                if starts_with_ci(b, i, "@font-face") && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c)) {
+                if starts_with_ci(b, i, "@font-face")
+                    && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c))
+                {
                     pending_font_face = true;
                     i += 10;
-                } else if starts_with_ci(b, i, "@import") && !b.get(i + 7).is_some_and(|c| is_ident_byte(*c)) {
+                } else if starts_with_ci(b, i, "@import")
+                    && !b.get(i + 7).is_some_and(|c| is_ident_byte(*c))
+                {
                     match read_import(src, i, i + 7) {
                         Some(imp) => {
                             i = imp.end.max(i + 7);
@@ -225,7 +242,12 @@ pub fn scan(src: &str) -> Scan {
             {
                 match read_url(src, i) {
                     Some((value, end)) => {
-                        out.urls.push(UrlRef { start: i, end, value, font_face: font_face.map(|(_, idx)| idx) });
+                        out.urls.push(UrlRef {
+                            start: i,
+                            end,
+                            value,
+                            font_face: font_face.map(|(_, idx)| idx),
+                        });
                         i = end;
                     }
                     None => i += 4,
@@ -239,7 +261,12 @@ pub fn scan(src: &str) -> Scan {
             {
                 let (value, end) = read_declaration_value(src, i + 11);
                 if let Some((_, idx)) = font_face {
-                    out.font_faces[idx].family = Some(value.trim_matches(|c| c == '"' || c == '\'').trim().to_string());
+                    out.font_faces[idx].family = Some(
+                        value
+                            .trim_matches(|c| c == '"' || c == '\'')
+                            .trim()
+                            .to_string(),
+                    );
                 }
                 i = end;
             }
@@ -293,12 +320,17 @@ pub const LIBERATION_SANS: &str = "Liberation Sans";
 
 /// Named families that Liberation Sans replaces in a `font-family` list.
 fn is_helvetica_like(unquoted_lower: &str) -> bool {
-    matches!(unquoted_lower, "helvetica" | "arial" | "helvetica neue" | "liberation sans" | "arimo")
+    matches!(
+        unquoted_lower,
+        "helvetica" | "arial" | "helvetica neue" | "liberation sans" | "arimo"
+    )
 }
 
 fn generic_target(keyword: &str) -> Option<&'static str> {
     match keyword.to_ascii_lowercase().as_str() {
-        "sans-serif" | "system-ui" | "ui-sans-serif" | "ui-rounded" | "cursive" | "fantasy" => Some(SANS),
+        "sans-serif" | "system-ui" | "ui-sans-serif" | "ui-rounded" | "cursive" | "fantasy" => {
+            Some(SANS)
+        }
         "serif" | "ui-serif" => Some(SERIF),
         "monospace" | "ui-monospace" | "-moz-fixed" => Some(MONO),
         _ => None,
@@ -309,10 +341,11 @@ fn generic_target(keyword: &str) -> Option<&'static str> {
 /// (dompdf does the same with its core fonts: Times is serif, Courier is mono, the rest sans).
 fn named_fallback(unquoted_lower: &str) -> Option<&'static str> {
     match unquoted_lower {
-        "courier" | "courier new" | "consolas" | "menlo" | "monaco" | "lucida console" | "sf mono" | "sfmono-regular"
-        | "liberation mono" | "andale mono" | "fira code" | "source code pro" | "roboto mono" => Some(MONO),
-        "times" | "times new roman" | "georgia" | "garamond" | "palatino" | "palatino linotype" | "book antiqua"
-        | "cambria" | "liberation serif" | "baskerville" => Some(SERIF),
+        "courier" | "courier new" | "consolas" | "menlo" | "monaco" | "lucida console"
+        | "sf mono" | "sfmono-regular" | "liberation mono" | "andale mono" | "fira code"
+        | "source code pro" | "roboto mono" => Some(MONO),
+        "times" | "times new roman" | "georgia" | "garamond" | "palatino" | "palatino linotype"
+        | "book antiqua" | "cambria" | "liberation serif" | "baskerville" => Some(SERIF),
         _ => None,
     }
 }
@@ -334,7 +367,12 @@ fn read_value_end(src: &str, mut k: usize) -> Option<usize> {
     let mut parens = 0usize;
     while k < b.len() {
         match b[k] {
-            b'/' if b.get(k + 1) == Some(&b'*') => k = src[k + 2..].find("*/").map(|p| k + 2 + p + 2).unwrap_or(b.len()),
+            b'/' if b.get(k + 1) == Some(&b'*') => {
+                k = src[k + 2..]
+                    .find("*/")
+                    .map(|p| k + 2 + p + 2)
+                    .unwrap_or(b.len())
+            }
             b'"' | b'\'' => k = read_string(src, k).1,
             b'(' => {
                 parens += 1;
@@ -404,8 +442,13 @@ fn map_family_value(value: &str, prop: FamilyProp) -> String {
         } else if prop == FamilyProp::Shorthand && idx == 0 {
             // `12px/1.4 sans-serif`: the family is the last token, after a size.
             if let Some((head, last)) = core.rsplit_once(char::is_whitespace) {
-                let prev = head.trim_end().rsplit(char::is_whitespace).next().unwrap_or("");
-                let sized = prev.starts_with(|c: char| c.is_ascii_digit() || c == '.') || prev.contains('/');
+                let prev = head
+                    .trim_end()
+                    .rsplit(char::is_whitespace)
+                    .next()
+                    .unwrap_or("");
+                let sized = prev.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+                    || prev.contains('/');
                 if let (Some(t), true) = (generic_target(last), sized) {
                     text = format!("{lead}{head} \"{t}\"{trail}");
                     has_dejavu = true;
@@ -433,7 +476,10 @@ fn map_family_value(value: &str, prop: FamilyProp) -> String {
 
     let trimmed = out.trim();
     let lower = trimmed.to_ascii_lowercase();
-    let css_wide = matches!(lower.as_str(), "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "");
+    let css_wide = matches!(
+        lower.as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer" | ""
+    );
     if css_wide {
         return out;
     }
@@ -459,7 +505,12 @@ pub fn rewrite_font_families(src: &str) -> Option<String> {
     let mut face_depth: Option<usize> = None;
     while i < b.len() {
         match b[i] {
-            b'/' if b.get(i + 1) == Some(&b'*') => i = src[i + 2..].find("*/").map(|p| i + 2 + p + 2).unwrap_or(b.len()),
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i = src[i + 2..]
+                    .find("*/")
+                    .map(|p| i + 2 + p + 2)
+                    .unwrap_or(b.len())
+            }
             b'"' | b'\'' => i = read_string(src, i).1,
             b'{' => {
                 depth += 1;
@@ -476,7 +527,9 @@ pub fn rewrite_font_families(src: &str) -> Option<String> {
                 depth = depth.saturating_sub(1);
                 i += 1;
             }
-            b'@' if starts_with_ci(b, i, "@font-face") && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c)) => {
+            b'@' if starts_with_ci(b, i, "@font-face")
+                && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c)) =>
+            {
                 pending_face = true;
                 i += 10;
             }
@@ -489,7 +542,9 @@ pub fn rewrite_font_families(src: &str) -> Option<String> {
                 let prop = match lower.as_str() {
                     "font-family" => Some(FamilyProp::Family),
                     "font" => Some(FamilyProp::Shorthand),
-                    l if l.starts_with("--") && (l.contains("font") || l.contains("family")) => Some(FamilyProp::Custom),
+                    l if l.starts_with("--") && (l.contains("font") || l.contains("family")) => {
+                        Some(FamilyProp::Custom)
+                    }
                     _ => None,
                 };
                 let mut k = j;
@@ -506,12 +561,17 @@ pub fn rewrite_font_families(src: &str) -> Option<String> {
                         let raw = &src[vstart..vend];
                         let lower_raw = raw.to_ascii_lowercase();
                         let (value, important) = match lower_raw.rfind("!important") {
-                            Some(p) if lower_raw[p + 10..].trim().is_empty() => (&raw[..p], &raw[p..]),
+                            Some(p) if lower_raw[p + 10..].trim().is_empty() => {
+                                (&raw[..p], &raw[p..])
+                            }
                             _ => (raw, ""),
                         };
                         let lead = &value[..value.len() - value.trim_start().len()];
                         let mapped = map_family_value(value.trim(), prop);
-                        let new = format!("{lead}{mapped}{}{important}", if important.is_empty() { "" } else { " " });
+                        let new = format!(
+                            "{lead}{mapped}{}{important}",
+                            if important.is_empty() { "" } else { " " }
+                        );
                         if new.trim() != raw.trim() {
                             out.push_str(&src[last..vstart]);
                             out.push_str(&new);
@@ -549,7 +609,13 @@ mod tests {
     #[test]
     fn data_uris_keep_their_content() {
         let css = r#"a{background:url(data:image/png;base64,AAA=)} b{background:url("data:image/svg+xml;utf8,<svg xmlns='x'/>")}"#;
-        assert_eq!(values(css), ["data:image/png;base64,AAA=", "data:image/svg+xml;utf8,<svg xmlns='x'/>"]);
+        assert_eq!(
+            values(css),
+            [
+                "data:image/png;base64,AAA=",
+                "data:image/svg+xml;utf8,<svg xmlns='x'/>"
+            ]
+        );
     }
 
     #[test]
@@ -572,8 +638,20 @@ mod tests {
           @FONT-FACE { src: url(b.ttf); font-family: Other }
         "#;
         let s = scan(css);
-        let v: Vec<_> = s.urls.iter().map(|u| (u.value.as_str(), u.font_face)).collect();
-        assert_eq!(v, [("a.woff2", Some(0)), ("a.ttf", Some(0)), ("img.png", None), ("b.ttf", Some(1))]);
+        let v: Vec<_> = s
+            .urls
+            .iter()
+            .map(|u| (u.value.as_str(), u.font_face))
+            .collect();
+        assert_eq!(
+            v,
+            [
+                ("a.woff2", Some(0)),
+                ("a.ttf", Some(0)),
+                ("img.png", None),
+                ("b.ttf", Some(1))
+            ]
+        );
         assert_eq!(s.font_faces[0].family.as_deref(), Some("My Font"));
         assert_eq!(s.font_faces[1].family.as_deref(), Some("Other"));
     }
@@ -582,7 +660,11 @@ mod tests {
     fn font_face_inside_media_is_still_found() {
         let css = "@media print { @font-face { font-family: X; src: url(x.ttf) } .a { background: url(i.png) } }";
         let s = scan(css);
-        let v: Vec<_> = s.urls.iter().map(|u| (u.value.as_str(), u.font_face)).collect();
+        let v: Vec<_> = s
+            .urls
+            .iter()
+            .map(|u| (u.value.as_str(), u.font_face))
+            .collect();
         assert_eq!(v, [("x.ttf", Some(0)), ("i.png", None)]);
     }
 
@@ -609,7 +691,9 @@ mod tests {
     fn rewrite_replaces_only_selected_urls() {
         let css = "a{background:url(a.png)} b{background:url(\"data:x\")} c{background:url(c.png)}";
         let s = scan(css);
-        let out = rewrite(css, &s.urls, |u| (!u.value.starts_with("data:")).then(|| format!("x/{}", u.value)));
+        let out = rewrite(css, &s.urls, |u| {
+            (!u.value.starts_with("data:")).then(|| format!("x/{}", u.value))
+        });
         assert_eq!(out, "a{background:url(\"x/a.png\")} b{background:url(\"data:x\")} c{background:url(\"x/c.png\")}");
     }
 
@@ -617,7 +701,10 @@ mod tests {
     fn rewrite_escapes_quotes() {
         let css = "a{background:url(a.png)}";
         let s = scan(css);
-        assert_eq!(rewrite(css, &s.urls, |_| Some("q\"z".into())), "a{background:url(\"q\\\"z\")}");
+        assert_eq!(
+            rewrite(css, &s.urls, |_| Some("q\"z".into())),
+            "a{background:url(\"q\\\"z\")}"
+        );
     }
 
     fn fam(css: &str) -> String {
@@ -626,16 +713,34 @@ mod tests {
 
     #[test]
     fn generic_families_map_to_dejavu() {
-        assert_eq!(fam("p{font-family: Arial, sans-serif}"), "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}");
-        assert_eq!(fam("p{font-family:Georgia,serif;color:red}"), "p{font-family:Georgia,\"DejaVu Serif\";color:red}");
-        assert_eq!(fam("code{font-family: monospace !important}"), "code{font-family: \"DejaVu Sans Mono\" !important}");
+        assert_eq!(
+            fam("p{font-family: Arial, sans-serif}"),
+            "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}"
+        );
+        assert_eq!(
+            fam("p{font-family:Georgia,serif;color:red}"),
+            "p{font-family:Georgia,\"DejaVu Serif\";color:red}"
+        );
+        assert_eq!(
+            fam("code{font-family: monospace !important}"),
+            "code{font-family: \"DejaVu Sans Mono\" !important}"
+        );
     }
 
     #[test]
     fn unknown_family_lists_get_a_dejavu_fallback_chosen_like_dompdf() {
-        assert_eq!(fam("p{font-family: Helvetica}"), "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}");
-        assert_eq!(fam("p{font-family: 'Times New Roman'}"), "p{font-family: 'Times New Roman', \"DejaVu Serif\"}");
-        assert_eq!(fam("p{font-family: Courier}"), "p{font-family: Courier, \"DejaVu Sans Mono\"}");
+        assert_eq!(
+            fam("p{font-family: Helvetica}"),
+            "p{font-family: \"Liberation Sans\", \"DejaVu Sans\"}"
+        );
+        assert_eq!(
+            fam("p{font-family: 'Times New Roman'}"),
+            "p{font-family: 'Times New Roman', \"DejaVu Serif\"}"
+        );
+        assert_eq!(
+            fam("p{font-family: Courier}"),
+            "p{font-family: Courier, \"DejaVu Sans Mono\"}"
+        );
     }
 
     #[test]
@@ -656,8 +761,14 @@ mod tests {
 
     #[test]
     fn font_shorthand_and_custom_properties() {
-        assert_eq!(fam("p{font: 12px/1.4 sans-serif}"), "p{font: 12px/1.4 \"DejaVu Sans\"}");
-        assert_eq!(fam("p{font: bold 12px Arial}"), "p{font: bold 12px \"Liberation Sans\", \"DejaVu Sans\"}");
+        assert_eq!(
+            fam("p{font: 12px/1.4 sans-serif}"),
+            "p{font: 12px/1.4 \"DejaVu Sans\"}"
+        );
+        assert_eq!(
+            fam("p{font: bold 12px Arial}"),
+            "p{font: bold 12px \"Liberation Sans\", \"DejaVu Sans\"}"
+        );
         assert_eq!(fam("p{font: inherit}"), "p{font: inherit}");
         // Tailwind v4 theme variables: replaced, never appended to.
         assert_eq!(
@@ -672,24 +783,44 @@ mod tests {
 
     #[test]
     fn noto_sans_serif_is_not_mistaken_for_the_generic() {
-        assert_eq!(fam("p{font-family: Noto Sans Serif, serif}"), "p{font-family: Noto Sans Serif, \"DejaVu Serif\"}");
-        assert!(rewrite_font_families("p{font-family: Noto Sans Serif}").is_some_and(|s| s.contains("Noto Sans Serif, \"DejaVu Sans\"")));
+        assert_eq!(
+            fam("p{font-family: Noto Sans Serif, serif}"),
+            "p{font-family: Noto Sans Serif, \"DejaVu Serif\"}"
+        );
+        assert!(rewrite_font_families("p{font-family: Noto Sans Serif}")
+            .is_some_and(|s| s.contains("Noto Sans Serif, \"DejaVu Sans\"")));
     }
 
     #[test]
     fn style_attribute_lists_work_too() {
-        assert_eq!(fam("color:red; font-family: serif"), "color:red; font-family: \"DejaVu Serif\"");
+        assert_eq!(
+            fam("color:red; font-family: serif"),
+            "color:red; font-family: \"DejaVu Serif\""
+        );
     }
 
     #[test]
     fn helvetica_and_arial_become_liberation_sans_but_sans_serif_stays_dejavu() {
-        let out = rewrite_font_families("p{font-family: Helvetica, Verdana, Arial, sans-serif}").unwrap();
-        assert_eq!(out, "p{font-family: \"Liberation Sans\", Verdana, \"Liberation Sans\", \"DejaVu Sans\"}");
+        let out =
+            rewrite_font_families("p{font-family: Helvetica, Verdana, Arial, sans-serif}").unwrap();
+        assert_eq!(
+            out,
+            "p{font-family: \"Liberation Sans\", Verdana, \"Liberation Sans\", \"DejaVu Sans\"}"
+        );
         let out = rewrite_font_families("p{font-family: \"Helvetica Neue\", Arial}").unwrap();
-        assert_eq!(out, "p{font-family: \"Liberation Sans\", \"Liberation Sans\", \"DejaVu Sans\"}");
+        assert_eq!(
+            out,
+            "p{font-family: \"Liberation Sans\", \"Liberation Sans\", \"DejaVu Sans\"}"
+        );
         let out = rewrite_font_families("p{font: 12px/1.4 Arial}").unwrap();
-        assert!(out.contains("\"Liberation Sans\"") && out.contains("\"DejaVu Sans\""), "{out}");
+        assert!(
+            out.contains("\"Liberation Sans\"") && out.contains("\"DejaVu Sans\""),
+            "{out}"
+        );
         // Only the sans-serif keyword: unchanged behaviour.
-        assert_eq!(rewrite_font_families("p{font-family: sans-serif}").unwrap(), "p{font-family: \"DejaVu Sans\"}");
+        assert_eq!(
+            rewrite_font_families("p{font-family: sans-serif}").unwrap(),
+            "p{font-family: \"DejaVu Sans\"}"
+        );
     }
 }

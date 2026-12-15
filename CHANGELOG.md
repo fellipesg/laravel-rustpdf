@@ -12,6 +12,9 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 ### Changed
 
 - Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
+- New `rust` workflow: `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test --locked` (unit, integration and golden tests) on every pull request and push to `main`, and a job that builds the static musl binary and runs `tests/Integration` (the package against the real `htmlpdf`, with poppler) on PHP 8.4 and Laravel 12.
+- `tests/Integration` still skips when no `htmlpdf` or poppler is available, but with `RUSTPDF_REQUIRE_BINARY=1` (set in CI) that is a failure instead.
+- The Rust sources are now `rustfmt`-formatted and clippy-clean (formatting and three small clippy fixes, no behaviour change).
 
 ## 0.5.2 — 2026-12-15
 

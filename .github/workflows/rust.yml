@@ -1,0 +1,105 @@
+# Tests the htmlpdf renderer (rust/): rustfmt, clippy and the unit, integration and golden tests,
+# then runs the PHP package against the real, static musl binary (tests/Integration).
+# No path filters on purpose: the renderer, the vendored patches, the PHP package and this file all
+# change what a green run means, and the whole workflow takes only a few minutes with warm caches.
+name: rust
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: htmlpdf (fmt, clippy, tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: rustfmt
+        # `cargo fmt` formats the htmlpdf package only; the vendored crates in rust/patches are
+        # upstream code (kept as close to the crates.io releases as possible) and are not reformatted.
+        run: cargo fmt --check
+
+      - name: clippy
+        # -p htmlpdf --no-deps lints our crate only, not the vendored crates in rust/patches
+        # (path dependencies, which clippy would otherwise lint too).
+        run: cargo clippy --locked -p htmlpdf --no-deps --all-targets -- -D warnings
+
+      - name: Unit, integration and golden tests
+        run: cargo test --locked
+
+  integration:
+    name: PHP package against the real htmlpdf
+    runs-on: ubuntu-24.04
+    env:
+      RUSTPDF_REQUIRE_BINARY: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the cargo registry and target dir of the musl build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/htmlpdf-musl/registry
+            ~/.cache/htmlpdf-musl/target
+          key: musl-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/Dockerfile.build', 'rust/patches/**') }}
+          restore-keys: musl-${{ runner.os }}-
+
+      - name: Build the static musl binary
+        # The same build as `scripts/rust.sh build` (rust/Dockerfile.build, x86_64 here).
+        run: |
+          mkdir -p "$HOME/.cache/htmlpdf-musl/registry" "$HOME/.cache/htmlpdf-musl/target" "$HOME/htmlpdf-bin"
+          docker build -f rust/Dockerfile.build -t rustpdf-build-musl rust
+          docker run --rm \
+            -v "$HOME/.cache/htmlpdf-musl/registry:/usr/local/cargo/registry" \
+            -v "$HOME/.cache/htmlpdf-musl/target:/target" \
+            -v "$PWD:/repo" -v "$HOME/htmlpdf-bin:/out" -w /repo/rust \
+            -e CARGO_TARGET_DIR=/target \
+            rustpdf-build-musl sh -ec '
+              cargo build --release --locked
+              install -m 0755 /target/release/htmlpdf /out/htmlpdf
+            '
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/htmlpdf-musl" "$HOME/htmlpdf-bin"
+          echo "$HOME/htmlpdf-bin" >> "$GITHUB_PATH"
+
+      - name: Check the binary
+        run: |
+          htmlpdf --version
+          file "$HOME/htmlpdf-bin/htmlpdf"
+          ! ldd "$HOME/htmlpdf-bin/htmlpdf" 2>/dev/null | grep -q 'libc.so'
+
+      - name: Install poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Install dependencies (Laravel 12)
+        run: |
+          composer require "laravel/framework:^12.0" "orchestra/testbench:^10.0" --dev --no-interaction --no-update
+          composer update --prefer-stable --prefer-dist --no-interaction --no-progress
+
+      - name: Integration suite
+        # RUSTPDF_REQUIRE_BINARY turns "no runnable htmlpdf / no poppler" into a failure, and
+        # --fail-on-skipped makes any other skipped test fail too: this job must really run them.
+        run: vendor/bin/phpunit --testsuite Integration --fail-on-skipped
