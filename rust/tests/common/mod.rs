@@ -19,10 +19,22 @@ impl Out {
         self.stderr
             .lines()
             .map(|l| {
-                let v: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("stderr line is not JSON ({e}): {l:?}\nfull stderr:\n{}", self.stderr));
+                let v: Value = serde_json::from_str(l).unwrap_or_else(|e| {
+                    panic!(
+                        "stderr line is not JSON ({e}): {l:?}\nfull stderr:\n{}",
+                        self.stderr
+                    )
+                });
                 assert!(v.is_object(), "not an object: {l}");
-                assert!(matches!(v["level"].as_str(), Some("warn" | "error")), "bad level: {l}");
-                assert!(v["code"].as_str().is_some_and(|c| !c.is_empty() && c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')), "bad code: {l}");
+                assert!(
+                    matches!(v["level"].as_str(), Some("warn" | "error")),
+                    "bad level: {l}"
+                );
+                assert!(
+                    v["code"].as_str().is_some_and(|c| !c.is_empty()
+                        && c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')),
+                    "bad code: {l}"
+                );
                 assert!(v["message"].is_string(), "no message: {l}");
                 v
             })
@@ -30,7 +42,10 @@ impl Out {
     }
 
     pub fn codes(&self) -> Vec<String> {
-        self.diagnostics().iter().map(|d| d["code"].as_str().unwrap().to_string()).collect()
+        self.diagnostics()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap().to_string())
+            .collect()
     }
 
     pub fn has_code(&self, code: &str) -> bool {
@@ -79,7 +94,11 @@ pub fn run_env(args: &[&str], stdin: Option<&[u8]>, env: &[(&str, &str)]) -> Out
         }
     }
     let o = child.wait_with_output().unwrap();
-    Out { code: o.status.code().unwrap_or(-1), stdout: o.stdout, stderr: String::from_utf8_lossy(&o.stderr).into_owned() }
+    Out {
+        code: o.status.code().unwrap_or(-1),
+        stdout: o.stdout,
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+    }
 }
 
 /// Render `html` from stdin to stdout with the given options JSON.
@@ -110,13 +129,16 @@ pub fn page_count(pdf: &[u8]) -> usize {
 /// Text of each page, decoded through the fonts' ToUnicode maps.
 pub fn page_texts(pdf: &[u8]) -> Vec<String> {
     let doc = parse(pdf);
-    doc.get_pages().keys().map(|n| doc.extract_text(&[*n]).unwrap_or_default()).collect()
+    doc.get_pages()
+        .keys()
+        .map(|n| doc.extract_text(&[*n]).unwrap_or_default())
+        .collect()
 }
 
 pub fn base_font_names(pdf: &[u8]) -> Vec<String> {
     let doc = parse(pdf);
     let mut names = Vec::new();
-    for (_, obj) in doc.objects.iter() {
+    for obj in doc.objects.values() {
         if let Ok(d) = obj.as_dict() {
             if let Ok(Object::Name(n)) = d.get(b"BaseFont") {
                 names.push(String::from_utf8_lossy(n).into_owned());

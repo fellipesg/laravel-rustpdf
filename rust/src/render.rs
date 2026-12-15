@@ -21,7 +21,10 @@ impl log::Log for EngineLogger {
 
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
-            errors::engine_message(&r.args().to_string(), json!({ "target": r.target(), "log_level": r.level().as_str().to_lowercase() }));
+            errors::engine_message(
+                &r.args().to_string(),
+                json!({ "target": r.target(), "log_level": r.level().as_str().to_lowercase() }),
+            );
         }
     }
 
@@ -66,9 +69,15 @@ impl StdoutCapture {
             libc::close(fds[1]);
             let read_end = std::fs::File::from_raw_fd(fds[0]);
             let reader = std::thread::spawn(move || {
-                BufReader::new(read_end).lines().map_while(Result::ok).collect::<Vec<_>>()
+                BufReader::new(read_end)
+                    .lines()
+                    .map_while(Result::ok)
+                    .collect::<Vec<_>>()
             });
-            Some(StdoutCapture { saved, reader: Some(reader) })
+            Some(StdoutCapture {
+                saved,
+                reader: Some(reader),
+            })
         }
     }
 
@@ -80,17 +89,29 @@ impl StdoutCapture {
             libc::dup2(self.saved, 1);
             libc::close(self.saved);
         }
-        self.reader.take().map(|h| h.join().unwrap_or_default()).unwrap_or_default()
+        self.reader
+            .take()
+            .map(|h| h.join().unwrap_or_default())
+            .unwrap_or_default()
     }
 }
 
-pub fn build_engine(opts: &Options, bundle: AssetBundle, base_path: Option<&std::path::Path>) -> Engine {
+pub fn build_engine(
+    opts: &Options,
+    bundle: AssetBundle,
+    base_path: Option<&std::path::Path>,
+) -> Engine {
     // On Linux the system fonts are registered by `assets::register_system_fonts` (the engine's own
     // discovery needs a dlopen-ed fontconfig, which the static binary cannot load).
     let engine_system_fonts = opts.system_fonts && !cfg!(target_os = "linux");
-    let mut b = Engine::builder().system_fonts(engine_system_fonts).assets(bundle);
+    let mut b = Engine::builder()
+        .system_fonts(engine_system_fonts)
+        .assets(bundle);
     if let Some((w, h)) = opts.paper {
-        b = b.page_size(PageSize { width: w, height: h });
+        b = b.page_size(PageSize {
+            width: w,
+            height: h,
+        });
     }
     if let Some(l) = opts.landscape {
         b = b.landscape(l);
@@ -148,14 +169,17 @@ pub fn is_quirks_mode(html: &str) -> bool {
             None => return true,
         }
     }
-    !rest.get(..9).is_some_and(|p| p.eq_ignore_ascii_case("<!doctype"))
+    !rest
+        .get(..9)
+        .is_some_and(|p| p.eq_ignore_ascii_case("<!doctype"))
 }
 
 /// The quirks-mode table reset, with zero specificity so any rule of the document wins.
 pub const QUIRKS_TABLE_CSS: &str = ":where(table){font-weight:normal;font-style:normal;font-variant:normal;font-size:medium;line-height:normal;white-space:normal;text-align:start}";
 
 /// Chrome's user-agent `box-sizing: border-box` for check boxes and radios, with zero specificity.
-pub const CONTROL_BOX_SIZING_CSS: &str = ":where(input[type=checkbox],input[type=radio]){box-sizing:border-box}";
+pub const CONTROL_BOX_SIZING_CSS: &str =
+    ":where(input[type=checkbox],input[type=radio]){box-sizing:border-box}";
 
 /// The marker rule the engine reads for `collapse_adjacent_breaks` (see rust/patches/README.md).
 const COLLAPSE_MARKER: &str = "<style>html{-htmlpdf-collapse-adjacent-breaks:1}</style>";
@@ -188,7 +212,10 @@ pub fn render(engine: &Engine, html: &str) -> Result<Vec<u8>, CliError> {
     let capture = StdoutCapture::start();
     #[cfg(unix)]
     if capture.is_none() {
-        errors::warn("engine", "could not capture engine stdout; engine messages may be lost");
+        errors::warn(
+            "engine",
+            "could not capture engine stdout; engine messages may be lost",
+        );
     }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.render(html)));
@@ -206,7 +233,9 @@ pub fn render(engine: &Engine, html: &str) -> Result<Vec<u8>, CliError> {
     match result {
         Ok(Ok(pdf)) => Ok(pdf),
         Ok(Err(e)) => Err(CliError::render(format!("the engine failed: {e}"))),
-        Err(_) => Err(CliError::render("the engine panicked while rendering this document")),
+        Err(_) => Err(CliError::render(
+            "the engine panicked while rendering this document",
+        )),
     }
 }
 
@@ -220,22 +249,47 @@ mod tests {
         assert!(is_quirks_mode("  <!-- c --><head></head>"));
         assert!(!is_quirks_mode("<!DOCTYPE html><html>"));
         assert!(!is_quirks_mode("\n<!-- c -->\n<!doctype html>"));
-        assert!(!is_quirks_mode("\u{feff}<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">"));
+        assert!(!is_quirks_mode(
+            "\u{feff}<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">"
+        ));
     }
 
     #[test]
     fn collapse_marker_never_precedes_the_doctype() {
         let m = COLLAPSE_MARKER;
-        assert_eq!(inject_collapse_marker("<!DOCTYPE html><html><head></head><body>x</body></html>".into()), format!("<!DOCTYPE html><html><head>{m}</head><body>x</body></html>"));
-        assert_eq!(inject_collapse_marker("<!DOCTYPE html><BODY class=a>x".into()), format!("<!DOCTYPE html><BODY class=a>{m}x"));
-        assert_eq!(inject_collapse_marker("<!doctype html><p>x".into()), format!("<!doctype html>{m}<p>x"));
-        assert_eq!(inject_collapse_marker("<p>é</p>".into()), format!("{m}<p>é</p>"));
+        assert_eq!(
+            inject_collapse_marker(
+                "<!DOCTYPE html><html><head></head><body>x</body></html>".into()
+            ),
+            format!("<!DOCTYPE html><html><head>{m}</head><body>x</body></html>")
+        );
+        assert_eq!(
+            inject_collapse_marker("<!DOCTYPE html><BODY class=a>x".into()),
+            format!("<!DOCTYPE html><BODY class=a>{m}x")
+        );
+        assert_eq!(
+            inject_collapse_marker("<!doctype html><p>x".into()),
+            format!("<!doctype html>{m}<p>x")
+        );
+        assert_eq!(
+            inject_collapse_marker("<p>é</p>".into()),
+            format!("{m}<p>é</p>")
+        );
     }
 
     #[test]
     fn default_font_css_escapes_quotes() {
-        assert_eq!(default_font_css("DejaVu Sans"), ":where(html){font-family:\"DejaVu Sans\"}");
-        assert_eq!(default_font_css("a\"b\\c"), ":where(html){font-family:\"a\\\"b\\\\c\"}");
-        assert_eq!(default_font_css_with_fallback("X", Some("DejaVu Sans")), ":where(html){font-family:\"X\",\"DejaVu Sans\"}");
+        assert_eq!(
+            default_font_css("DejaVu Sans"),
+            ":where(html){font-family:\"DejaVu Sans\"}"
+        );
+        assert_eq!(
+            default_font_css("a\"b\\c"),
+            ":where(html){font-family:\"a\\\"b\\\\c\"}"
+        );
+        assert_eq!(
+            default_font_css_with_fallback("X", Some("DejaVu Sans")),
+            ":where(html){font-family:\"X\",\"DejaVu Sans\"}"
+        );
     }
 }

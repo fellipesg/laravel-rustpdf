@@ -17,8 +17,14 @@ fn accents_survive_end_to_end() {
     let pdf = rendered(&fixture_html("accents.html"), &base_options());
     assert_eq!(page_count(&pdf), 1);
     let text = page_texts(&pdf).join("\n");
-    assert!(text.contains("Relatório de Manutenção – São Paulo"), "{text:?}");
-    assert!(text.contains("Ação, coração, informação, avaliação, conceição."), "{text:?}");
+    assert!(
+        text.contains("Relatório de Manutenção – São Paulo"),
+        "{text:?}"
+    );
+    assert!(
+        text.contains("Ação, coração, informação, avaliação, conceição."),
+        "{text:?}"
+    );
 }
 
 #[test]
@@ -26,10 +32,16 @@ fn custom_font_is_embedded_from_font_face_without_the_fonts_option() {
     let opts = json!({"base_path": fixtures().to_str().unwrap()});
     let o = render_html(&fixture_html("font-face.html"), &opts);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(!o.has_code("no_fonts"), "the @font-face font counts as a registered font");
+    assert!(
+        !o.has_code("no_fonts"),
+        "the @font-face font counts as a registered font"
+    );
     assert!(!o.has_code("font_family_mismatch"), "{}", o.stderr);
     let names = base_font_names(&o.stdout);
-    assert!(names.iter().any(|n| n.ends_with("+Pacifico-Regular")), "subset font name expected, got {names:?}");
+    assert!(
+        names.iter().any(|n| n.ends_with("+Pacifico-Regular")),
+        "subset font name expected, got {names:?}"
+    );
     assert!(page_texts(&o.stdout)[0].contains("Relatório de Manutenção"));
 }
 
@@ -45,25 +57,47 @@ fn font_face_family_that_differs_from_the_font_file_name_is_reported() {
     // the font file named by the rule for that alias (Chrome does the same); the mismatch
     // is still reported (htmlpdf registers the file under its own family name).
     let names = base_font_names(&o.stdout);
-    assert!(names.iter().any(|n| n.contains("Pacifico")), "the @font-face alias draws with the Pacifico file: {names:?}");
+    assert!(
+        names.iter().any(|n| n.contains("Pacifico")),
+        "the @font-face alias draws with the Pacifico file: {names:?}"
+    );
 }
 
 #[test]
 fn custom_font_from_the_fonts_option_directory() {
     let mut opts = json!({"base_path": fixtures().to_str().unwrap(), "default_font": "Pacifico"});
     opts["fonts"] = json!([fixture("assets").to_str().unwrap()]);
-    let pdf = rendered("<html><body><p>Diretório de fontes</p></body></html>", &opts);
-    assert!(base_font_names(&pdf).iter().any(|n| n.ends_with("Pacifico-Regular")));
+    let pdf = rendered(
+        "<html><body><p>Diretório de fontes</p></body></html>",
+        &opts,
+    );
+    assert!(base_font_names(&pdf)
+        .iter()
+        .any(|n| n.ends_with("Pacifico-Regular")));
 }
 
 #[test]
 fn images_png_jpeg_and_css_background_are_present() {
     let pdf = rendered(&fixture_html("images.html"), &base_options());
-    assert_eq!(image_count(&pdf), 2, "logo.png (used twice, one XObject) and photo.jpg");
+    assert_eq!(
+        image_count(&pdf),
+        2,
+        "logo.png (used twice, one XObject) and photo.jpg"
+    );
     let sizes = drawn_image_sizes(&pdf);
-    assert_eq!(sizes.len(), 3, "img logo, img photo, css background: {sizes:?}");
-    let jpeg = sizes.iter().find(|(w, _)| (*w - 225.0).abs() < 1.0).expect("photo.jpg is drawn at its CSS width of 300px = 225pt");
-    assert!(jpeg.1.abs() > 100.0, "and it has a height (640x400 at 225pt wide is ~141pt): {sizes:?}");
+    assert_eq!(
+        sizes.len(),
+        3,
+        "img logo, img photo, css background: {sizes:?}"
+    );
+    let jpeg = sizes
+        .iter()
+        .find(|(w, _)| (*w - 225.0).abs() < 1.0)
+        .expect("photo.jpg is drawn at its CSS width of 300px = 225pt");
+    assert!(
+        jpeg.1.abs() > 100.0,
+        "and it has a height (640x400 at 225pt wide is ~141pt): {sizes:?}"
+    );
 }
 
 #[test]
@@ -71,15 +105,26 @@ fn linked_stylesheet_is_inlined_with_its_own_relative_urls() {
     let opts = json!({"base_path": fixtures().to_str().unwrap()});
     let o = render_html(&fixture_html("link.html"), &opts);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert_eq!(image_count(&o.stdout), 1, "the background from css/app.css (../assets/logo.png) is found");
-    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("Pacifico-Regular")), "and so is its @font-face font");
+    assert_eq!(
+        image_count(&o.stdout),
+        1,
+        "the background from css/app.css (../assets/logo.png) is found"
+    );
+    assert!(
+        base_font_names(&o.stdout)
+            .iter()
+            .any(|n| n.ends_with("Pacifico-Regular")),
+        "and so is its @font-face font"
+    );
     assert!(page_texts(&o.stdout)[0].contains("Folha de estilo externa"));
 }
 
 #[test]
 fn data_uri_images_and_fonts_keep_working() {
     use base64::Engine as _;
-    let b64 = |p: &str| base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture(p)).unwrap());
+    let b64 = |p: &str| {
+        base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture(p)).unwrap())
+    };
     let html = format!(
         r#"<html><head><style>
             @font-face {{ font-family: "Pacifico"; src: url(data:font/ttf;base64,{font}) format("truetype"); }}
@@ -94,10 +139,17 @@ fn data_uri_images_and_fonts_keep_working() {
     );
     let o = render_html(&html, &json!({}));
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("Pacifico-Regular")));
+    assert!(base_font_names(&o.stdout)
+        .iter()
+        .any(|n| n.ends_with("Pacifico-Regular")));
     assert_eq!(image_count(&o.stdout), 2);
     assert_eq!(drawn_image_sizes(&o.stdout).len(), 3);
-    assert!(drawn_image_sizes(&o.stdout).iter().all(|(_, h)| h.abs() > 1.0), "the data: JPEG with only a CSS width has a height too");
+    assert!(
+        drawn_image_sizes(&o.stdout)
+            .iter()
+            .all(|(_, h)| h.abs() > 1.0),
+        "the data: JPEG with only a CSS width has a height too"
+    );
 }
 
 fn table_html(rows: usize) -> String {
@@ -110,9 +162,13 @@ fn table_html(rows: usize) -> String {
         </style></head><body><h1>Manutenções</h1><table><thead><tr><th>Código</th><th>Descrição</th></tr></thead><tbody>"#,
     );
     for i in 1..=rows {
-        s.push_str(&format!("<tr><td>OS-{i:04}</td><td>Troca de óleo e filtro, revisão geral do veículo</td></tr>"));
+        s.push_str(&format!(
+            "<tr><td>OS-{i:04}</td><td>Troca de óleo e filtro, revisão geral do veículo</td></tr>"
+        ));
     }
-    s.push_str("<tr><td>ÚLTIMA-LINHA</td><td>Fim da tabela</td></tr></tbody></table></body></html>");
+    s.push_str(
+        "<tr><td>ÚLTIMA-LINHA</td><td>Fim da tabela</td></tr></tbody></table></body></html>",
+    );
     s
 }
 
@@ -123,8 +179,14 @@ fn long_table_spans_pages_keeps_the_header_and_its_last_row() {
     assert!(pages >= 3, "200 rows must not fit on {pages} page(s)");
     let texts = page_texts(&pdf);
     assert!(texts[0].contains("OS-0001"));
-    assert!(texts.last().unwrap().contains("ÚLTIMA-LINHA"), "last row is on the last page");
-    assert!(texts.iter().all(|t| t.contains("Descrição")), "thead repeats on every page");
+    assert!(
+        texts.last().unwrap().contains("ÚLTIMA-LINHA"),
+        "last row is on the last page"
+    );
+    assert!(
+        texts.iter().all(|t| t.contains("Descrição")),
+        "thead repeats on every page"
+    );
     let all = texts.join("\n");
     for i in [1, 57, 123, 200] {
         assert!(all.contains(&format!("OS-{i:04}")), "row {i} is present");
@@ -150,9 +212,20 @@ fn a_table_of_more_rows_than_a_grid_has_tracks_paginates_every_row() {
     let pdf = rendered(&html, &base_options());
     let texts = page_texts(&pdf);
     let per_page: Vec<usize> = texts.iter().map(|t| t.matches('R').count()).collect();
-    assert_eq!(per_page.iter().sum::<usize>(), rows, "every row is drawn: {per_page:?}");
-    assert!(per_page.iter().all(|&n| n <= 63), "no page holds the rest of the table: {:?}", per_page.iter().max());
-    assert!(texts.last().unwrap().contains(&format!("R{rows:05}")), "the last row is on the last page");
+    assert_eq!(
+        per_page.iter().sum::<usize>(),
+        rows,
+        "every row is drawn: {per_page:?}"
+    );
+    assert!(
+        per_page.iter().all(|&n| n <= 63),
+        "no page holds the rest of the table: {:?}",
+        per_page.iter().max()
+    );
+    assert!(
+        texts.last().unwrap().contains(&format!("R{rows:05}")),
+        "the last row is on the last page"
+    );
     assert_eq!(texts.len(), 167, "pages");
 }
 
@@ -162,10 +235,21 @@ fn margin_boxes_count_pages_with_counter_page_and_counter_pages() {
     let n = page_count(&pdf);
     assert_eq!(n, 4);
     let texts = page_texts(&pdf);
-    assert!(texts[1].contains(&format!("Página 2 de {n}")), "{:?}", texts[1]);
-    assert!(texts[0].contains(&format!("Página 1 de {n}")), "{:?}", texts[0]);
+    assert!(
+        texts[1].contains(&format!("Página 2 de {n}")),
+        "{:?}",
+        texts[1]
+    );
+    assert!(
+        texts[0].contains(&format!("Página 1 de {n}")),
+        "{:?}",
+        texts[0]
+    );
     assert!(texts[n - 1].contains(&format!("Página {n} de {n}")));
-    assert!(texts.iter().all(|t| t.contains("Relatório operacional")), "the top margin box is on every page");
+    assert!(
+        texts.iter().all(|t| t.contains("Relatório operacional")),
+        "the top margin box is on every page"
+    );
 }
 
 /// Regression guard for the JPEG workaround. If fulgur ever fixes the zero-height bug this test
@@ -173,10 +257,22 @@ fn margin_boxes_count_pages_with_counter_page_and_counter_pages() {
 #[test]
 fn fulgur_still_collapses_a_jpeg_that_only_has_a_css_width() {
     let mut bundle = fulgur::AssetBundle::new();
-    bundle.add_image("photo.jpg", std::fs::read(fixture("assets/photo.jpg")).unwrap());
-    let engine = fulgur::Engine::builder().system_fonts(false).assets(bundle).build();
-    let pdf = engine.render(r#"<html><body><img src="photo.jpg" style="width:300px"></body></html>"#).unwrap();
-    assert_eq!(drawn_image_sizes(&pdf).len(), 0, "upstream bug: the JPEG is not drawn");
+    bundle.add_image(
+        "photo.jpg",
+        std::fs::read(fixture("assets/photo.jpg")).unwrap(),
+    );
+    let engine = fulgur::Engine::builder()
+        .system_fonts(false)
+        .assets(bundle)
+        .build();
+    let pdf = engine
+        .render(r#"<html><body><img src="photo.jpg" style="width:300px"></body></html>"#)
+        .unwrap();
+    assert_eq!(
+        drawn_image_sizes(&pdf).len(),
+        0,
+        "upstream bug: the JPEG is not drawn"
+    );
 
     // The same document through htmlpdf draws it.
     let o = render_html(
@@ -185,7 +281,10 @@ fn fulgur_still_collapses_a_jpeg_that_only_has_a_css_width() {
     );
     let sizes = drawn_image_sizes(&o.stdout);
     assert_eq!(sizes.len(), 1);
-    assert!((sizes[0].0 - 225.0).abs() < 1.0 && sizes[0].1.abs() > 100.0, "{sizes:?}");
+    assert!(
+        (sizes[0].0 - 225.0).abs() < 1.0 && sizes[0].1.abs() > 100.0,
+        "{sizes:?}"
+    );
 }
 
 #[test]
@@ -194,7 +293,10 @@ fn jpeg_with_author_dimensions_is_left_exactly_as_authored() {
     let pdf = rendered(html, &json!({"base_path": fixtures().to_str().unwrap()}));
     let sizes = drawn_image_sizes(&pdf);
     assert_eq!(sizes.len(), 1);
-    assert!((sizes[0].0 - 150.0).abs() < 0.5 && (sizes[0].1.abs() - 37.5).abs() < 0.5, "200x50 px = 150x37.5 pt: {sizes:?}");
+    assert!(
+        (sizes[0].0 - 150.0).abs() < 0.5 && (sizes[0].1.abs() - 37.5).abs() < 0.5,
+        "200x50 px = 150x37.5 pt: {sizes:?}"
+    );
 }
 
 #[test]
@@ -208,7 +310,10 @@ fn document_text_without_assets_is_not_rewritten_or_slowed() {
 // ---- embedded default fonts (DejaVu) ---------------------------------------------------------------
 
 fn dejavu_names(pdf: &[u8]) -> Vec<String> {
-    base_font_names(pdf).into_iter().filter_map(|n| n.split_once('+').map(|(_, f)| f.to_string())).collect()
+    base_font_names(pdf)
+        .into_iter()
+        .filter_map(|n| n.split_once('+').map(|(_, f)| f.to_string()))
+        .collect()
 }
 
 #[test]
@@ -217,13 +322,28 @@ fn plain_html_without_any_font_configuration_renders_text_in_dejavu_sans() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(!o.has_code("no_fonts"), "{}", o.stderr);
     let text = page_texts(&o.stdout).join("\n");
-    assert!(text.contains("Relatório de Manutenção – São Paulo"), "{text:?}");
-    assert!(text.contains("forte") && text.contains("inclinado"), "{text:?}");
+    assert!(
+        text.contains("Relatório de Manutenção – São Paulo"),
+        "{text:?}"
+    );
+    assert!(
+        text.contains("forte") && text.contains("inclinado"),
+        "{text:?}"
+    );
     let names = dejavu_names(&o.stdout);
     assert!(names.contains(&"DejaVuSans".to_string()), "{names:?}");
-    assert!(names.contains(&"DejaVuSans-Bold".to_string()), "bold face for <b>/<h1>: {names:?}");
-    assert!(names.contains(&"DejaVuSans-Oblique".to_string()), "oblique face for <i>: {names:?}");
-    assert!(names.iter().all(|n| n.starts_with("DejaVuSans")), "nothing but DejaVu Sans: {names:?}");
+    assert!(
+        names.contains(&"DejaVuSans-Bold".to_string()),
+        "bold face for <b>/<h1>: {names:?}"
+    );
+    assert!(
+        names.contains(&"DejaVuSans-Oblique".to_string()),
+        "oblique face for <i>: {names:?}"
+    );
+    assert!(
+        names.iter().all(|n| n.starts_with("DejaVuSans")),
+        "nothing but DejaVu Sans: {names:?}"
+    );
 }
 
 #[test]
@@ -239,19 +359,38 @@ fn generic_families_map_to_dejavu_sans_serif_and_mono() {
     let o = render_html(html, &json!({}));
     assert_eq!(o.code, 0, "{}", o.stderr);
     let text = page_texts(&o.stdout).join("\n");
-    for t in ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ"] {
+    for t in [
+        "AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH", "III", "JJJ",
+    ] {
         assert!(text.contains(t), "{t} not drawn: {text:?}");
     }
     let names = dejavu_names(&o.stdout);
-    for expected in ["DejaVuSans", "DejaVuSerif", "DejaVuSerif-Italic", "DejaVuSansMono"] {
-        assert!(names.contains(&expected.to_string()), "{expected} missing: {names:?}");
+    for expected in [
+        "DejaVuSans",
+        "DejaVuSerif",
+        "DejaVuSerif-Italic",
+        "DejaVuSansMono",
+    ] {
+        assert!(
+            names.contains(&expected.to_string()),
+            "{expected} missing: {names:?}"
+        );
     }
 }
 
 #[test]
 fn each_generic_family_alone_uses_its_own_dejavu_face() {
-    for (css, face) in [("sans-serif", "DejaVuSans"), ("serif", "DejaVuSerif"), ("monospace", "DejaVuSansMono"), ("system-ui", "DejaVuSans"), ("ui-monospace", "DejaVuSansMono")] {
-        let o = render_html(&format!("<html><body><p style=\"font-family: {css}\">texto</p></body></html>"), &json!({}));
+    for (css, face) in [
+        ("sans-serif", "DejaVuSans"),
+        ("serif", "DejaVuSerif"),
+        ("monospace", "DejaVuSansMono"),
+        ("system-ui", "DejaVuSans"),
+        ("ui-monospace", "DejaVuSansMono"),
+    ] {
+        let o = render_html(
+            &format!("<html><body><p style=\"font-family: {css}\">texto</p></body></html>"),
+            &json!({}),
+        );
         assert_eq!(o.code, 0, "{}", o.stderr);
         assert_eq!(dejavu_names(&o.stdout), vec![face.to_string()], "{css}");
     }
@@ -265,7 +404,10 @@ fn generic_families_in_a_linked_stylesheet_and_css_variables_are_mapped() {
     let o = render_html(html, &json!({"base_path": d.path().to_str().unwrap()}));
     assert_eq!(o.code, 0, "{}", o.stderr);
     let names = dejavu_names(&o.stdout);
-    assert!(names.contains(&"DejaVuSerif".to_string()) && names.contains(&"DejaVuSansMono".to_string()), "{names:?}");
+    assert!(
+        names.contains(&"DejaVuSerif".to_string()) && names.contains(&"DejaVuSansMono".to_string()),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -273,17 +415,32 @@ fn author_fonts_and_the_fonts_option_win_over_the_embedded_set() {
     let mut opts = base_options();
     opts["default_fonts"] = json!(true);
     // Pacifico is named by the author (via the default_font option here and via font-family below).
-    let o = render_html(r#"<html><body><p>Script</p><p style="font-family: Pacifico, sans-serif">Também script</p><p style="font-family: serif">Serifada</p></body></html>"#, &opts);
+    let o = render_html(
+        r#"<html><body><p>Script</p><p style="font-family: Pacifico, sans-serif">Também script</p><p style="font-family: serif">Serifada</p></body></html>"#,
+        &opts,
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
     let names = base_font_names(&o.stdout);
-    assert!(names.iter().any(|n| n.ends_with("Pacifico-Regular")), "{names:?}");
-    assert!(names.iter().any(|n| n.ends_with("DejaVuSerif")), "serif still maps to the embedded serif: {names:?}");
-    assert!(!names.iter().any(|n| n.ends_with("DejaVuSans")), "DejaVu Sans is not drawn: Pacifico is the default: {names:?}");
+    assert!(
+        names.iter().any(|n| n.ends_with("Pacifico-Regular")),
+        "{names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n.ends_with("DejaVuSerif")),
+        "serif still maps to the embedded serif: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n.ends_with("DejaVuSans")),
+        "DejaVu Sans is not drawn: Pacifico is the default: {names:?}"
+    );
 }
 
 #[test]
 fn default_fonts_false_disables_the_embedded_set() {
-    let o = render_html("<html><body><p style=\"font-family: sans-serif\">Texto</p></body></html>", &json!({"default_fonts": false}));
+    let o = render_html(
+        "<html><body><p style=\"font-family: sans-serif\">Texto</p></body></html>",
+        &json!({"default_fonts": false}),
+    );
     assert_eq!(o.code, 0);
     assert!(base_font_names(&o.stdout).is_empty());
     assert!(o.has_code("no_fonts"));
@@ -292,7 +449,11 @@ fn default_fonts_false_disables_the_embedded_set() {
 #[test]
 fn embedded_fonts_are_registered_by_need_and_keep_the_pdf_small() {
     let plain = render_html("<html><body><p>Texto</p></body></html>", &json!({}));
-    assert!(plain.stdout.len() < 100_000, "only the used glyphs of DejaVu Sans are embedded: {} bytes", plain.stdout.len());
+    assert!(
+        plain.stdout.len() < 100_000,
+        "only the used glyphs of DejaVu Sans are embedded: {} bytes",
+        plain.stdout.len()
+    );
 }
 
 /// Guards patches/fulgur-blitz: upstream painted every border side with the top colour (fulgur-rs/fulgur#906).
@@ -308,14 +469,31 @@ fn border_sides_are_stroked_in_their_own_colours() {
     let mut strokes: Vec<[f32; 3]> = Vec::new();
     for (_, id) in doc.get_pages() {
         let content = lopdf::content::Content::decode(&doc.get_page_content(id)).unwrap();
-        for op in content.operations.iter().filter(|op| op.operator == "RG" && op.operands.len() == 3) {
+        for op in content
+            .operations
+            .iter()
+            .filter(|op| op.operator == "RG" && op.operands.len() == 3)
+        {
             strokes.push([0, 1, 2].map(|i| op.operands[i].as_float().unwrap()));
         }
     }
-    let has = |rgb: [f32; 3]| strokes.iter().any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01));
-    assert!(has([1.0, 0.533, 0.0]), "orange border stroke missing: {strokes:?}");
-    assert!(has([0.0, 0.502, 0.0]), "green top border stroke missing: {strokes:?}");
-    assert!(!has([0.0, 0.0, 0.502]), "navy (the text colour) was used for a border: {strokes:?}");
+    let has = |rgb: [f32; 3]| {
+        strokes
+            .iter()
+            .any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01))
+    };
+    assert!(
+        has([1.0, 0.533, 0.0]),
+        "orange border stroke missing: {strokes:?}"
+    );
+    assert!(
+        has([0.0, 0.502, 0.0]),
+        "green top border stroke missing: {strokes:?}"
+    );
+    assert!(
+        !has([0.0, 0.0, 0.502]),
+        "navy (the text colour) was used for a border: {strokes:?}"
+    );
 }
 
 /// Filled rectangles of one page (1-based): `(x, y, w, h)` in CSS px from the page's top left and the
@@ -333,8 +511,12 @@ fn filled_rects(pdf: &[u8], page: usize) -> Vec<([f32; 4], [f32; 3])> {
             "l" => path.push((pt(0), pt(1))),
             "re" => path = vec![(pt(0), pt(1)), (pt(0) + pt(2), pt(1) + pt(3))],
             "f" | "F" | "f*" => {
-                let (x0, x1) = path.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
-                let (y0, y1) = path.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+                let (x0, x1) = path
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+                let (y0, y1) = path
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
                 if !path.is_empty() {
                     out.push(([x0, y0, x1 - x0, y1 - y0], fill));
                 }
@@ -417,7 +599,10 @@ fn collapsed_borders_are_one_line_per_shared_edge() {
         td { border: 1px solid #000; padding: 0; height: 20px }
         </style></head><body><table><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table></body></html>"#;
     let (xs, ys, _) = stroked_lines(&rendered(html, &json!({"default_fonts": false})), 1);
-    assert!(near(&xs, &[20.5, 81.5, 142.5, 203.5]), "vertical lines at {xs:?}");
+    assert!(
+        near(&xs, &[20.5, 81.5, 142.5, 203.5]),
+        "vertical lines at {xs:?}"
+    );
     assert!(near(&ys, &[20.5, 41.5, 62.5]), "horizontal lines at {ys:?}");
 }
 
@@ -435,42 +620,83 @@ fn collapsed_borders_resolve_conflicts() {
             </style></head><body><table><tr>{cells}</tr></table></body></html>"#
         );
         let (_, _, c) = stroked_lines(&rendered(&html, &json!({"default_fonts": false})), 1);
-        let has = |rgb: [f32; 3]| c.iter().any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01));
-        (has([1.0, 0.0, 0.0]), has([0.0, 0.0, 1.0]), has([0.0, 0.502, 0.0]))
+        let has = |rgb: [f32; 3]| {
+            c.iter()
+                .any(|s| s.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01))
+        };
+        (
+            has([1.0, 0.0, 0.0]),
+            has([0.0, 0.0, 1.0]),
+            has([0.0, 0.502, 0.0]),
+        )
     };
     // Wider wins: the 4px red right border beats the neighbour's 1px blue left border, and the
     // neighbour's other sides stay blue.
-    let (red, blue, _) = colours("", r#"<td style="border-right: 4px solid #f00"></td><td></td>"#);
+    let (red, blue, _) = colours(
+        "",
+        r#"<td style="border-right: 4px solid #f00"></td><td></td>"#,
+    );
     assert!(red && blue);
     // Equal width: the left cell (green) wins the shared line, so the right cell's blue left
     // border is gone, and it has no other border.
-    let (_, blue, green) = colours("", r#"<td style="border: 1px solid #008000"></td><td style="border: 0; border-left: 1px solid #00f"></td>"#);
-    assert!(green && !blue, "the shared line is the left cell's green: green {green}, blue {blue}");
+    let (_, blue, green) = colours(
+        "",
+        r#"<td style="border: 1px solid #008000"></td><td style="border: 0; border-left: 1px solid #00f"></td>"#,
+    );
+    assert!(
+        green && !blue,
+        "the shared line is the left cell's green: green {green}, blue {blue}"
+    );
     // `hidden` removes the shared line.
-    let (red, blue, _) = colours("", r#"<td style="border: 1px solid #f00"></td><td style="border: 0; border-left: 1px hidden #00f"></td>"#);
+    let (red, blue, _) = colours(
+        "",
+        r#"<td style="border: 1px solid #f00"></td><td style="border: 0; border-left: 1px hidden #00f"></td>"#,
+    );
     assert!(red && !blue, "the left cell keeps its other sides");
     // The table's border wins on the outer edge when it is wider.
     let (red, blue, _) = colours("border: 3px solid #f00", "<td></td><td></td>");
-    assert!(red && blue, "red outside, blue on the line between the cells");
+    assert!(
+        red && blue,
+        "red outside, blue on the line between the cells"
+    );
 }
 
 /// A collapsed table that continues on a second page: the header repeats, and neither page has doubled
 /// lines (every horizontal and vertical line is at least a row / column apart from the next).
 #[test]
 fn collapsed_borders_hold_across_a_page_break() {
-    let pdf = rendered(&fixture_html("table-collapse-pages.html"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    let pdf = rendered(
+        &fixture_html("table-collapse-pages.html"),
+        &json!({"base_path": fixtures().to_str().unwrap()}),
+    );
     assert_eq!(page_count(&pdf), 2);
     for page in [1, 2] {
         let (xs, ys, _) = stroked_lines(&pdf, page);
         assert!(ys.len() > 10, "page {page} draws row lines: {ys:?}");
         // The 3px outer border is two strokes (the table's and the cell's half), so skip the two
         // outermost lines on each side.
-        let inner = |v: &[f32]| v[2..v.len() - 2].windows(2).map(|w| w[1] - w[0]).fold(f32::MAX, f32::min);
-        assert!(inner(&ys) > 15.0, "page {page}: horizontal lines {}px apart (doubled borders): {ys:?}", inner(&ys));
-        assert!(inner(&xs) > 15.0, "page {page}: vertical lines {}px apart (doubled borders): {xs:?}", inner(&xs));
+        let inner = |v: &[f32]| {
+            v[2..v.len() - 2]
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(
+            inner(&ys) > 15.0,
+            "page {page}: horizontal lines {}px apart (doubled borders): {ys:?}",
+            inner(&ys)
+        );
+        assert!(
+            inner(&xs) > 15.0,
+            "page {page}: vertical lines {}px apart (doubled borders): {xs:?}",
+            inner(&xs)
+        );
     }
     let texts = page_texts(&pdf);
-    assert!(texts[0].contains("Item") && texts[1].contains("Item"), "the header repeats: {texts:?}");
+    assert!(
+        texts[0].contains("Item") && texts[1].contains("Item"),
+        "the header repeats: {texts:?}"
+    );
 }
 
 /// `border-spacing` in the separate-borders model: the gap between cells, and the same gap between the
@@ -486,8 +712,14 @@ fn border_spacing_separates_cells_and_insets_the_outer_edges() {
         td { border: 1px solid #000; padding: 0; box-sizing: border-box; width: 42px; height: 20px }
         </style></head><body><table><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></table></body></html>"#;
     let (xs, ys, _) = stroked_lines(&rendered(html, &json!({"default_fonts": false})), 1);
-    assert!(near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]), "vertical lines at {xs:?}");
-    assert!(near(&ys, &[26.5, 45.5, 52.5, 71.5]), "horizontal lines at {ys:?}");
+    assert!(
+        near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]),
+        "vertical lines at {xs:?}"
+    );
+    assert!(
+        near(&ys, &[26.5, 45.5, 52.5, 71.5]),
+        "horizontal lines at {ys:?}"
+    );
 }
 
 /// The user-agent default (`table { border-spacing: 2px }`, as in Chrome) applies without any author
@@ -505,18 +737,31 @@ fn default_border_spacing_is_two_px_and_collapse_ignores_it() {
         )
     };
     let lines = |style: &str| {
-        let (xs, ys, _) = stroked_lines(&rendered(&html(style), &json!({"default_fonts": false})), 1);
+        let (xs, ys, _) =
+            stroked_lines(&rendered(&html(style), &json!({"default_fonts": false})), 1);
         (xs, ys)
     };
     // 2px all round: cells at x = 22..64 and 66..108, y = 22..42.
     let (xs, ys) = lines("");
-    assert!(near(&xs, &[22.5, 63.5, 66.5, 107.5]), "default spacing, vertical lines at {xs:?}");
-    assert!(near(&ys, &[22.5, 41.5]), "default spacing, horizontal lines at {ys:?}");
+    assert!(
+        near(&xs, &[22.5, 63.5, 66.5, 107.5]),
+        "default spacing, vertical lines at {xs:?}"
+    );
+    assert!(
+        near(&ys, &[22.5, 41.5]),
+        "default spacing, horizontal lines at {ys:?}"
+    );
     // Collapsed: one shared line, spacing ignored.
     let (xs, ys) = lines("border-collapse: collapse; border-spacing: 30px 30px");
     let (xs0, ys0) = lines("border-collapse: collapse; border-spacing: 0");
-    assert!(near(&xs, &xs0) && near(&ys, &ys0), "collapse + spacing {xs:?} {ys:?} vs {xs0:?} {ys0:?}");
-    assert!(near(&xs, &[20.5, 62.5, 104.5]), "collapsed vertical lines at {xs:?}");
+    assert!(
+        near(&xs, &xs0) && near(&ys, &ys0),
+        "collapse + spacing {xs:?} {ys:?} vs {xs0:?} {ys0:?}"
+    );
+    assert!(
+        near(&xs, &[20.5, 62.5, 104.5]),
+        "collapsed vertical lines at {xs:?}"
+    );
 }
 
 /// Vertical stroked segments of a page as `(x, y_top, y_bottom)` in CSS px, same geometry as
@@ -558,7 +803,8 @@ fn vertical_segments(pdf: &[u8], page: usize) -> Vec<(f32, f32, f32)> {
 }
 
 fn has_vertical(segs: &[(f32, f32, f32)], x: f32, y0: f32, y1: f32) -> bool {
-    segs.iter().any(|&(sx, a, b)| (sx - x).abs() < 0.3 && a <= y0 + 0.3 && b >= y1 - 0.3)
+    segs.iter()
+        .any(|&(sx, a, b)| (sx - x).abs() < 0.3 && a <= y0 + 0.3 && b >= y1 - 0.3)
 }
 
 fn rowspan_html(table_style: &str, body: &str) -> String {
@@ -579,25 +825,52 @@ const ROWSPAN_BODY: &str = "<table><tbody><tr><td rowspan=\"2\"></td><td></td><t
 /// columns 1 and 2.
 #[test]
 fn rowspan_cell_spans_two_rows_and_pushes_the_next_row_right() {
-    let pdf = rendered(&rowspan_html("border-spacing: 10px 6px", ROWSPAN_BODY), &json!({"default_fonts": false}));
+    let pdf = rendered(
+        &rowspan_html("border-spacing: 10px 6px", ROWSPAN_BODY),
+        &json!({"default_fonts": false}),
+    );
     let (xs, ys, _) = stroked_lines(&pdf, 1);
-    assert!(near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]), "vertical lines at {xs:?}");
-    assert!(near(&ys, &[26.5, 45.5, 52.5, 71.5, 78.5, 97.5]), "horizontal lines at {ys:?}");
+    assert!(
+        near(&xs, &[30.5, 71.5, 82.5, 123.5, 134.5, 175.5]),
+        "vertical lines at {xs:?}"
+    );
+    assert!(
+        near(&ys, &[26.5, 45.5, 52.5, 71.5, 78.5, 97.5]),
+        "horizontal lines at {ys:?}"
+    );
     let v = vertical_segments(&pdf, 1);
-    assert!(has_vertical(&v, 30.5, 26.5, 71.5), "the spanning cell's left side is one 46px line: {v:?}");
-    assert!(!has_vertical(&v, 30.5, 52.5, 97.5), "the third row's cell is separate: {v:?}");
+    assert!(
+        has_vertical(&v, 30.5, 26.5, 71.5),
+        "the spanning cell's left side is one 46px line: {v:?}"
+    );
+    assert!(
+        !has_vertical(&v, 30.5, 52.5, 97.5),
+        "the third row's cell is separate: {v:?}"
+    );
 }
 
 /// Same table collapsed. Chrome: cells at x = 20.5 / 62.5 / 104.5, rows every 20px (the first cell is 40px
 /// tall), lines at x = 20.5 ... 146.5 and y = 20.5 ... 80.5.
 #[test]
 fn rowspan_in_a_collapsed_table_shares_its_lines() {
-    let pdf = rendered(&rowspan_html("border-collapse: collapse", ROWSPAN_BODY), &json!({"default_fonts": false}));
+    let pdf = rendered(
+        &rowspan_html("border-collapse: collapse", ROWSPAN_BODY),
+        &json!({"default_fonts": false}),
+    );
     let (xs, ys, _) = stroked_lines(&pdf, 1);
-    assert!(near(&xs, &[20.5, 62.5, 104.5, 146.5]), "vertical lines at {xs:?}");
-    assert!(near(&ys, &[20.5, 40.5, 60.5, 80.5]), "horizontal lines at {ys:?}");
+    assert!(
+        near(&xs, &[20.5, 62.5, 104.5, 146.5]),
+        "vertical lines at {xs:?}"
+    );
+    assert!(
+        near(&ys, &[20.5, 40.5, 60.5, 80.5]),
+        "horizontal lines at {ys:?}"
+    );
     let v = vertical_segments(&pdf, 1);
-    assert!(has_vertical(&v, 20.5, 20.0, 60.0), "the spanning cell's left side is one 40px line: {v:?}");
+    assert!(
+        has_vertical(&v, 20.5, 20.0, 60.0),
+        "the spanning cell's left side is one 40px line: {v:?}"
+    );
     assert!(
         has_vertical(&v, 62.5, 20.0, 40.0) && has_vertical(&v, 62.5, 40.0, 60.0),
         "its right side is drawn once, by the two neighbours: {v:?}"
@@ -611,13 +884,28 @@ fn rowspan_in_a_collapsed_table_shares_its_lines() {
 #[test]
 fn rowspan_is_clamped_to_its_row_group_and_zero_runs_to_its_end() {
     let body = "<table><thead><tr><th rowspan=\"5\"></th><th></th></tr></thead><tbody><tr><td rowspan=\"0\"></td><td></td></tr><tr><td></td></tr></tbody></table>";
-    let pdf = rendered(&rowspan_html("border-spacing: 4px", body), &json!({"default_fonts": false}));
+    let pdf = rendered(
+        &rowspan_html("border-spacing: 4px", body),
+        &json!({"default_fonts": false}),
+    );
     let (xs, ys, _) = stroked_lines(&pdf, 1);
-    assert!(near(&xs, &[24.5, 65.5, 70.5, 111.5]), "vertical lines at {xs:?}");
-    assert!(near(&ys, &[24.5, 43.5, 48.5, 67.5, 72.5, 91.5]), "horizontal lines at {ys:?}");
+    assert!(
+        near(&xs, &[24.5, 65.5, 70.5, 111.5]),
+        "vertical lines at {xs:?}"
+    );
+    assert!(
+        near(&ys, &[24.5, 43.5, 48.5, 67.5, 72.5, 91.5]),
+        "horizontal lines at {ys:?}"
+    );
     let v = vertical_segments(&pdf, 1);
-    assert!(has_vertical(&v, 24.5, 48.5, 91.5), "rowspan=0 reaches the end of the tbody: {v:?}");
-    assert!(!has_vertical(&v, 24.5, 24.5, 48.5), "rowspan=5 stays inside the thead: {v:?}");
+    assert!(
+        has_vertical(&v, 24.5, 48.5, 91.5),
+        "rowspan=0 reaches the end of the tbody: {v:?}"
+    );
+    assert!(
+        !has_vertical(&v, 24.5, 24.5, 48.5),
+        "rowspan=5 stays inside the thead: {v:?}"
+    );
 }
 
 /// A `rowspan` cell cut by a page break (page 130px, header repeated). Chrome splits the cell: its text is
@@ -630,18 +918,30 @@ fn rowspan_cell_cut_by_a_page_break_keeps_all_content_once() {
     assert!(page_count(&pdf) >= 2);
     let texts = page_texts(&pdf);
     let all = texts.join(" ");
-    assert_eq!(all.matches("SPANCELL").count(), 1, "spanning cell text once: {texts:?}");
-    assert!(texts[0].contains("SPANCELL") && texts[0].contains("row1"), "{texts:?}");
+    assert_eq!(
+        all.matches("SPANCELL").count(),
+        1,
+        "spanning cell text once: {texts:?}"
+    );
+    assert!(
+        texts[0].contains("SPANCELL") && texts[0].contains("row1"),
+        "{texts:?}"
+    );
     for w in ["row1", "row2", "row3", "row4", "row5", "row6", "after"] {
         assert_eq!(all.matches(w).count(), 1, "{w} once: {texts:?}");
     }
-    assert!(!texts[0].contains("after") && texts.last().unwrap().contains("after"), "{texts:?}");
+    assert!(
+        !texts[0].contains("after") && texts.last().unwrap().contains("after"),
+        "{texts:?}"
+    );
     // The header repeats on every page.
     assert!(texts.iter().all(|t| t.contains("H1")), "{texts:?}");
 }
 
 fn tfoot_html(table_style: &str, thead: &str, tfoot: &str, rows: usize) -> String {
-    let body: String = (1..=rows).map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>")).collect();
+    let body: String = (1..=rows)
+        .map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>"))
+        .collect();
     format!(
         r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
         @page {{ size: 300px 130px; margin: 10px }} body {{ margin: 0; font: 10px sans-serif }}
@@ -660,24 +960,59 @@ const TFOOT: &str = "<tfoot><tr><td>TOTAL</td><td>t</td></tr></tfoot>";
 /// (5 rows on pages 1 and 2, 4 on page 3). Unpatched, the footer was printed once, after row 8.
 #[test]
 fn tfoot_repeats_at_the_bottom_of_every_page_of_a_table() {
-    for style in ["border-collapse: collapse", "border-collapse: separate; border-spacing: 0"] {
+    for style in [
+        "border-collapse: collapse",
+        "border-collapse: separate; border-spacing: 0",
+    ] {
         let pdf = rendered(&tfoot_html(style, THEAD, TFOOT, 8), &json!({}));
         assert_eq!(page_count(&pdf), 3, "{style}");
         let texts = page_texts(&pdf);
-        for (i, rows) in [["r1", "r2", "r3"].as_slice(), ["r4", "r5", "r6"].as_slice(), ["r7", "r8"].as_slice()].iter().enumerate() {
+        for (i, rows) in [
+            ["r1", "r2", "r3"].as_slice(),
+            ["r4", "r5", "r6"].as_slice(),
+            ["r7", "r8"].as_slice(),
+        ]
+        .iter()
+        .enumerate()
+        {
             for r in *rows {
-                assert!(texts[i].contains(r), "{style}: page {} has {r}: {texts:?}", i + 1);
+                assert!(
+                    texts[i].contains(r),
+                    "{style}: page {} has {r}: {texts:?}",
+                    i + 1
+                );
             }
-            assert!(texts[i].contains("TOTAL") && texts[i].contains("H1"), "{style}: page {}: {texts:?}", i + 1);
-            assert_eq!(texts[i].matches("TOTAL").count(), 1, "{style}: footer once per page");
+            assert!(
+                texts[i].contains("TOTAL") && texts[i].contains("H1"),
+                "{style}: page {}: {texts:?}",
+                i + 1
+            );
+            assert_eq!(
+                texts[i].matches("TOTAL").count(),
+                1,
+                "{style}: footer once per page"
+            );
         }
         // The footer's row is the last on each page and sits one row (20px) under the previous line.
         // (Separate borders draw two lines per edge, so only the collapsed table is measured.)
-        for (page, lines) in [(1, 6), (2, 6), (3, 5)].into_iter().filter(|_| style == "border-collapse: collapse") {
+        for (page, lines) in [(1, 6), (2, 6), (3, 5)]
+            .into_iter()
+            .filter(|_| style == "border-collapse: collapse")
+        {
             let (_, ys, _) = stroked_lines(&pdf, page);
-            assert_eq!(ys.len(), lines, "{style}: page {page} horizontal lines {ys:?}");
-            assert!(ys.windows(2).all(|w| (w[1] - w[0] - 20.0).abs() < 1.1), "{style}: 20px rows on page {page}: {ys:?}");
-            assert!(*ys.last().unwrap() < 120.0, "{style}: footer inside the page: {ys:?}");
+            assert_eq!(
+                ys.len(),
+                lines,
+                "{style}: page {page} horizontal lines {ys:?}"
+            );
+            assert!(
+                ys.windows(2).all(|w| (w[1] - w[0] - 20.0).abs() < 1.1),
+                "{style}: 20px rows on page {page}: {ys:?}"
+            );
+            assert!(
+                *ys.last().unwrap() < 120.0,
+                "{style}: footer inside the page: {ys:?}"
+            );
         }
     }
 }
@@ -686,20 +1021,35 @@ fn tfoot_repeats_at_the_bottom_of_every_page_of_a_table() {
 /// each page (Chrome: rows 1-4 / 5-8, each page ending with the footer).
 #[test]
 fn tfoot_repeats_without_a_thead() {
-    let pdf = rendered(&tfoot_html("border-collapse: collapse", "", TFOOT, 8), &json!({}));
+    let pdf = rendered(
+        &tfoot_html("border-collapse: collapse", "", TFOOT, 8),
+        &json!({}),
+    );
     assert_eq!(page_count(&pdf), 2);
     let texts = page_texts(&pdf);
-    assert!(texts[0].contains("r4") && !texts[0].contains("r5") && texts[1].contains("r5"), "{texts:?}");
-    assert!(texts.iter().all(|t| t.matches("TOTAL").count() == 1), "{texts:?}");
+    assert!(
+        texts[0].contains("r4") && !texts[0].contains("r5") && texts[1].contains("r5"),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().all(|t| t.matches("TOTAL").count() == 1),
+        "{texts:?}"
+    );
 }
 
 /// A table that fits on one page prints its `tfoot` once, after the last row.
 #[test]
 fn tfoot_is_printed_once_on_a_one_page_table() {
-    let pdf = rendered(&tfoot_html("border-collapse: collapse", THEAD, TFOOT, 2), &json!({}));
+    let pdf = rendered(
+        &tfoot_html("border-collapse: collapse", THEAD, TFOOT, 2),
+        &json!({}),
+    );
     assert_eq!(page_count(&pdf), 1);
     let t = &page_texts(&pdf)[0];
-    assert!(t.matches("TOTAL").count() == 1 && t.matches("H1").count() == 1 && t.contains("r2"), "{t}");
+    assert!(
+        t.matches("TOTAL").count() == 1 && t.matches("H1").count() == 1 && t.contains("r2"),
+        "{t}"
+    );
 }
 
 /// Chrome repeats a `tfoot` only while it takes at most a quarter of the page (measured: yes at 24%, no
@@ -707,16 +1057,42 @@ fn tfoot_is_printed_once_on_a_one_page_table() {
 /// is printed once, at the end, and the `thead` keeps repeating; nothing is lost and nothing loops.
 #[test]
 fn a_tall_tfoot_is_not_repeated_and_the_table_still_paginates() {
-    let two_rows = "<tfoot><tr><td rowspan=\"2\">TOTAL</td><td>t1</td></tr><tr><td>t2</td></tr></tfoot>";
-    let taller_than_page: String = format!("<tfoot>{}</tfoot>", (1..=8).map(|i| format!("<tr><td>F{i}</td><td>t</td></tr>")).collect::<String>());
+    let two_rows =
+        "<tfoot><tr><td rowspan=\"2\">TOTAL</td><td>t1</td></tr><tr><td>t2</td></tr></tfoot>";
+    let taller_than_page: String = format!(
+        "<tfoot>{}</tfoot>",
+        (1..=8)
+            .map(|i| format!("<tr><td>F{i}</td><td>t</td></tr>"))
+            .collect::<String>()
+    );
     for (foot, marker) in [(two_rows, "TOTAL"), (taller_than_page.as_str(), "F8")] {
-        let pdf = rendered(&tfoot_html("border-collapse: collapse", THEAD, foot, 8), &json!({}));
+        let pdf = rendered(
+            &tfoot_html("border-collapse: collapse", THEAD, foot, 8),
+            &json!({}),
+        );
         let texts = page_texts(&pdf);
-        assert!(page_count(&pdf) >= 3 && page_count(&pdf) <= 4, "{marker}: {} pages", page_count(&pdf));
-        assert_eq!(texts.join(" ").matches(marker).count(), 1, "{marker} once: {texts:?}");
-        assert!(texts.last().unwrap().contains(marker), "{marker} at the end: {texts:?}");
-        assert!(texts.iter().all(|t| t.contains("H1")), "the header repeats: {texts:?}");
-        assert!(texts[0].contains("r4") && texts[1].contains("r8"), "four rows per page: {texts:?}");
+        assert!(
+            page_count(&pdf) >= 3 && page_count(&pdf) <= 4,
+            "{marker}: {} pages",
+            page_count(&pdf)
+        );
+        assert_eq!(
+            texts.join(" ").matches(marker).count(),
+            1,
+            "{marker} once: {texts:?}"
+        );
+        assert!(
+            texts.last().unwrap().contains(marker),
+            "{marker} at the end: {texts:?}"
+        );
+        assert!(
+            texts.iter().all(|t| t.contains("H1")),
+            "the header repeats: {texts:?}"
+        );
+        assert!(
+            texts[0].contains("r4") && texts[1].contains("r8"),
+            "four rows per page: {texts:?}"
+        );
     }
 }
 
@@ -727,7 +1103,9 @@ fn a_tall_tfoot_is_not_repeated_and_the_table_still_paginates() {
 /// row still appears exactly once.
 #[test]
 fn a_tfoot_before_the_tbody_is_displayed_after_it_and_repeats_like_chrome() {
-    let body: String = (1..=8).map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>")).collect();
+    let body: String = (1..=8)
+        .map(|i| format!("<tr><td>r{i}</td><td>x</td></tr>"))
+        .collect();
     let html = format!(
         r#"<!DOCTYPE html><html><head><meta charset="utf-8"><style>
         @page {{ size: 300px 130px; margin: 10px }} body {{ margin: 0; font: 10px sans-serif }}
@@ -736,10 +1114,18 @@ fn a_tfoot_before_the_tbody_is_displayed_after_it_and_repeats_like_chrome() {
     );
     let pdf = rendered(&html, &json!({}));
     let texts = page_texts(&pdf);
-    assert_eq!(texts.join(" ").matches("TOTAL").count(), texts.len(), "TOTAL on every page: {texts:?}");
+    assert_eq!(
+        texts.join(" ").matches("TOTAL").count(),
+        texts.len(),
+        "TOTAL on every page: {texts:?}"
+    );
     assert_eq!(texts.len(), 3, "{texts:?}");
     for i in 1..=8 {
-        assert_eq!(texts.join(" ").matches(&format!("r{i}")).count(), 1, "r{i} once: {texts:?}");
+        assert_eq!(
+            texts.join(" ").matches(&format!("r{i}")).count(),
+            1,
+            "r{i} once: {texts:?}"
+        );
     }
 }
 
@@ -748,10 +1134,16 @@ fn a_tfoot_before_the_tbody_is_displayed_after_it_and_repeats_like_chrome() {
 /// page, the same distance (19.5pt) under the last row.
 #[test]
 fn invoice_tfoot_repeats_on_both_pages_with_the_collapsed_borders() {
-    let pdf = rendered(&fixture_html("table-collapse-pages.html"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    let pdf = rendered(
+        &fixture_html("table-collapse-pages.html"),
+        &json!({"base_path": fixtures().to_str().unwrap()}),
+    );
     assert_eq!(page_count(&pdf), 2);
     let texts = page_texts(&pdf);
-    assert!(texts[0].contains("R033") && !texts[0].contains("R034") && texts[1].contains("R034"), "{texts:?}");
+    assert!(
+        texts[0].contains("R033") && !texts[0].contains("R034") && texts[1].contains("R034"),
+        "{texts:?}"
+    );
     for t in &texts {
         assert!(t.contains("750.00"), "footer on every page: {texts:?}");
     }
@@ -766,11 +1158,15 @@ struct TextRun {
 }
 
 fn num(o: &lopdf::Object) -> f32 {
-    o.as_float().unwrap_or_else(|_| panic!("number expected, got {o:?}"))
+    o.as_float()
+        .unwrap_or_else(|_| panic!("number expected, got {o:?}"))
 }
 
 /// Glyph advances (1/1000 em) of a Type0/Identity-H font: `/DW` plus the `/W` array.
-fn cid_widths(doc: &lopdf::Document, font: &lopdf::Dictionary) -> (f32, std::collections::HashMap<u32, f32>) {
+fn cid_widths(
+    doc: &lopdf::Document,
+    font: &lopdf::Dictionary,
+) -> (f32, std::collections::HashMap<u32, f32>) {
     let desc = font.get(b"DescendantFonts").unwrap().as_array().unwrap()[0].clone();
     let desc = doc.dereference(&desc).unwrap().1.as_dict().unwrap().clone();
     let dw = desc.get(b"DW").map(num).unwrap_or(1000.0);
@@ -806,7 +1202,16 @@ fn text_runs(pdf: &[u8]) -> Vec<TextRun> {
     let doc = parse(pdf);
     let (_, pid) = doc.get_pages().into_iter().next().unwrap();
     let page_h = {
-        let mb = doc.get_object(pid).unwrap().as_dict().unwrap().get(b"MediaBox").unwrap().as_array().unwrap().clone();
+        let mb = doc
+            .get_object(pid)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"MediaBox")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
         num(&mb[3]) - num(&mb[1])
     };
     let fonts = doc.get_page_fonts(pid).unwrap();
@@ -831,7 +1236,8 @@ fn text_runs(pdf: &[u8]) -> Vec<TextRun> {
                 }
             }
             "TJ" => {
-                let (dw, widths) = cid_widths(&doc, fonts.get(&font).expect("font in page resources"));
+                let (dw, widths) =
+                    cid_widths(&doc, fonts.get(&font).expect("font in page resources"));
                 let mut w = 0.0f32;
                 for item in op.operands[0].as_array().unwrap() {
                     match item {
@@ -847,7 +1253,11 @@ fn text_runs(pdf: &[u8]) -> Vec<TextRun> {
                 // Text space -> user space: x' = tm.e * cm.a + cm.e ; y' = tm.f * cm.d + cm.f (a = 1, d = -1).
                 let x = tm[4] * cm[0] + cm[4];
                 let y_up = tm[5] * cm[3] + cm[5];
-                runs.push(TextRun { x, baseline_from_top: page_h - y_up, width: w });
+                runs.push(TextRun {
+                    x,
+                    baseline_from_top: page_h - y_up,
+                    width: w,
+                });
             }
             _ => {}
         }
@@ -872,27 +1282,58 @@ fn margin_box_html(size: &str, extra_rule: &str) -> String {
 /// vertically in their margin. An author `vertical-align` replaces the vertical default.
 #[test]
 fn margin_boxes_use_their_default_alignment() {
-    for (size, w, h) in [("A5", 419.53f32, 595.28f32), ("100mm 150mm", 283.465, 425.197)] {
+    for (size, w, h) in [
+        ("A5", 419.53f32, 595.28f32),
+        ("100mm 150mm", 283.465, 425.197),
+    ] {
         let mm30 = 85.039f32;
         let side = 56.693f32;
-        let runs = text_runs(&rendered(&margin_box_html(size, "vertical-align: top"), &base_options()));
+        let runs = text_runs(&rendered(
+            &margin_box_html(size, "vertical-align: top"),
+            &base_options(),
+        ));
         // Drawing order: the body text, then the boxes in position order TL, TC, TR, BR.
         assert_eq!(runs.len(), 5, "{size}: {runs:?}");
         let (tl, tc, tr, br) = (&runs[1], &runs[2], &runs[3], &runs[4]);
         let centre = w / 2.0;
-        assert!((tl.x - side).abs() < 1.0, "{size}: top-left starts at the left content edge: {tl:?}");
-        assert!((tc.x + tc.width / 2.0 - centre).abs() < 3.0, "{size}: top-center is centred on the page: {tc:?}");
-        assert!((br.x + br.width - (w - side)).abs() < 3.0, "{size}: bottom-right ends at the right content edge: {br:?}");
-        assert!((tr.x + tr.width - (w - side)).abs() < 3.0, "{size}: top-right ends at the right content edge: {tr:?}");
+        assert!(
+            (tl.x - side).abs() < 1.0,
+            "{size}: top-left starts at the left content edge: {tl:?}"
+        );
+        assert!(
+            (tc.x + tc.width / 2.0 - centre).abs() < 3.0,
+            "{size}: top-center is centred on the page: {tc:?}"
+        );
+        assert!(
+            (br.x + br.width - (w - side)).abs() < 3.0,
+            "{size}: bottom-right ends at the right content edge: {br:?}"
+        );
+        assert!(
+            (tr.x + tr.width - (w - side)).abs() < 3.0,
+            "{size}: top-right ends at the right content edge: {tr:?}"
+        );
         // Vertical: middle of the top margin (baseline a bit below the middle, within the 12pt line).
         for b in [tl, tc] {
-            assert!(b.baseline_from_top > mm30 * 0.4 && b.baseline_from_top < mm30 * 0.7, "{size}: baseline in the middle of the top margin: {b:?}");
+            assert!(
+                b.baseline_from_top > mm30 * 0.4 && b.baseline_from_top < mm30 * 0.7,
+                "{size}: baseline in the middle of the top margin: {b:?}"
+            );
         }
-        assert!(br.baseline_from_top > h - mm30 + mm30 * 0.4 && br.baseline_from_top < h - mm30 + mm30 * 0.7, "{size}: baseline in the middle of the bottom margin: {br:?}");
-        assert!(tr.baseline_from_top < 20.0, "{size}: an author `vertical-align: top` sits at the top edge: {tr:?}");
+        assert!(
+            br.baseline_from_top > h - mm30 + mm30 * 0.4
+                && br.baseline_from_top < h - mm30 + mm30 * 0.7,
+            "{size}: baseline in the middle of the bottom margin: {br:?}"
+        );
+        assert!(
+            tr.baseline_from_top < 20.0,
+            "{size}: an author `vertical-align: top` sits at the top edge: {tr:?}"
+        );
         // Without the author declaration the same box is centred like its siblings.
         let plain = text_runs(&rendered(&margin_box_html(size, ""), &base_options()));
-        assert!((plain[3].baseline_from_top - tl.baseline_from_top).abs() < 0.5, "{size}: {plain:?}");
+        assert!(
+            (plain[3].baseline_from_top - tl.baseline_from_top).abs() < 0.5,
+            "{size}: {plain:?}"
+        );
     }
 }
 
@@ -925,9 +1366,21 @@ fn fixed_footer_prints_the_page_number_and_total_on_every_page() {
         assert_eq!(n, chapters, "one page per chapter");
         let texts = page_texts(&pdf);
         for (i, text) in texts.iter().enumerate() {
-            assert!(text.contains(&format!("Página {} de {n}", i + 1)), "{chapters} chapters, page {}: {text:?}", i + 1);
-            assert_eq!(text.matches("Página").count(), 1, "exactly one footer on page {}: {text:?}", i + 1);
-            assert!(text.contains("[[HEADER]]"), "the fixed header without counters still repeats: {text:?}");
+            assert!(
+                text.contains(&format!("Página {} de {n}", i + 1)),
+                "{chapters} chapters, page {}: {text:?}",
+                i + 1
+            );
+            assert_eq!(
+                text.matches("Página").count(),
+                1,
+                "exactly one footer on page {}: {text:?}",
+                i + 1
+            );
+            assert!(
+                text.contains("[[HEADER]]"),
+                "the fixed header without counters still repeats: {text:?}"
+            );
         }
     }
 }
@@ -945,10 +1398,20 @@ fn descendant_selectors_and_single_colon_pseudo_elements_resolve_counters() {
         <div class="list"><div class="card">alfa</div><div class="card">beta</div></div>
         <div class="other"><div class="card">gama</div></div>
         </body></html>"#;
-    let text = page_texts(&rendered(html, &base_options())).join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(text.contains("Item 1: alfa") && text.contains("Item 2: beta"), "{text:?}");
+    let text = page_texts(&rendered(html, &base_options()))
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        text.contains("Item 1: alfa") && text.contains("Item 2: beta"),
+        "{text:?}"
+    );
     // A rule must not leak onto an element outside its ancestor.
-    assert!(!text.contains("Item 3") && !text.contains("alfa (x)") && text.contains("gama (x)"), "{text:?}");
+    assert!(
+        !text.contains("Item 3") && !text.contains("alfa (x)") && text.contains("gama (x)"),
+        "{text:?}"
+    );
 }
 
 /// Parley shapes `fi` / `fl` / `ff` into one ligature glyph whose cluster text range covers only the
@@ -966,7 +1429,8 @@ fn ligatures_keep_all_their_characters_in_the_extracted_text() {
 
 fn has_fill(rects: &[([f32; 4], [f32; 3])], rgb: [f32; 3], at: [f32; 4]) -> bool {
     rects.iter().any(|(r, c)| {
-        c.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01) && r.iter().zip(at).all(|(a, b)| (a - b).abs() < 0.6)
+        c.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 0.01)
+            && r.iter().zip(at).all(|(a, b)| (a - b).abs() < 0.6)
     })
 }
 
@@ -990,11 +1454,26 @@ fn row_group_and_column_backgrounds_are_painted_behind_their_cells() {
         </tbody></table></body></html>"#;
     let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
     let (red, green, yellow) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]);
-    assert!(has_fill(&rects, red, [30.0, 26.0, 40.0, 20.0]), "row colour under cell 1 of row 1: {rects:?}");
-    assert!(has_fill(&rects, red, [80.0, 26.0, 40.0, 20.0]), "row colour under cell 2 of row 1: {rects:?}");
-    assert!(has_fill(&rects, green, [30.0, 52.0, 40.0, 20.0]), "row group colour under row 2: {rects:?}");
-    assert!(has_fill(&rects, yellow, [80.0, 52.0, 40.0, 20.0]), "a cell's own colour wins: {rects:?}");
-    assert!(!rects.iter().any(|(r, _)| r[0] > 69.0 && r[0] < 79.0), "nothing is painted in the 10px gap: {rects:?}");
+    assert!(
+        has_fill(&rects, red, [30.0, 26.0, 40.0, 20.0]),
+        "row colour under cell 1 of row 1: {rects:?}"
+    );
+    assert!(
+        has_fill(&rects, red, [80.0, 26.0, 40.0, 20.0]),
+        "row colour under cell 2 of row 1: {rects:?}"
+    );
+    assert!(
+        has_fill(&rects, green, [30.0, 52.0, 40.0, 20.0]),
+        "row group colour under row 2: {rects:?}"
+    );
+    assert!(
+        has_fill(&rects, yellow, [80.0, 52.0, 40.0, 20.0]),
+        "a cell's own colour wins: {rects:?}"
+    );
+    assert!(
+        !rects.iter().any(|(r, _)| r[0] > 69.0 && r[0] < 79.0),
+        "nothing is painted in the 10px gap: {rects:?}"
+    );
 }
 
 /// A translucent row colour over an opaque row group colour is composited (red at 50% over green).
@@ -1006,15 +1485,21 @@ fn translucent_row_colours_are_composited_over_their_group() {
         </style></head><body><table><tbody style="background:#00ff00">
         <tr style="background:rgba(255,0,0,.5)"><td></td></tr></tbody></table></body></html>"#;
     let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
-    assert!(has_fill(&rects, [0.502, 0.502, 0.0], [20.0, 20.0, 40.0, 20.0]), "{rects:?}");
+    assert!(
+        has_fill(&rects, [0.502, 0.502, 0.0], [20.0, 20.0, 40.0, 20.0]),
+        "{rects:?}"
+    );
 }
 
 /// Fill rectangles in the 20px band of table number `k` (tables are 30px apart), left to right, as
 /// `(x, width)`.
 fn band(rects: &[([f32; 4], [f32; 3])], k: usize, row: usize) -> Vec<(f32, f32)> {
     let y = 30.0 * k as f32 + 20.0 * row as f32;
-    let mut v: Vec<(f32, f32)> =
-        rects.iter().filter(|(r, _)| (r[1] - y).abs() < 0.6).map(|(r, _)| (r[0], r[2])).collect();
+    let mut v: Vec<(f32, f32)> = rects
+        .iter()
+        .filter(|(r, _)| (r[1] - y).abs() < 0.6)
+        .map(|(r, _)| (r[0], r[2]))
+        .collect();
     v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     v
 }
@@ -1022,7 +1507,10 @@ fn band(rects: &[([f32; 4], [f32; 3])], k: usize, row: usize) -> Vec<(f32, f32)>
 fn widths_are(got: &[(f32, f32)], want: &[f32]) {
     let w: Vec<f32> = got.iter().map(|g| g.1).collect();
     // Blitz rounds every box to whole px (Chrome keeps fractions): allow 1px.
-    assert!(w.len() == want.len() && w.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1.0), "column widths {w:?}, Chrome has {want:?}");
+    assert!(
+        w.len() == want.len() && w.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1.0),
+        "column widths {w:?}, Chrome has {want:?}"
+    );
     let mut x = got[0].0;
     for (g, wd) in got.iter().zip(want) {
         assert!((g.0 - x).abs() <= 1.5, "columns are contiguous: {got:?}");
@@ -1108,7 +1596,10 @@ fn a_short_paragraph_that_does_not_fit_the_page_end_moves_whole_to_the_next_page
     for w in ["LINEa", "LINEb", "END"] {
         assert_eq!(texts.join(" ").matches(w).count(), 1, "{w} once: {texts:?}");
     }
-    assert!(texts[1].contains("LINEa") && texts[1].contains("LINEb"), "moved whole (Chrome): {texts:?}");
+    assert!(
+        texts[1].contains("LINEa") && texts[1].contains("LINEb"),
+        "moved whole (Chrome): {texts:?}"
+    );
 }
 
 /// An element with `position: running(name)` is taken out of the flow (CSS GCPM): the text after it
@@ -1133,7 +1624,12 @@ fn running_element_takes_no_room_in_the_flow_and_its_margin_box_spans_the_width(
     let opts = json!({"default_fonts": true});
     let with = rendered(&page(stub), &opts);
     let without = rendered(&page(""), &opts);
-    let top = |pdf: &[u8]| text_runs(pdf).iter().map(|r| r.baseline_from_top).fold(f32::MAX, f32::min);
+    let top = |pdf: &[u8]| {
+        text_runs(pdf)
+            .iter()
+            .map(|r| r.baseline_from_top)
+            .fold(f32::MAX, f32::min)
+    };
     assert!(
         (top(&with) - top(&without)).abs() < 0.5,
         "first body line at {} with the running element, {} without it",
@@ -1141,12 +1637,23 @@ fn running_element_takes_no_room_in_the_flow_and_its_margin_box_spans_the_width(
         top(&without)
     );
     let texts = page_texts(&with);
-    assert!(texts[0].contains("STUB LEFT") && texts[0].contains("Body page one"), "{texts:?}");
+    assert!(
+        texts[0].contains("STUB LEFT") && texts[0].contains("Body page one"),
+        "{texts:?}"
+    );
     assert!(!texts[1].contains("STUB"), "@page:first only: {texts:?}");
     // The table (width 100% of the margin box) fills the space between the 12mm side margins.
     let rects = filled_rects(&with, 1);
-    let (r, _) = rects.iter().find(|(_, c)| (c[2] - 0.867).abs() < 0.02 && c[0] > 0.99).unwrap_or_else(|| panic!("stub table background in {rects:?}"));
-    assert!((r[0] - 45.35).abs() < 1.0 && (r[2] - 725.3).abs() < 1.5, "stub box at x={} width={}, wanted 45.35 / 725.3", r[0], r[2]);
+    let (r, _) = rects
+        .iter()
+        .find(|(_, c)| (c[2] - 0.867).abs() < 0.02 && c[0] > 0.99)
+        .unwrap_or_else(|| panic!("stub table background in {rects:?}"));
+    assert!(
+        (r[0] - 45.35).abs() < 1.0 && (r[2] - 725.3).abs() < 1.5,
+        "stub box at x={} width={}, wanted 45.35 / 725.3",
+        r[0],
+        r[2]
+    );
 }
 
 /// `tr { page-break-inside: avoid }` (the legacy spelling dompdf documents; fulgur-blitz only knew
@@ -1171,9 +1678,21 @@ fn a_table_row_with_page_break_inside_avoid_keeps_all_its_cells_on_one_page() {
     let mut seen = 0;
     for (n, t) in texts.iter().enumerate() {
         for i in 1..=9 {
-            let (item, total) = (t.contains(&format!("Item {i}")), t.contains(&format!("T{i}")));
-            assert_eq!(item, total, "row {i}: its first and last cells are on different pages (page {}): {texts:?}", n + 1);
-            assert_eq!(item, t.contains(&format!("{i}x")), "row {i}: quantity cell on another page than the item: {texts:?}");
+            let (item, total) = (
+                t.contains(&format!("Item {i}")),
+                t.contains(&format!("T{i}")),
+            );
+            assert_eq!(
+                item,
+                total,
+                "row {i}: its first and last cells are on different pages (page {}): {texts:?}",
+                n + 1
+            );
+            assert_eq!(
+                item,
+                t.contains(&format!("{i}x")),
+                "row {i}: quantity cell on another page than the item: {texts:?}"
+            );
             seen += item as usize;
         }
     }
@@ -1204,14 +1723,29 @@ fn an_inline_block_that_does_not_fit_moves_to_the_next_page_instead_of_vanishing
         let pdf = rendered(&page(body), &json!({}));
         let texts = page_texts(&pdf);
         assert_eq!(texts.len(), 2, "{body}: {texts:?}");
-        assert!(!texts[0].contains("BADGE"), "{body}: the badge is not left in the margin of page 1: {texts:?}");
-        assert!(texts[1].contains("BADGE TEXT") && texts[1].contains("after badge"), "{body}: {texts:?}");
+        assert!(
+            !texts[0].contains("BADGE"),
+            "{body}: the badge is not left in the margin of page 1: {texts:?}"
+        );
+        assert!(
+            texts[1].contains("BADGE TEXT") && texts[1].contains("after badge"),
+            "{body}: {texts:?}"
+        );
         let rects = filled_rects(&pdf, 2);
         assert!(
-            rects.iter().any(|(r, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01) && r[1] < 100.0 && r[2] > 100.0),
+            rects.iter().any(
+                |(r, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01)
+                    && r[1] < 100.0
+                    && r[2] > 100.0
+            ),
             "{body}: the green badge box is on page 2: {rects:?}"
         );
-        assert!(!filled_rects(&pdf, 1).iter().any(|(_, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01)), "{body}");
+        assert!(
+            !filled_rects(&pdf, 1)
+                .iter()
+                .any(|(_, c)| c.iter().zip(green).all(|(a, b)| (a - b).abs() < 0.01)),
+            "{body}"
+        );
     }
 }
 
@@ -1223,22 +1757,61 @@ fn an_inline_block_that_does_not_fit_moves_to_the_next_page_instead_of_vanishing
 #[test]
 fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() {
     use base64::Engine as _;
-    let png = base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture("assets/logo.png")).unwrap());
-    let jpg = base64::engine::general_purpose::STANDARD.encode(std::fs::read(fixture("assets/photo.jpg")).unwrap());
+    let png = base64::engine::general_purpose::STANDARD
+        .encode(std::fs::read(fixture("assets/logo.png")).unwrap());
+    let jpg = base64::engine::general_purpose::STANDARD
+        .encode(std::fs::read(fixture("assets/photo.jpg")).unwrap());
     let page = |css: &str, img: &str| {
-        format!(r#"<!DOCTYPE html><html><head><style>@page {{ margin: 12mm }} {css}</style></head><body><p>before</p>{img}</body></html>"#)
+        format!(
+            r#"<!DOCTYPE html><html><head><style>@page {{ margin: 12mm }} {css}</style></head><body><p>before</p>{img}</body></html>"#
+        )
     };
     let pngsrc = format!("data:image/png;base64,{png}");
     // (css, <img> markup, expected drawn width pt, expected drawn height pt) - 1 CSS px = 0.75pt.
     let cases: Vec<(&str, String, f32, f32)> = vec![
         ("", format!(r#"<img src="{pngsrc}">"#), 360.0, 120.0),
-        (".logo{width:150px;height:auto!important;max-height:100px!important}", format!(r#"<img class="logo" src="{pngsrc}">"#), 112.5, 37.5),
-        ("", format!(r#"<img src="{pngsrc}" style="width:240px">"#), 180.0, 60.0),
-        ("", format!(r#"<img src="{pngsrc}" width="240">"#), 180.0, 60.0),
-        ("", format!(r#"<img src="{pngsrc}" height="60">"#), 135.0, 45.0),
-        ("img{max-width:100px}", format!(r#"<img src="{pngsrc}">"#), 75.0, 25.0),
-        ("", format!(r#"<img src="{pngsrc}" width="100" height="100">"#), 75.0, 75.0),
-        ("", format!(r#"<img src="data:image/jpeg;base64,{jpg}" style="width:100px">"#), 75.0, f32::NAN),
+        (
+            ".logo{width:150px;height:auto!important;max-height:100px!important}",
+            format!(r#"<img class="logo" src="{pngsrc}">"#),
+            112.5,
+            37.5,
+        ),
+        (
+            "",
+            format!(r#"<img src="{pngsrc}" style="width:240px">"#),
+            180.0,
+            60.0,
+        ),
+        (
+            "",
+            format!(r#"<img src="{pngsrc}" width="240">"#),
+            180.0,
+            60.0,
+        ),
+        (
+            "",
+            format!(r#"<img src="{pngsrc}" height="60">"#),
+            135.0,
+            45.0,
+        ),
+        (
+            "img{max-width:100px}",
+            format!(r#"<img src="{pngsrc}">"#),
+            75.0,
+            25.0,
+        ),
+        (
+            "",
+            format!(r#"<img src="{pngsrc}" width="100" height="100">"#),
+            75.0,
+            75.0,
+        ),
+        (
+            "",
+            format!(r#"<img src="data:image/jpeg;base64,{jpg}" style="width:100px">"#),
+            75.0,
+            f32::NAN,
+        ),
     ];
     for (css, img, w, h) in cases {
         let pdf = rendered(&page(css, &img), &json!({}));
@@ -1246,10 +1819,16 @@ fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() 
         assert_eq!(sizes.len(), 1, "{img:.80}: drawn once: {sizes:?}");
         let (dw, dh) = (sizes[0].0.abs(), sizes[0].1.abs());
         if w.is_finite() {
-            assert!((dw - w).abs() < 1.0, "{css} {img:.60}: width {dw}, Chrome has {w}");
+            assert!(
+                (dw - w).abs() < 1.0,
+                "{css} {img:.60}: width {dw}, Chrome has {w}"
+            );
         }
         if h.is_finite() {
-            assert!((dh - h).abs() < 1.0, "{css} {img:.60}: height {dh}, Chrome has {h}");
+            assert!(
+                (dh - h).abs() < 1.0,
+                "{css} {img:.60}: height {dh}, Chrome has {h}"
+            );
         } else {
             assert!(dh > 10.0, "{css} {img:.60}: has a height, {dh}");
         }
@@ -1260,7 +1839,10 @@ fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() 
         &json!({"base_path": fixtures().to_str().unwrap()}),
     );
     let s = drawn_image_sizes(&pdf);
-    assert!(s.len() == 1 && (s[0].0 - 180.0).abs() < 1.0 && (s[0].1.abs() - 60.0).abs() < 1.0, "{s:?}");
+    assert!(
+        s.len() == 1 && (s[0].0 - 180.0).abs() < 1.0 && (s[0].1.abs() - 60.0).abs() < 1.0,
+        "{s:?}"
+    );
 }
 
 /// A row that straddles the page end must keep its cells together. The tall cell is cut at a line edge; a
@@ -1280,9 +1862,18 @@ fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
     };
     let tall = "<td>A line1<br>A line2<br>A line3<br>A line4<br>A line5<br>A line6</td>";
     for (name, row) in [
-        ("tall cell first", format!("<tr>{tall}<td>B single</td><td>C single</td></tr>")),
-        ("tall cell last", format!("<tr><td>B single</td><td>C single</td>{tall}</tr>")),
-        ("empty cell", format!("<tr>{tall}<td>B single</td><td></td></tr>")),
+        (
+            "tall cell first",
+            format!("<tr>{tall}<td>B single</td><td>C single</td></tr>"),
+        ),
+        (
+            "tall cell last",
+            format!("<tr><td>B single</td><td>C single</td>{tall}</tr>"),
+        ),
+        (
+            "empty cell",
+            format!("<tr>{tall}<td>B single</td><td></td></tr>"),
+        ),
     ] {
         let pdf = rendered(&page(&row), &json!({"paper": "letter", "margin": 12}));
         let texts = page_texts(&pdf);
@@ -1293,8 +1884,14 @@ fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
         for w in ["A line5", "A line6", "next row"] {
             assert!(texts[1].contains(w), "{name}: {w} on page 2: {texts:?}");
         }
-        assert!(texts[0].contains("B single"), "{name}: the short cell stays with the row on page 1: {texts:?}");
-        assert!(!texts[1].contains("B single") && !texts[1].contains("C single"), "{name}: {texts:?}");
+        assert!(
+            texts[0].contains("B single"),
+            "{name}: the short cell stays with the row on page 1: {texts:?}"
+        );
+        assert!(
+            !texts[1].contains("B single") && !texts[1].contains("C single"),
+            "{name}: {texts:?}"
+        );
         if !name.contains("empty") {
             assert!(texts[0].contains("C single"), "{name}: {texts:?}");
         }
@@ -1322,13 +1919,26 @@ fn an_avoid_row_that_does_not_fit_in_a_nested_table_is_never_lost() {
     let pdf = rendered(html, &json!({"paper": "letter", "margin": 12}));
     let texts = page_texts(&pdf);
     // Nothing is drawn below the bottom margin (12mm = 34pt of 792pt) of page 1.
-    let low: Vec<_> = text_runs(&pdf).into_iter().filter(|r| r.baseline_from_top > 758.0).collect();
+    let low: Vec<_> = text_runs(&pdf)
+        .into_iter()
+        .filter(|r| r.baseline_from_top > 758.0)
+        .collect();
     assert!(low.is_empty(), "text below the page end: {low:?}");
     let all = texts.join(" ");
-    for w in ["PAIDSTAMP", "SUBTOTAL", "PAYMENT", "Due Upon Receipt", "Dolor at saepe", "Pay Online"] {
+    for w in [
+        "PAIDSTAMP",
+        "SUBTOTAL",
+        "PAYMENT",
+        "Due Upon Receipt",
+        "Dolor at saepe",
+        "Pay Online",
+    ] {
         assert!(all.contains(w), "{w} is lost: {texts:?}");
     }
-    assert!(texts[0].contains("filler") && !texts[0].contains("Dolor"), "the block moves whole to the next page: {texts:?}");
+    assert!(
+        texts[0].contains("filler") && !texts[0].contains("Dolor"),
+        "the block moves whole to the next page: {texts:?}"
+    );
 }
 
 /// A `<br>` that ends a block or a table cell does not start a new line (`a<br>` is one line, `a<br><br>`
@@ -1350,8 +1960,16 @@ fn a_trailing_br_does_not_add_an_empty_line() {
     assert!(base.len() >= 8, "{base:?}");
     let gap = |i: usize, j: usize| ((base[j] - base[i]) / 0.75).round();
     assert_eq!(gap(0, 1), 20.0, "a -> b: {base:?}");
-    assert_eq!(gap(1, 2), 20.0, "b -> c: the trailing br of `a<br>b<br>` adds no line: {base:?}");
-    assert_eq!(gap(2, 3), 40.0, "c -> d: `c<br><br>` keeps one empty line: {base:?}");
+    assert_eq!(
+        gap(1, 2),
+        20.0,
+        "b -> c: the trailing br of `a<br>b<br>` adds no line: {base:?}"
+    );
+    assert_eq!(
+        gap(2, 3),
+        40.0,
+        "c -> d: `c<br><br>` keeps one empty line: {base:?}"
+    );
 }
 
 /// `text-transform` is applied to the shaped text, so the PDF text layer holds the transformed text like
@@ -1409,7 +2027,10 @@ fn an_inline_block_badge_makes_room_for_its_margin_box() {
     for (i, want) in [(0, 23.25), (2, 24.0), (4, 38.25), (6, 31.5)] {
         let got = b[i + 1] - b[i];
         // Within 1.5pt: the badge and its text round to whole px.
-        assert!((got - want).abs() < 1.5, "badge {i}: next block {got}pt below the badge text, Chrome has {want}: {b:?}");
+        assert!(
+            (got - want).abs() < 1.5,
+            "badge {i}: next block {got}pt below the badge text, Chrome has {want}: {b:?}"
+        );
     }
 }
 
@@ -1432,13 +2053,26 @@ fn children_of_a_table_row_group_outside_a_table_stack_in_one_cell() {
         </div></body></html>"#;
     let mut runs = text_runs(&rendered(html, &json!({})));
     assert_eq!(runs.len(), 4, "{runs:?}");
-    runs.sort_by(|a, b| (a.x.round(), a.baseline_from_top).partial_cmp(&(b.x.round(), b.baseline_from_top)).unwrap());
+    runs.sort_by(|a, b| {
+        (a.x.round(), a.baseline_from_top)
+            .partial_cmp(&(b.x.round(), b.baseline_from_top))
+            .unwrap()
+    });
     // Left column: header, then content, same x. Right column the same.
     for col in [&runs[0..2], &runs[2..4]] {
-        assert!((col[0].x - col[1].x).abs() < 1.0, "header and content share the cell's left edge: {runs:?}");
-        assert!(col[1].baseline_from_top - col[0].baseline_from_top > 8.0, "content below the header: {runs:?}");
+        assert!(
+            (col[0].x - col[1].x).abs() < 1.0,
+            "header and content share the cell's left edge: {runs:?}"
+        );
+        assert!(
+            col[1].baseline_from_top - col[0].baseline_from_top > 8.0,
+            "content below the header: {runs:?}"
+        );
     }
-    assert!(runs[2].x > runs[0].x + 100.0, "two cells side by side: {runs:?}");
+    assert!(
+        runs[2].x > runs[0].x + 100.0,
+        "two cells side by side: {runs:?}"
+    );
 }
 
 /// `Helvetica`, `Arial` and `Helvetica Neue` are drawn with the embedded Liberation Sans (metric
@@ -1449,16 +2083,37 @@ fn children_of_a_table_row_group_outside_a_table_stack_in_one_cell() {
 #[test]
 fn helvetica_and_arial_use_liberation_sans_with_helvetica_metrics() {
     let text = "office.greenway@example.com";
-    let doc = |family: &str| format!(r#"<html><head><style>@page{{margin:0}}body{{margin:0}}p{{margin:0;font:13px {family}}}</style></head><body><p>{text}</p></body></html>"#);
-    for family in ["Helvetica", "Arial", "\"Helvetica Neue\", Helvetica, Arial, sans-serif", "Helvetica, Verdana, Arial, sans-serif"] {
+    let doc = |family: &str| {
+        format!(
+            r#"<html><head><style>@page{{margin:0}}body{{margin:0}}p{{margin:0;font:13px {family}}}</style></head><body><p>{text}</p></body></html>"#
+        )
+    };
+    for family in [
+        "Helvetica",
+        "Arial",
+        "\"Helvetica Neue\", Helvetica, Arial, sans-serif",
+        "Helvetica, Verdana, Arial, sans-serif",
+    ] {
         let pdf = rendered(&doc(family), &json!({}));
         let names = base_font_names(&pdf);
-        assert!(names.iter().any(|n| n.ends_with("LiberationSans")), "{family}: {names:?}");
+        assert!(
+            names.iter().any(|n| n.ends_with("LiberationSans")),
+            "{family}: {names:?}"
+        );
         let w = text_runs(&pdf)[0].width;
-        assert!((w - 136.0).abs() < 1.5, "{family}: width {w}pt, Liberation Sans has 136.0pt (DejaVu Sans 153)");
+        assert!(
+            (w - 136.0).abs() < 1.5,
+            "{family}: width {w}pt, Liberation Sans has 136.0pt (DejaVu Sans 153)"
+        );
     }
     let pdf = rendered(&doc("sans-serif"), &json!({}));
-    assert!(base_font_names(&pdf).iter().all(|n| !n.contains("Liberation")), "{:?}", base_font_names(&pdf));
+    assert!(
+        base_font_names(&pdf)
+            .iter()
+            .all(|n| !n.contains("Liberation")),
+        "{:?}",
+        base_font_names(&pdf)
+    );
     assert!((text_runs(&pdf)[0].width - 153.0).abs() < 1.5);
 }
 
@@ -1480,7 +2135,10 @@ fn a_full_width_table_fills_the_content_box_of_a_padded_container_and_cells_igno
     let rects = filled_rects(&rendered(html, &json!({"default_fonts": false})), 1);
     let cells = band(&rects, 0, 0);
     widths_are(&cells, &[243.3, 104.2, 347.5]);
-    assert!((cells[0].0 - 15.0).abs() < 1.5, "table starts at the content edge: {cells:?}");
+    assert!(
+        (cells[0].0 - 15.0).abs() < 1.5,
+        "table starts at the content edge: {cells:?}"
+    );
 }
 
 /// `table-layout: fixed` with columns that ask for less than the table (a preview bar: two cells of
@@ -1538,10 +2196,16 @@ fn items_after_a_page_break_keep_their_padding_border_and_margin() {
         assert!(ys.len() >= 2, "{inside}: whole items on page 2: {ys:?}");
         // Chrome: each box is 49px (the border is stroked over the last px), 57px apart.
         for w in ys.windows(2) {
-            assert!((w[1].0 - w[0].0 - 57.0).abs() < 1.5, "{inside}: 57px between the boxes: {ys:?}");
+            assert!(
+                (w[1].0 - w[0].0 - 57.0).abs() < 1.5,
+                "{inside}: 57px between the boxes: {ys:?}"
+            );
         }
         if inside.starts_with("page-break") {
-            assert!((ys[0].0 - 0.0).abs() < 1.0, "{inside}: the first item on page 2 starts at the top: {ys:?}");
+            assert!(
+                (ys[0].0 - 0.0).abs() < 1.0,
+                "{inside}: the first item on page 2 starts at the top: {ys:?}"
+            );
         }
     }
 }
@@ -1557,7 +2221,11 @@ fn float_page(body: &str) -> String {
 /// Runs sorted top to bottom, then left to right (baselines rounded so one line sorts by x).
 fn runs_in_reading_order(pdf: &[u8]) -> Vec<TextRun> {
     let mut runs = text_runs(pdf);
-    runs.sort_by(|a, b| (a.baseline_from_top.round(), a.x).partial_cmp(&(b.baseline_from_top.round(), b.x)).unwrap());
+    runs.sort_by(|a, b| {
+        (a.baseline_from_top.round(), a.x)
+            .partial_cmp(&(b.baseline_from_top.round(), b.x))
+            .unwrap()
+    });
     runs
 }
 
@@ -1577,12 +2245,24 @@ fn a_float_right_price_sits_on_the_line_of_the_name_at_the_right_edge() {
     // Rows: [name, price] twice; 300px = 225pt.
     for (name, price) in [(&runs[0], &runs[1]), (&runs[2], &runs[3])] {
         assert!(name.x < 1.0, "the name starts at the left edge: {runs:?}");
-        assert!((price.baseline_from_top - name.baseline_from_top).abs() < 1.0, "price on the line of the name: {runs:?}");
-        assert!((price.x + price.width - 225.0).abs() < 1.5, "price ends at the right edge (225pt): {runs:?}");
-        assert!(price.x > name.x + name.width, "price right of the name: {runs:?}");
+        assert!(
+            (price.baseline_from_top - name.baseline_from_top).abs() < 1.0,
+            "price on the line of the name: {runs:?}"
+        );
+        assert!(
+            (price.x + price.width - 225.0).abs() < 1.5,
+            "price ends at the right edge (225pt): {runs:?}"
+        );
+        assert!(
+            price.x > name.x + name.width,
+            "price right of the name: {runs:?}"
+        );
     }
     // The second row is one line below the first, not two.
-    assert!(runs[2].baseline_from_top - runs[0].baseline_from_top < 30.0, "rows are one line each: {runs:?}");
+    assert!(
+        runs[2].baseline_from_top - runs[0].baseline_from_top < 30.0,
+        "rows are one line each: {runs:?}"
+    );
 }
 
 /// A `float: left` box (a package-card checkbox) beside a `display: block; overflow: hidden`
@@ -1599,9 +2279,15 @@ fn a_float_left_box_has_its_block_neighbour_on_its_right() {
     );
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!((runs[0].x - 33.0).abs() < 1.5, "title at 44px = 33pt: {runs:?}");
+    assert!(
+        (runs[0].x - 33.0).abs() < 1.5,
+        "title at 44px = 33pt: {runs:?}"
+    );
     // Chrome: the header is 24 + 22.4px tall: "Next" is below one line, not below box + line.
-    assert!(runs[1].baseline_from_top - runs[0].baseline_from_top < 24.0, "{runs:?}");
+    assert!(
+        runs[1].baseline_from_top - runs[0].baseline_from_top < 24.0,
+        "{runs:?}"
+    );
 }
 
 /// Left floats first, right floats at the end (the first in the source is the outermost), in-flow text
@@ -1615,13 +2301,26 @@ fn left_and_right_floats_and_the_text_between_them_share_a_line() {
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 5, "{runs:?}");
     let base = runs[0].baseline_from_top;
-    assert!(runs.iter().all(|r| (r.baseline_from_top - base).abs() < 1.0), "one line: {runs:?}");
+    assert!(
+        runs.iter()
+            .all(|r| (r.baseline_from_top - base).abs() < 1.0),
+        "one line: {runs:?}"
+    );
     // Left to right: L, "mid text", "more", R2, R1.
     assert!(runs[0].x < 1.0, "L at the left edge: {runs:?}");
-    assert!((runs[1].x - 30.0).abs() < 1.0, "the text starts after the 40px (30pt) float: {runs:?}");
+    assert!(
+        (runs[1].x - 30.0).abs() < 1.0,
+        "the text starts after the 40px (30pt) float: {runs:?}"
+    );
     let (r2, r1) = (&runs[3], &runs[4]);
-    assert!((r1.x + r1.width - 225.0).abs() < 1.5, "R1 ends at the right edge: {runs:?}");
-    assert!((r2.x + r2.width - r1.x).abs() < 3.0, "R2 touches R1's left side: {runs:?}");
+    assert!(
+        (r1.x + r1.width - 225.0).abs() < 1.5,
+        "R1 ends at the right edge: {runs:?}"
+    );
+    assert!(
+        (r2.x + r2.width - r1.x).abs() < 3.0,
+        "R2 touches R1's left side: {runs:?}"
+    );
 }
 
 /// The dompdf header idiom: a `position: fixed` bar with `left: 0; right: 0` holding a `float: right`
@@ -1635,10 +2334,22 @@ fn a_position_fixed_header_with_a_float_right_text_spans_the_page() {
         <header><span style="float:right">RIGHT TEXT</span><strong>LEFT TITLE</strong></header><p style="margin-top:60px">body</p>"#,
     );
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
-    let right = runs.iter().find(|r| r.x > 100.0 && r.baseline_from_top < 20.0).unwrap_or_else(|| panic!("{runs:?}"));
-    let left = runs.iter().find(|r| r.x < 1.0 && r.baseline_from_top < 20.0).unwrap_or_else(|| panic!("{runs:?}"));
-    assert!((right.x + right.width - 419.5).abs() < 1.5, "right text ends at the page's right edge: {runs:?}");
-    assert!((right.baseline_from_top - left.baseline_from_top).abs() < 1.0, "same line: {runs:?}");
+    let right = runs
+        .iter()
+        .find(|r| r.x > 100.0 && r.baseline_from_top < 20.0)
+        .unwrap_or_else(|| panic!("{runs:?}"));
+    let left = runs
+        .iter()
+        .find(|r| r.x < 1.0 && r.baseline_from_top < 20.0)
+        .unwrap_or_else(|| panic!("{runs:?}"));
+    assert!(
+        (right.x + right.width - 419.5).abs() < 1.5,
+        "right text ends at the page's right edge: {runs:?}"
+    );
+    assert!(
+        (right.baseline_from_top - left.baseline_from_top).abs() < 1.0,
+        "same line: {runs:?}"
+    );
 }
 
 /// A `display: table-row-group` has no margin, border or padding (package cards set `padding: 25px`
@@ -1652,8 +2363,14 @@ fn a_row_group_outside_a_table_ignores_its_padding_border_and_margin() {
     );
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 2, "{runs:?}");
-    assert!((runs[0].x - 12.0).abs() < 1.0, "HEAD at 16px = 12pt: {runs:?}");
-    assert!(runs[0].baseline_from_top < 22.0, "HEAD 12px down, not 37px: {runs:?}");
+    assert!(
+        (runs[0].x - 12.0).abs() < 1.0,
+        "HEAD at 16px = 12pt: {runs:?}"
+    );
+    assert!(
+        runs[0].baseline_from_top < 22.0,
+        "HEAD 12px down, not 37px: {runs:?}"
+    );
     assert!((runs[1].x - 12.0).abs() < 1.0, "BODY under HEAD: {runs:?}");
 }
 
@@ -1670,11 +2387,28 @@ fn floats_that_do_not_fit_one_row_wrap_and_clear_moves_below() {
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 5, "{runs:?}");
     let (wide1, text, wide2, right, cleared) = (&runs[0], &runs[1], &runs[2], &runs[3], &runs[4]);
-    assert!(wide1.x < 1.0 && wide2.x < 1.0 && cleared.x < 1.0, "{runs:?}");
-    assert!((text.baseline_from_top - wide1.baseline_from_top).abs() < 1.0 && (text.x - 150.0).abs() < 1.5, "text beside WIDE1: {runs:?}");
-    assert!((wide2.baseline_from_top - wide1.baseline_from_top - 10.5).abs() < 1.5, "WIDE2 one line (14px) below WIDE1: {runs:?}");
-    assert!((right.baseline_from_top - wide2.baseline_from_top).abs() < 1.0 && (right.x + right.width - 225.0).abs() < 1.5, "RIGHT on WIDE2's line at the right edge: {runs:?}");
-    assert!(cleared.baseline_from_top > wide2.baseline_from_top + 8.0, "CLEARED below the floats: {runs:?}");
+    assert!(
+        wide1.x < 1.0 && wide2.x < 1.0 && cleared.x < 1.0,
+        "{runs:?}"
+    );
+    assert!(
+        (text.baseline_from_top - wide1.baseline_from_top).abs() < 1.0
+            && (text.x - 150.0).abs() < 1.5,
+        "text beside WIDE1: {runs:?}"
+    );
+    assert!(
+        (wide2.baseline_from_top - wide1.baseline_from_top - 10.5).abs() < 1.5,
+        "WIDE2 one line (14px) below WIDE1: {runs:?}"
+    );
+    assert!(
+        (right.baseline_from_top - wide2.baseline_from_top).abs() < 1.0
+            && (right.x + right.width - 225.0).abs() < 1.5,
+        "RIGHT on WIDE2's line at the right edge: {runs:?}"
+    );
+    assert!(
+        cleared.baseline_from_top > wide2.baseline_from_top + 8.0,
+        "CLEARED below the floats: {runs:?}"
+    );
 }
 
 /// Float pages measured against Chromium (`pdftotext -bbox` of its print-to-pdf, A5, 12px/15px Arial,
@@ -1688,11 +2422,16 @@ fn float_lines_page(body: &str) -> String {
 }
 
 fn float_img(side: &str, h: u32, margin: &str) -> String {
-    format!(r#"<img src="assets/logo.png" style="float:{side};width:60px;height:{h}px;margin:{margin}">"#)
+    format!(
+        r#"<img src="assets/logo.png" style="float:{side};width:60px;height:{h}px;margin:{margin}">"#
+    )
 }
 
 fn float_lines(prefix: &str, n: u32) -> String {
-    (1..=n).map(|i| format!("{prefix}{i}")).collect::<Vec<_>>().join("<br>")
+    (1..=n)
+        .map(|i| format!("{prefix}{i}"))
+        .collect::<Vec<_>>()
+        .join("<br>")
 }
 
 fn float_opts() -> serde_json::Value {
@@ -1701,7 +2440,10 @@ fn float_opts() -> serde_json::Value {
 
 fn assert_steps(runs: &[TextRun], from: usize, to: usize, step: f32) {
     for w in runs[from..=to].windows(2) {
-        assert!((w[1].baseline_from_top - w[0].baseline_from_top - step).abs() < 0.8, "line step {step}: {runs:?}");
+        assert!(
+            (w[1].baseline_from_top - w[0].baseline_from_top - step).abs() < 0.8,
+            "line step {step}: {runs:?}"
+        );
     }
 }
 
@@ -1710,14 +2452,21 @@ fn assert_steps(runs: &[TextRun], from: usize, to: usize, step: f32) {
 /// x 52.5 for LA1-LA3, 0 for LA4-LA7 and AFTER.
 #[test]
 fn text_wraps_around_a_left_float_and_resumes_below_it() {
-    let html = float_lines_page(&format!(r#"<div style="width:300px">{}<p>{}</p></div><p>AFTER</p>"#, float_img("left", 40, "0 10px 5px 0"), float_lines("LA", 7)));
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px">{}<p>{}</p></div><p>AFTER</p>"#,
+        float_img("left", 40, "0 10px 5px 0"),
+        float_lines("LA", 7)
+    ));
     let pdf = rendered(&html, &float_opts());
     assert_eq!(image_count(&pdf), 1);
     let runs = runs_in_reading_order(&pdf);
     assert_eq!(runs.len(), 8, "{runs:?}");
     for (i, r) in runs.iter().enumerate() {
         let want = if i < 3 { 52.5 } else { 0.0 };
-        assert!((r.x - want).abs() < 1.0, "line {i} starts at {want}: {runs:?}");
+        assert!(
+            (r.x - want).abs() < 1.0,
+            "line {i} starts at {want}: {runs:?}"
+        );
     }
     assert_steps(&runs, 0, 7, 11.25);
 }
@@ -1726,12 +2475,19 @@ fn text_wraps_around_a_left_float_and_resumes_below_it() {
 /// the others at the right edge of the 300px column (225pt). Chrome: 172.5 / 225.
 #[test]
 fn text_wraps_around_a_right_float_and_resumes_below_it() {
-    let html = float_lines_page(&format!(r#"<div style="width:300px;text-align:right">{}<p>{}</p></div><p>AFTER</p>"#, float_img("right", 40, "0 0 5px 10px"), float_lines("RB", 7)));
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px;text-align:right">{}<p>{}</p></div><p>AFTER</p>"#,
+        float_img("right", 40, "0 0 5px 10px"),
+        float_lines("RB", 7)
+    ));
     let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
     assert_eq!(runs.len(), 8, "{runs:?}");
     for (i, r) in runs.iter().take(7).enumerate() {
         let want = if i < 3 { 172.5 } else { 225.0 };
-        assert!((r.x + r.width - want).abs() < 1.0, "line {i} ends at {want}: {runs:?}");
+        assert!(
+            (r.x + r.width - want).abs() < 1.0,
+            "line {i} ends at {want}: {runs:?}"
+        );
     }
     assert!(runs[7].x < 1.0, "AFTER at the left edge: {runs:?}");
     assert_steps(&runs, 0, 7, 11.25);
@@ -1749,25 +2505,51 @@ fn clear_moves_a_block_below_the_float() {
     ));
     let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
     assert_eq!(runs.len(), 4, "{runs:?}");
-    assert!((runs[0].x - 52.5).abs() < 1.0 && (runs[1].x - 52.5).abs() < 1.0, "{runs:?}");
+    assert!(
+        (runs[0].x - 52.5).abs() < 1.0 && (runs[1].x - 52.5).abs() < 1.0,
+        "{runs:?}"
+    );
     assert!(runs[2].x < 1.0 && runs[3].x < 1.0, "{runs:?}");
-    assert!((runs[2].baseline_from_top - runs[1].baseline_from_top - 18.75).abs() < 1.0, "CLEARED at the float's bottom: {runs:?}");
-    assert!((runs[3].baseline_from_top - runs[2].baseline_from_top - 11.25).abs() < 0.8, "{runs:?}");
+    assert!(
+        (runs[2].baseline_from_top - runs[1].baseline_from_top - 18.75).abs() < 1.0,
+        "CLEARED at the float's bottom: {runs:?}"
+    );
+    assert!(
+        (runs[3].baseline_from_top - runs[2].baseline_from_top - 11.25).abs() < 0.8,
+        "{runs:?}"
+    );
 }
 
 /// Four 90px floats in a 300px column: three fit in a row (x = 0 / 67.5 / 135pt), the fourth wraps below
 /// the row (20px = 15pt lower) and `clear: both` text follows it. Chrome: rows 15pt apart.
 #[test]
 fn floats_in_a_row_wrap_to_the_next_row_when_they_do_not_fit() {
-    let boxes: String = (1..=4).map(|i| format!(r#"<div style="float:left;width:90px;height:20px;background:#ccc">F{i}</div>"#)).collect();
-    let html = float_lines_page(&format!(r#"<div style="width:300px">{boxes}<p style="clear:both">AFTERROW</p></div>"#));
+    let boxes: String = (1..=4)
+        .map(|i| {
+            format!(r#"<div style="float:left;width:90px;height:20px;background:#ccc">F{i}</div>"#)
+        })
+        .collect();
+    let html = float_lines_page(&format!(
+        r#"<div style="width:300px">{boxes}<p style="clear:both">AFTERROW</p></div>"#
+    ));
     let runs = runs_in_reading_order(&rendered(&html, &json!({})));
     assert_eq!(runs.len(), 5, "{runs:?}");
     for (r, x) in runs.iter().zip([0.0, 67.5, 135.0]) {
-        assert!((r.x - x).abs() < 1.0 && (r.baseline_from_top - runs[0].baseline_from_top).abs() < 0.8, "row 1: {runs:?}");
+        assert!(
+            (r.x - x).abs() < 1.0 && (r.baseline_from_top - runs[0].baseline_from_top).abs() < 0.8,
+            "row 1: {runs:?}"
+        );
     }
-    assert!(runs[3].x < 1.0 && (runs[3].baseline_from_top - runs[0].baseline_from_top - 15.0).abs() < 1.0, "F4 wraps: {runs:?}");
-    assert!(runs[4].x < 1.0 && (runs[4].baseline_from_top - runs[3].baseline_from_top - 15.0).abs() < 1.0, "AFTERROW below F4: {runs:?}");
+    assert!(
+        runs[3].x < 1.0
+            && (runs[3].baseline_from_top - runs[0].baseline_from_top - 15.0).abs() < 1.0,
+        "F4 wraps: {runs:?}"
+    );
+    assert!(
+        runs[4].x < 1.0
+            && (runs[4].baseline_from_top - runs[3].baseline_from_top - 15.0).abs() < 1.0,
+        "AFTERROW below F4: {runs:?}"
+    );
 }
 
 /// A float taller (100px = 75pt) than the paragraph it sits in: the following block keeps flowing beside
@@ -1784,7 +2566,10 @@ fn a_float_taller_than_its_paragraph_pushes_the_next_block_aside() {
     assert_eq!(runs.len(), 9, "{runs:?}");
     for (i, r) in runs.iter().enumerate() {
         let want = if i < 7 { 52.5 } else { 0.0 };
-        assert!((r.x - want).abs() < 1.0, "line {i} starts at {want}: {runs:?}");
+        assert!(
+            (r.x - want).abs() < 1.0,
+            "line {i} starts at {want}: {runs:?}"
+        );
     }
     assert_steps(&runs, 0, 8, 11.25);
 }
@@ -1803,12 +2588,32 @@ fn floats_inside_table_cells_wrap_text_and_stay_in_their_cell() {
     let runs = runs_in_reading_order(&rendered(&html, &float_opts()));
     assert_eq!(runs.len(), 7, "{runs:?}");
     // First line: C1, "cell two name", "$9.00" (sorted by x: C1 first, price last).
-    assert!((runs[0].x - 49.5).abs() < 1.0, "C1 beside the float: {runs:?}");
-    let price = runs.iter().take(3).max_by(|a, b| a.x.partial_cmp(&b.x).unwrap()).unwrap();
-    assert!((price.x + price.width - 225.0).abs() < 1.5, "price at the right edge: {runs:?}");
-    assert!((runs[3].x - 49.5).abs() < 1.0 && (runs[4].x - 49.5).abs() < 1.0, "C2 and C3 beside the float: {runs:?}");
-    assert!(runs[5].x < 1.0, "C4 below the float at the cell's left edge: {runs:?}");
-    assert!((runs[6].baseline_from_top - runs[5].baseline_from_top - 11.25).abs() < 0.8 && runs[6].x < 1.0, "AFTERTABLE: {runs:?}");
+    assert!(
+        (runs[0].x - 49.5).abs() < 1.0,
+        "C1 beside the float: {runs:?}"
+    );
+    let price = runs
+        .iter()
+        .take(3)
+        .max_by(|a, b| a.x.partial_cmp(&b.x).unwrap())
+        .unwrap();
+    assert!(
+        (price.x + price.width - 225.0).abs() < 1.5,
+        "price at the right edge: {runs:?}"
+    );
+    assert!(
+        (runs[3].x - 49.5).abs() < 1.0 && (runs[4].x - 49.5).abs() < 1.0,
+        "C2 and C3 beside the float: {runs:?}"
+    );
+    assert!(
+        runs[5].x < 1.0,
+        "C4 below the float at the cell's left edge: {runs:?}"
+    );
+    assert!(
+        (runs[6].baseline_from_top - runs[5].baseline_from_top - 11.25).abs() < 0.8
+            && runs[6].x < 1.0,
+        "AFTERTABLE: {runs:?}"
+    );
 }
 
 /// A float that is a sibling of the paragraph (not inside it), near the page end. Chrome fragments the paragraph (PB1-PB6 on page 1) and moves the
@@ -1828,10 +2633,20 @@ fn a_float_near_the_page_end_moves_with_its_paragraph_to_the_next_page() {
     let texts = page_texts(&pdf);
     assert_eq!(texts.len(), 2, "{texts:?}");
     for i in 1..=12 {
-        assert_eq!(texts.join(" ").matches(&format!("PB{i} ")).count(), 1, "PB{i} once: {texts:?}");
+        assert_eq!(
+            texts.join(" ").matches(&format!("PB{i} ")).count(),
+            1,
+            "PB{i} once: {texts:?}"
+        );
     }
-    assert!(texts[0].trim().is_empty(), "known difference: page 1 stays empty: {texts:?}");
-    assert!(texts[1].contains("PB12") && texts[1].contains("AFTERBREAK"), "{texts:?}");
+    assert!(
+        texts[0].trim().is_empty(),
+        "known difference: page 1 stays empty: {texts:?}"
+    );
+    assert!(
+        texts[1].contains("PB12") && texts[1].contains("AFTERBREAK"),
+        "{texts:?}"
+    );
 }
 
 /// A paragraph that holds a float is split at the page end like any other paragraph (Chrome: the same line count per
@@ -1850,10 +2665,24 @@ fn a_paragraph_holding_a_float_splits_at_the_page_end() {
     let texts = page_texts(&pdf);
     assert_eq!(texts.len(), 2, "{texts:?}");
     for i in 1..=100 {
-        assert_eq!(texts.join(" ").split_whitespace().filter(|w| *w == format!("PB{i}")).count(), 1, "PB{i} once");
+        assert_eq!(
+            texts
+                .join(" ")
+                .split_whitespace()
+                .filter(|w| *w == format!("PB{i}"))
+                .count(),
+            1,
+            "PB{i} once"
+        );
     }
-    assert!(texts[0].contains("PB1 ") && texts[0].contains("PB52 ") && !texts[0].contains("PB53 "), "{texts:?}");
-    assert!(texts[1].contains("PB100") && texts[1].contains("AFTERBREAK"), "{texts:?}");
+    assert!(
+        texts[0].contains("PB1 ") && texts[0].contains("PB52 ") && !texts[0].contains("PB53 "),
+        "{texts:?}"
+    );
+    assert!(
+        texts[1].contains("PB100") && texts[1].contains("AFTERBREAK"),
+        "{texts:?}"
+    );
 
     let html = float_lines_page(&format!(
         r#"<div style="width:300px"><p>{}{}{}</p></div><p>AFTERBREAK</p>"#,
@@ -1867,12 +2696,27 @@ fn a_paragraph_holding_a_float_splits_at_the_page_end() {
     assert_eq!(texts.len(), 2, "{texts:?}");
     let all = texts.join(" ");
     for i in 1..=44 {
-        assert_eq!(all.split_whitespace().filter(|w| *w == format!("PB{i}")).count(), 1, "PB{i} once: {texts:?}");
+        assert_eq!(
+            all.split_whitespace()
+                .filter(|w| *w == format!("PB{i}"))
+                .count(),
+            1,
+            "PB{i} once: {texts:?}"
+        );
     }
     for i in 1..=26 {
-        assert_eq!(all.split_whitespace().filter(|w| *w == format!("PC{i}")).count(), 1, "PC{i} once: {texts:?}");
+        assert_eq!(
+            all.split_whitespace()
+                .filter(|w| *w == format!("PC{i}"))
+                .count(),
+            1,
+            "PC{i} once: {texts:?}"
+        );
     }
-    assert!(texts[0].contains("PB1 "), "the paragraph starts on page 1: {texts:?}");
+    assert!(
+        texts[0].contains("PB1 "),
+        "the paragraph starts on page 1: {texts:?}"
+    );
     assert!(texts[1].contains("AFTERBREAK"), "{texts:?}");
 }
 
@@ -1890,7 +2734,11 @@ fn inline_images_are_placed_when_no_font_family_resolves() {
     ] {
         let pdf = rendered(html, &opts);
         assert_eq!(image_count(&pdf), 2, "both inline images are drawn: {opts}");
-        assert!(base_font_names(&pdf).is_empty(), "no font is embedded: {:?}", base_font_names(&pdf));
+        assert!(
+            base_font_names(&pdf).is_empty(),
+            "no font is embedded: {:?}",
+            base_font_names(&pdf)
+        );
     }
 }
 
@@ -1898,7 +2746,11 @@ fn inline_images_are_placed_when_no_font_family_resolves() {
 /// before and after. `nested` puts everything inside a wrapper `<div>`, which takes the fragmenter
 /// through its nested walk instead of the body-level one.
 fn break_pdf_html(between: &str, nested: bool) -> String {
-    let (open, close) = if nested { ("<div>", "</div>") } else { ("", "") };
+    let (open, close) = if nested {
+        ("<div>", "</div>")
+    } else {
+        ("", "")
+    };
     format!(
         r#"<!DOCTYPE html><html><head><style>
         @page {{ size: letter; margin: 0 }} body {{ margin: 0 }}
@@ -1920,7 +2772,11 @@ fn collapse_adjacent_breaks_is_off_by_default_and_keeps_the_blank_page() {
     for opts in [break_opts(None), break_opts(Some(false))] {
         for nested in [false, true] {
             let pdf = rendered(&break_pdf_html(r#"<div class="brk"></div>"#, nested), &opts);
-            assert_eq!(page_count(&pdf), 3, "before and after each start a page: FIRST, blank, SECOND (nested: {nested})");
+            assert_eq!(
+                page_count(&pdf),
+                3,
+                "before and after each start a page: FIRST, blank, SECOND (nested: {nested})"
+            );
         }
     }
 }
@@ -1928,10 +2784,16 @@ fn collapse_adjacent_breaks_is_off_by_default_and_keeps_the_blank_page() {
 #[test]
 fn collapse_adjacent_breaks_merges_the_two_breaks_of_an_empty_block() {
     for nested in [false, true] {
-        let pdf = rendered(&break_pdf_html(r#"<div class="brk"></div>"#, nested), &break_opts(Some(true)));
+        let pdf = rendered(
+            &break_pdf_html(r#"<div class="brk"></div>"#, nested),
+            &break_opts(Some(true)),
+        );
         assert_eq!(page_count(&pdf), 2, "nested: {nested}");
         let texts = page_texts(&pdf);
-        assert!(texts[0].contains("FIRST") && !texts[0].contains("SECOND"), "{texts:?}");
+        assert!(
+            texts[0].contains("FIRST") && !texts[0].contains("SECOND"),
+            "{texts:?}"
+        );
         assert!(texts[1].contains("SECOND"), "{texts:?}");
     }
 }
@@ -1939,18 +2801,36 @@ fn collapse_adjacent_breaks_merges_the_two_breaks_of_an_empty_block() {
 #[test]
 fn collapse_adjacent_breaks_collapses_a_run_of_empty_breaking_blocks() {
     for nested in [false, true] {
-        let html = break_pdf_html(r#"<div class="brk"></div><div class="brk"></div><div class="brk"></div>"#, nested);
-        assert_eq!(page_count(&rendered(&html, &break_opts(Some(true)))), 2, "nested: {nested}");
-        assert_eq!(page_count(&rendered(&html, &break_opts(None))), 5, "off keeps every blank page (nested: {nested})");
+        let html = break_pdf_html(
+            r#"<div class="brk"></div><div class="brk"></div><div class="brk"></div>"#,
+            nested,
+        );
+        assert_eq!(
+            page_count(&rendered(&html, &break_opts(Some(true)))),
+            2,
+            "nested: {nested}"
+        );
+        assert_eq!(
+            page_count(&rendered(&html, &break_opts(None))),
+            5,
+            "off keeps every blank page (nested: {nested})"
+        );
     }
 }
 
 #[test]
 fn collapse_adjacent_breaks_keeps_a_break_that_has_content_in_between() {
     for nested in [false, true] {
-        let html = break_pdf_html(r#"<div class="brk"></div><p>MIDDLE</p><div class="brk"></div>"#, nested);
+        let html = break_pdf_html(
+            r#"<div class="brk"></div><p>MIDDLE</p><div class="brk"></div>"#,
+            nested,
+        );
         let pdf = rendered(&html, &break_opts(Some(true)));
-        assert_eq!(page_count(&pdf), 3, "FIRST, MIDDLE, SECOND (nested: {nested})");
+        assert_eq!(
+            page_count(&pdf),
+            3,
+            "FIRST, MIDDLE, SECOND (nested: {nested})"
+        );
         let texts = page_texts(&pdf);
         assert!(texts[1].contains("MIDDLE"), "{texts:?}");
     }
@@ -1964,7 +2844,10 @@ fn row_steps(doctype: &str, table_rule: &str) -> Vec<f32> {
         <table><tr><td>T1</td></tr><tr><td>T2</td></tr><tr><td>T3</td></tr></table></body></html>"#
     );
     let pdf = rendered(&html, &base_options());
-    let ys: Vec<f32> = text_runs(&pdf).iter().map(|r| r.baseline_from_top).collect();
+    let ys: Vec<f32> = text_runs(&pdf)
+        .iter()
+        .map(|r| r.baseline_from_top)
+        .collect();
     ys.windows(2).map(|w| w[1] - w[0]).collect()
 }
 
@@ -1977,11 +2860,23 @@ fn tables_of_a_document_without_a_doctype_do_not_inherit_the_line_height() {
     let standards = row_steps("<!DOCTYPE html>", "");
     let normal = row_steps("<!DOCTYPE html>", "line-height: normal");
     assert_eq!(quirks.len(), 2);
-    assert!(quirks.iter().zip(&normal).all(|(a, b)| (a - b).abs() < 0.05), "quirks {quirks:?} == normal {normal:?}");
-    assert!(quirks[0] + 3.0 < standards[0], "quirks {quirks:?} standards {standards:?}");
+    assert!(
+        quirks
+            .iter()
+            .zip(&normal)
+            .all(|(a, b)| (a - b).abs() < 0.05),
+        "quirks {quirks:?} == normal {normal:?}"
+    );
+    assert!(
+        quirks[0] + 3.0 < standards[0],
+        "quirks {quirks:?} standards {standards:?}"
+    );
     // The author's own rule still wins in quirks mode.
     let own = row_steps("", "line-height: 3");
-    assert!((own[0] - standards[0]).abs() < 0.05, "{own:?} {standards:?}");
+    assert!(
+        (own[0] - standards[0]).abs() < 0.05,
+        "{own:?} {standards:?}"
+    );
 }
 
 #[test]

@@ -97,7 +97,10 @@ const PAPER_SIZES: &[(&str, f32, f32)] = &[
 
 pub fn paper_size(keyword: &str) -> Option<(f32, f32)> {
     let k = keyword.trim().to_ascii_lowercase();
-    PAPER_SIZES.iter().find(|(n, _, _)| *n == k).map(|&(_, w, h)| (w, h))
+    PAPER_SIZES
+        .iter()
+        .find(|(n, _, _)| *n == k)
+        .map(|&(_, w, h)| (w, h))
 }
 
 const KNOWN_KEYS: &[&str] = &[
@@ -121,10 +124,13 @@ const KNOWN_KEYS: &[&str] = &[
 impl Options {
     pub fn parse(json: &str) -> Result<Options, CliError> {
         let json = if json.trim().is_empty() { "{}" } else { json };
-        let value: Value = serde_json::from_str(json)
-            .map_err(|e| CliError::invalid_options_json(format!("options are not valid JSON: {e}")))?;
+        let value: Value = serde_json::from_str(json).map_err(|e| {
+            CliError::invalid_options_json(format!("options are not valid JSON: {e}"))
+        })?;
         let Value::Object(map) = value else {
-            return Err(CliError::invalid_options_json("options must be a JSON object"));
+            return Err(CliError::invalid_options_json(
+                "options must be a JSON object",
+            ));
         };
 
         let mut o = Options::default();
@@ -143,11 +149,18 @@ impl Options {
             o.paper = Some(parse_paper(v)?);
         }
         if let Some(v) = non_null(&map, "orientation") {
-            o.landscape = Some(match v.as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
-                Some("portrait") => false,
-                Some("landscape") => true,
-                _ => return Err(CliError::invalid_option("orientation", "orientation must be \"portrait\" or \"landscape\"")),
-            });
+            o.landscape = Some(
+                match v.as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
+                    Some("portrait") => false,
+                    Some("landscape") => true,
+                    _ => {
+                        return Err(CliError::invalid_option(
+                            "orientation",
+                            "orientation must be \"portrait\" or \"landscape\"",
+                        ))
+                    }
+                },
+            );
         }
         if let Some(v) = non_null(&map, "margin") {
             o.margin = Some(parse_margin(v)?);
@@ -156,20 +169,32 @@ impl Options {
             let p = string_opt("base_path", v)?;
             let path = PathBuf::from(p);
             if !path.is_dir() {
-                return Err(CliError::invalid_option("base_path", format!("base_path `{p}` is not a directory")));
+                return Err(CliError::invalid_option(
+                    "base_path",
+                    format!("base_path `{p}` is not a directory"),
+                ));
             }
             o.base_path = Some(path);
         }
         if let Some(v) = non_null(&map, "chroot") {
-            o.chroot = string_list("chroot", v)?.into_iter().map(PathBuf::from).collect();
+            o.chroot = string_list("chroot", v)?
+                .into_iter()
+                .map(PathBuf::from)
+                .collect();
         }
         if let Some(v) = non_null(&map, "fonts") {
-            o.fonts = string_list("fonts", v)?.into_iter().map(PathBuf::from).collect();
+            o.fonts = string_list("fonts", v)?
+                .into_iter()
+                .map(PathBuf::from)
+                .collect();
         }
         if let Some(v) = non_null(&map, "default_font") {
             let s = string_opt("default_font", v)?;
             if s.chars().any(|c| c.is_control()) {
-                return Err(CliError::invalid_option("default_font", "default_font contains control characters"));
+                return Err(CliError::invalid_option(
+                    "default_font",
+                    "default_font contains control characters",
+                ));
             }
             o.default_font = Some(s.to_string());
         }
@@ -182,9 +207,14 @@ impl Options {
             None => true,
         };
         if let Some(v) = non_null(&map, "dpi") {
-            let dpi = v.as_f64().filter(|d| d.is_finite() && *d > 0.0 && *d <= 4800.0);
+            let dpi = v
+                .as_f64()
+                .filter(|d| d.is_finite() && *d > 0.0 && *d <= 4800.0);
             if dpi.is_none() {
-                return Err(CliError::invalid_option("dpi", "dpi must be a number greater than 0 and at most 4800"));
+                return Err(CliError::invalid_option(
+                    "dpi",
+                    "dpi must be a number greater than 0 and at most 4800",
+                ));
             }
             o.warnings.push(OptionWarning {
                 code: "unsupported_option",
@@ -197,7 +227,9 @@ impl Options {
                 o.warnings.push(OptionWarning {
                     code: "unsupported_option",
                     option: "remote_enabled".into(),
-                    message: "`remote_enabled` is not supported yet: remote assets are never fetched".into(),
+                    message:
+                        "`remote_enabled` is not supported yet: remote assets are never fetched"
+                            .into(),
                 });
             }
         }
@@ -208,7 +240,12 @@ impl Options {
             o.authors = match v {
                 Value::String(s) => vec![s.clone()],
                 Value::Array(_) => string_list("author", v)?,
-                _ => return Err(CliError::invalid_option("author", "author must be a string or a list of strings")),
+                _ => {
+                    return Err(CliError::invalid_option(
+                        "author",
+                        "author must be a string or a list of strings",
+                    ))
+                }
             };
         }
         if let Some(v) = non_null(&map, "lang") {
@@ -229,23 +266,33 @@ fn non_null<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'
 fn string_opt<'a>(key: &str, v: &'a Value) -> Result<&'a str, CliError> {
     match v.as_str() {
         Some(s) if !s.is_empty() => Ok(s),
-        _ => Err(CliError::invalid_option(key, format!("{key} must be a non-empty string"))),
+        _ => Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a non-empty string"),
+        )),
     }
 }
 
 fn bool_opt(key: &str, v: &Value) -> Result<bool, CliError> {
-    v.as_bool().ok_or_else(|| CliError::invalid_option(key, format!("{key} must be true or false")))
+    v.as_bool()
+        .ok_or_else(|| CliError::invalid_option(key, format!("{key} must be true or false")))
 }
 
 fn string_list(key: &str, v: &Value) -> Result<Vec<String>, CliError> {
     let Value::Array(items) = v else {
-        return Err(CliError::invalid_option(key, format!("{key} must be a list of strings")));
+        return Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a list of strings"),
+        ));
     };
     items
         .iter()
         .map(|i| match i.as_str() {
             Some(s) if !s.is_empty() => Ok(s.to_string()),
-            _ => Err(CliError::invalid_option(key, format!("{key} must be a list of non-empty strings"))),
+            _ => Err(CliError::invalid_option(
+                key,
+                format!("{key} must be a list of non-empty strings"),
+            )),
         })
         .collect()
 }
@@ -270,11 +317,16 @@ fn parse_margin(v: &Value) -> Result<Margin, CliError> {
     let bad = |m: &str| CliError::invalid_option("margin", m.to_string());
     match v {
         Value::Number(n) => {
-            let mm = n.as_f64().filter(|d| d.is_finite() && *d >= 0.0).ok_or_else(|| bad("margin must not be negative"))?;
+            let mm = n
+                .as_f64()
+                .filter(|d| d.is_finite() && *d >= 0.0)
+                .ok_or_else(|| bad("margin must not be negative"))?;
             Ok(Margin::uniform_mm(mm as f32))
         }
         Value::String(s) => parse_margin_css(s).map_err(|m| bad(&m)),
-        _ => Err(bad("margin must be a number (mm) or a CSS-like string such as \"10mm 15mm\"")),
+        _ => Err(bad(
+            "margin must be a number (mm) or a CSS-like string such as \"10mm 15mm\"",
+        )),
     }
 }
 
@@ -295,12 +347,19 @@ pub fn parse_margin_css(s: &str) -> Result<Margin, String> {
         [t, r, b, l] => (*t, *r, *b, *l),
         _ => unreachable!(),
     };
-    Ok(Margin { top: t, right: r, bottom: b, left: l })
+    Ok(Margin {
+        top: t,
+        right: r,
+        bottom: b,
+        left: l,
+    })
 }
 
 fn length_to_pt(s: &str) -> Result<f32, String> {
     let lower = s.to_ascii_lowercase();
-    let split = lower.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(lower.len());
+    let split = lower
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(lower.len());
     let (num, unit) = lower.split_at(split);
     let n: f32 = num.parse().map_err(|_| format!("invalid length `{s}`"))?;
     let factor = match unit {
@@ -310,7 +369,11 @@ fn length_to_pt(s: &str) -> Result<f32, String> {
         "pt" => 1.0,
         "px" => 0.75,
         "pc" => 12.0,
-        _ => return Err(format!("unsupported unit in `{s}` (use mm, cm, in, pt, px or pc)")),
+        _ => {
+            return Err(format!(
+                "unsupported unit in `{s}` (use mm, cm, in, pt, px or pc)"
+            ))
+        }
     };
     if !n.is_finite() {
         return Err(format!("invalid length `{s}`"));
@@ -424,7 +487,10 @@ mod tests {
     #[test]
     fn base_path_must_be_a_directory() {
         let d = tempfile::tempdir().unwrap();
-        let o = ok(&format!(r#"{{"base_path":{}}}"#, serde_json::to_string(d.path().to_str().unwrap()).unwrap()));
+        let o = ok(&format!(
+            r#"{{"base_path":{}}}"#,
+            serde_json::to_string(d.path().to_str().unwrap()).unwrap()
+        ));
         assert_eq!(o.base_path.as_deref(), Some(d.path()));
         assert_eq!(bad(r#"{"base_path":"/definitely/not/here"}"#).exit, 2);
         assert_eq!(bad(r#"{"base_path":""}"#).exit, 2);
@@ -436,7 +502,12 @@ mod tests {
         let o = ok(r#"{"chroot":["/a","/b"],"fonts":["/f.ttf","/dir"]}"#);
         assert_eq!(o.chroot.len(), 2);
         assert_eq!(o.fonts.len(), 2);
-        for j in [r#"{"chroot":"/a"}"#, r#"{"fonts":[1]}"#, r#"{"fonts":[""]}"#, r#"{"chroot":{}}"#] {
+        for j in [
+            r#"{"chroot":"/a"}"#,
+            r#"{"fonts":[1]}"#,
+            r#"{"fonts":[""]}"#,
+            r#"{"chroot":{}}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
@@ -455,8 +526,16 @@ mod tests {
     fn dpi_is_validated_then_ignored_with_a_warning() {
         let o = ok(r#"{"dpi":96}"#);
         assert_eq!(o.warnings.len(), 1);
-        assert_eq!((o.warnings[0].code, o.warnings[0].option.as_str()), ("unsupported_option", "dpi"));
-        for j in [r#"{"dpi":0}"#, r#"{"dpi":-96}"#, r#"{"dpi":"96"}"#, r#"{"dpi":100000}"#] {
+        assert_eq!(
+            (o.warnings[0].code, o.warnings[0].option.as_str()),
+            ("unsupported_option", "dpi")
+        );
+        for j in [
+            r#"{"dpi":0}"#,
+            r#"{"dpi":-96}"#,
+            r#"{"dpi":"96"}"#,
+            r#"{"dpi":100000}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
@@ -472,10 +551,18 @@ mod tests {
     #[test]
     fn metadata() {
         let o = ok(r#"{"title":"T","author":"A","lang":"pt-BR"}"#);
-        assert_eq!((o.title.as_deref(), o.lang.as_deref()), (Some("T"), Some("pt-BR")));
+        assert_eq!(
+            (o.title.as_deref(), o.lang.as_deref()),
+            (Some("T"), Some("pt-BR"))
+        );
         assert_eq!(o.authors, vec!["A"]);
         assert_eq!(ok(r#"{"author":["A","B"]}"#).authors, vec!["A", "B"]);
-        for j in [r#"{"title":1}"#, r#"{"title":""}"#, r#"{"author":1}"#, r#"{"lang":[]}"#] {
+        for j in [
+            r#"{"title":1}"#,
+            r#"{"title":""}"#,
+            r#"{"author":1}"#,
+            r#"{"lang":[]}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
@@ -485,15 +572,24 @@ mod tests {
         assert!(!ok("{}").collapse_adjacent_breaks);
         assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).collapse_adjacent_breaks);
         assert!(!ok(r#"{"collapse_adjacent_breaks":null}"#).collapse_adjacent_breaks);
-        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).warnings.is_empty());
+        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#)
+            .warnings
+            .is_empty());
         assert_eq!(bad(r#"{"collapse_adjacent_breaks":"yes"}"#).exit, 2);
     }
 
     #[test]
     fn unknown_keys_warn() {
         let o = ok(r#"{"foo":1,"paper":"a4","bar":null}"#);
-        let names: Vec<_> = o.warnings.iter().map(|w| (w.code, w.option.as_str())).collect();
-        assert_eq!(names, vec![("unknown_option", "bar"), ("unknown_option", "foo")]);
+        let names: Vec<_> = o
+            .warnings
+            .iter()
+            .map(|w| (w.code, w.option.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![("unknown_option", "bar"), ("unknown_option", "foo")]
+        );
     }
 
     #[test]
