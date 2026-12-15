@@ -4,6 +4,7 @@ namespace RustPdf;
 
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
+use RustPdf\Console\InstallBinaryCommand;
 
 class RustPdfServiceProvider extends ServiceProvider
 {
@@ -45,6 +46,8 @@ class RustPdfServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/rustpdf.php' => $this->app->configPath('rustpdf.php'),
             ], 'rustpdf-config');
+
+            $this->commands([InstallBinaryCommand::class]);
         }
     }
 

@@ -1,0 +1,166 @@
+# Builds the standalone htmlpdf binaries (the ones `php artisan rustpdf:install-binary` downloads):
+#
+#   htmlpdf-<version>-linux-x86_64   static musl, built like rust/Dockerfile.build (ubuntu-24.04)
+#   htmlpdf-<version>-linux-aarch64  static musl, built like rust/Dockerfile.build (ubuntu-24.04-arm)
+#   htmlpdf-<version>-macos-aarch64  macos-14 (arm64), also runs `cargo test`
+#   htmlpdf-<version>-macos-x86_64   cross-compiled on macos-14, smoke-tested under Rosetta
+#   SHA256SUMS                       checksums of the four files
+#
+# Each binary gets the same smoke test as htmlpdf-image.yml (`--version` and one render that starts
+# with %PDF-). The binaries and SHA256SUMS are always uploaded as workflow artifacts. They are
+# attached to the GitHub Release htmlpdf-v<version> only when a `htmlpdf-v*` tag is pushed.
+# Pull requests that touch this file or rust/** and manual runs are dry runs: nothing is uploaded
+# to a Release. The binaries are not signed or notarized.
+name: release binaries
+
+on:
+  push:
+    tags: ['htmlpdf-v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release-binaries.yml'
+      - 'rust/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+          - platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            runner: macos-14
+            target: aarch64-apple-darwin
+            test: true
+          - platform: macos-x86_64
+            runner: macos-14
+            target: x86_64-apple-darwin
+            run: arch -x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -n1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "htmlpdf-v${VERSION}" ]; then
+            echo "tag $GITHUB_REF_NAME does not match rust/Cargo.toml version $VERSION" >&2
+            exit 1
+          fi
+
+      # Linux: the same static musl build as rust/Dockerfile.build / scripts/rust.sh build.
+      - name: Build (static musl)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          docker build -f rust/Dockerfile.build -t htmlpdf-build rust
+          docker run --rm -v "$PWD:/repo" -w /repo/rust -e CARGO_TARGET_DIR=/target htmlpdf-build sh -ec '
+            cargo build --release --locked
+            strip /target/release/htmlpdf
+            install -m 0755 /target/release/htmlpdf /repo/dist/htmlpdf
+          '
+          file dist/htmlpdf
+          ldd dist/htmlpdf 2>&1 || true
+
+      # macOS: native arm64 build, and x86_64 cross-compiled on the same runner.
+      - uses: Swatinem/rust-cache@v2
+        if: runner.os == 'macOS'
+        with:
+          workspaces: rust
+          key: ${{ matrix.target }}
+
+      - name: Test (cargo test)
+        if: matrix.test
+        working-directory: rust
+        run: cargo test --locked
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: rust
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p ../dist
+          install -m 0755 target/${{ matrix.target }}/release/htmlpdf ../dist/htmlpdf
+          strip ../dist/htmlpdf
+          file ../dist/htmlpdf
+          otool -L ../dist/htmlpdf
+
+      - name: Rosetta (x86_64 on arm64)
+        if: matrix.run
+        run: arch -x86_64 true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Smoke test
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ${{ matrix.run }} ./dist/htmlpdf --version
+          [ "$(${{ matrix.run }} ./dist/htmlpdf --version | head -n1)" = "htmlpdf ${VERSION}" ]
+          echo '<p>Olá</p>' | ${{ matrix.run }} ./dist/htmlpdf render | head -c 5 | grep -q '%PDF-'
+
+      - name: Name the asset
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: mv dist/htmlpdf "dist/htmlpdf-${VERSION}-${{ matrix.platform }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.platform }}
+          path: dist/htmlpdf-*
+          if-no-files-found: error
+          retention-days: 14
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: binary-*
+          merge-multiple: true
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          [ "$(ls htmlpdf-* | wc -l)" = 4 ] || { echo "expected four binaries" >&2; ls -l; exit 1; }
+          sha256sum htmlpdf-* > SHA256SUMS
+          cat SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only a pushed htmlpdf-v* tag reaches this job; PRs and manual runs stop at the artifacts.
+  release:
+    needs: checksums
+    if: startsWith(github.ref, 'refs/tags/htmlpdf-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "htmlpdf ${GITHUB_REF_NAME#htmlpdf-v}" \
+                 --notes "Standalone htmlpdf binaries (not signed or notarized), verify them against SHA256SUMS. \`php artisan rustpdf:install-binary\` downloads and checks them. See CHANGELOG.md."
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

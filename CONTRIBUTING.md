@@ -17,7 +17,7 @@ Open an issue with the package and `htmlpdf` versions, the smallest HTML that sh
 | `scripts/` | `rust.sh` (cargo in Docker), `php-test.sh` (PHP tests in Linux) |
 | `benchmarks/` | The harness that compares htmlpdf with dompdf, wkhtmltopdf, Chrome and the other Laravel PDF packages |
 | `docs/` | User documentation |
-| `.github/workflows/` | `tests.yml` (PHP tests), `htmlpdf-image.yml` (publishes the binary image) |
+| `.github/workflows/` | `tests.yml` (PHP tests), `htmlpdf-image.yml` (publishes the binary image), `release-binaries.yml` (standalone binaries and `SHA256SUMS`) |
 
 ## Setting up
 

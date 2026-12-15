@@ -2,6 +2,15 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Added
+
+- `php artisan rustpdf:install-binary` downloads the `htmlpdf` binary for the current OS and architecture (Linux and macOS, x86_64 and arm64) from the GitHub Release `htmlpdf-v<version>`, verifies it against `SHA256SUMS` (it refuses to install on a mismatch), writes it to `bin/htmlpdf` (or `--path`) and prints the `RUSTPDF_BINARY=` line. It never runs on its own.
+- `.github/workflows/release-binaries.yml` builds the four binaries (static musl on Linux; macOS arm64 and x86_64) and `SHA256SUMS`, smoke-tests each, and attaches them to the Release when a `htmlpdf-v*` tag is pushed. Pull requests and manual runs only produce workflow artifacts.
+
+The command works once a `htmlpdf` release made after this change exists: the 0.5.1 release has no binaries attached. The macOS binaries are not signed or notarized.
+
 ## 0.5.2 — 2026-12-15
 
 Package and documentation release; the `htmlpdf` binary is unchanged (0.5.1, image tag `0.5`).

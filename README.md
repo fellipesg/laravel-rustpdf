@@ -39,7 +39,7 @@ The method and the full tables are in [Benchmarks](#benchmarks).
 
 - PHP 8.2 or newer
 - Laravel 12 or 13 (Laravel 11 is still allowed by `composer.json` but no longer tested, as it is past its security support)
-- The `htmlpdf` binary (Linux, amd64 or arm64; see below). It has no runtime dependencies, and there is no Node, Chrome or wkhtmltopdf to install.
+- The `htmlpdf` binary (Linux or macOS, x86_64 or arm64; Windows is not supported yet; see below). It has no runtime dependencies, and there is no Node, Chrome or wkhtmltopdf to install.
 
 ## Installation
 
@@ -53,6 +53,15 @@ The service provider and the `Pdf` alias are auto-discovered. Add the binary to 
 ```dockerfile
 COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
 ```
+
+For local development on macOS or Linux without Docker, the package can download the binary for your machine, check it against the release's `SHA256SUMS` and put it in `bin/htmlpdf`:
+
+```bash
+php artisan rustpdf:install-binary
+# then set RUSTPDF_BINARY=/path/to/bin/htmlpdf in .env (the command prints the line)
+```
+
+This needs a GitHub Release with binaries for the version the package expects, which exists for htmlpdf releases made after this command was added (not for 0.5.1). Docker `COPY` stays the recommended way for production. Nothing is downloaded unless you run the command.
 
 The package finds `htmlpdf` on the `PATH`, or at the path in `RUSTPDF_BINARY`. More ways to get the binary (building it yourself, image tags) are in [docs/installation.md](docs/installation.md).
 
