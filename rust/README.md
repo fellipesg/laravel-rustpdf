@@ -79,7 +79,14 @@ All keys optional. Key names follow laravel-dompdf (`paper`, `orientation`, `def
 | `system_fonts` | bool, default `false` | Make the system's fonts available. Off by default so output does not depend on the machine. See Fonts. |
 | `collapse_adjacent_breaks` | bool, default `false` | wkhtmltopdf-compatible page breaks: a forced `break-after` / `page-break-after: always` of an empty block does not start another page when nothing was placed on the current page since the previous forced break, so adjacent forced breaks with nothing between them are one. The `<div class="page-break-pdf">` (empty, `page-break-before: always` and `page-break-after: always`) then costs one page break instead of leaving a blank page. A forced break at the end of the document does not print its empty last page either. Off by default (Chrome and the CSS spec keep the blank pages). Implemented by a marker rule `html{-htmlpdf-collapse-adjacent-breaks:1}` that the CLI injects in a `<style>`; the engine reads it from the cascade side table. |
 | `dpi` | number > 0 | Validated, then **ignored** with one `unsupported_option` warning: fulgur lays out in CSS pixels and writes vector PDF; it has no dpi setting. |
-| `remote_enabled` | bool, default `false` | Remote fetching is not implemented. `true` emits one `unsupported_option` warning; remote URLs are never fetched either way (they get `remote_asset_skipped`). |
+| `remote_enabled` | bool, default `false` | Fetch `http(s)` images, stylesheets (`<link>` and `@import`, nested at most 3 deep), CSS `url()` images and `@font-face` fonts while rendering. Off: remote URLs are not fetched and get `remote_asset_skipped`. See "Remote assets" below. |
+| `allowed_remote_hosts` | list of strings (a comma separated string is accepted), default `[]` | Hosts `remote_enabled` may contact: `example.com` matches exactly that host, `*.example.com` its subdomains (not the apex); case-insensitive, unicode names are converted to punycode; no scheme, port or path. Empty means any public host. Applies to every redirect target too. Never overrides the address rules: an entry for `127.0.0.1` or `localhost` does not unblock private addresses. |
+| `remote_timeout` | seconds, default `10` | Per remote asset, redirects included. |
+| `remote_total_timeout` | seconds, default `30` | For all remote fetching of one document. |
+| `remote_max_bytes` | integer, default `10485760` (10 MiB) | Per remote asset (at most 256 MiB). |
+| `remote_max_assets` | integer, default `50` | Distinct remote URLs fetched or attempted per document. |
+| `remote_max_redirects` | integer 0 to 10, default `3` | Redirects followed per asset. |
+| `remote_concurrency` | integer 1 to 16, default `4` | Parallel downloads. |
 | `title`, `author`, `lang` | string (`author` also a list) | PDF metadata / document language. |
 
 Paper, orientation and margin given here **override** the document's `@page { size; margin }`. Leave them out to let the document decide. Unknown keys produce an `unknown_option` warning and are ignored.
@@ -99,8 +106,12 @@ One JSON object per line, nothing else is ever written to stderr:
 | `asset_not_found` | warn | A local `<img>`, CSS `url()`, `@font-face` source, `<link>` stylesheet or `fonts` entry was not found, is not a file, could not be decoded (`data:`), or there is no `base_path` for a relative URL. Fields: `url`, sometimes `path`. |
 | `asset_outside_chroot` | warn | The file resolves outside `base_path` and `chroot`. |
 | `asset_too_large`, `asset_unsupported_format` | warn | File over 64 MiB (16 MiB for CSS); font the engine cannot use (e.g. WOFF 1); image that is not PNG, JPEG, GIF or SVG (WebP, BMP...) or whose header does not parse. fulgur drops such an image from the page without a message, so it is checked before rendering and not registered. |
-| `remote_asset_skipped` | warn | An `http(s):`, `//` or other non-local URL. Never fetched. |
-| `unsupported_option` | warn | `dpi` or `remote_enabled: true`. Field: `option`. |
+| `remote_asset_skipped` | warn | An `http(s):`, `//` or other non-local URL while `remote_enabled` is off. Not fetched. |
+| `asset_remote_blocked` | warn | A remote URL that was refused before any connection: field `reason` is `scheme` (not http/https), `credentials` (`user:pass@`), `host_not_allowed`, `blocked_address` (the host resolves to a private, loopback, link-local or reserved address; field `address`) or `redirect_blocked` / `downgrade` (a redirect led to a refused target, or from https to http; fields `cause`, `target`). |
+| `asset_remote_failed` | warn | DNS, connection or TLS failure, a status other than 2xx (field `status`), or an unreadable body (field `error`). |
+| `asset_remote_timeout`, `asset_remote_too_large` | warn | `remote_timeout` (field `timeout_s`) or `remote_max_bytes` (field `limit`) exceeded. |
+| `asset_remote_limit` | warn | A per-document limit stopped the fetch; field `limit` is `remote_max_assets`, `remote_total_timeout`, `remote_max_redirects`, `import_depth` or `total_bytes` (64 MiB per document). |
+| `unsupported_option` | warn | `dpi`. Field: `option`. |
 | `unknown_option` | warn | A key that is not an option. Field: `option`. |
 | `font_family_mismatch` | warn | `@font-face` declares a family that differs from the name inside the font file (see Fonts). Fields: `declared`, `actual`. |
 | `no_fonts` | warn | No font is registered at all: `default_fonts` is `false`, system fonts are off or empty, and no `fonts` / `@font-face` font was loaded, so the engine cannot draw any text. Never fires with the default options. |
@@ -109,7 +120,9 @@ One JSON object per line, nothing else is ever written to stderr:
 | `usage`, `invalid_options_json`, `invalid_option` | error | Exit 2. `invalid_option` carries `option`. |
 | `input_unreadable`, `render_failed`, `strict_violation`, `output_unwritable`, `internal_panic` | error | Exits 3, 4, 4, 5, 1. |
 
-**`--strict`** turns every `warn` whose code starts with `asset_` into a failure: all of them are collected, then the run stops before rendering with `strict_violation` and exit 4. Everything else (`remote_asset_skipped`, `unknown_option`, `engine`, ...) stays a warning.
+Warning `url` fields of remote assets never carry credentials, a query string or a fragment (`https://host/path?…`): signed URLs would otherwise end up in logs.
+
+**`--strict`** turns every `warn` whose code starts with `asset_` (including every `asset_remote_*` code: a blocked, failed, slow, oversized or limited fetch) into a failure: all of them are collected, then the run stops before rendering with `strict_violation` and exit 4. Everything else (`remote_asset_skipped`, `unknown_option`, `engine`, ...) stays a warning.
 
 ## What fulgur does with `base_path`, and what this tool adds
 
@@ -118,7 +131,7 @@ Checked experimentally against fulgur 0.41.0 (library, `Engine::builder().base_p
 | | fulgur by itself | htmlpdf |
 |---|---|---|
 | `<link rel="stylesheet">` | **Resolved**, relative to `base_path`, silently refused outside it. `url()`s inside the sheet are not resolved. | Inlines the sheet as `<style>` (keeping `media`), rewrites its `url()`s relative to the stylesheet, enforces `chroot`, reports problems. |
-| `@import` | Resolved inside `base_path`. | Left to fulgur. |
+| `@import` | Resolved inside `base_path`. | Local ones are left to fulgur. Remote ones (with `remote_enabled`) are inlined, wrapped in `@media` when the statement has a media query. |
 | `<img src>` | **Not resolved.** The image is registered by name in an asset bundle and looked up by the exact `src` string. No warning if missing. | Reads the file (chroot enforced) and registers it under the exact `src` string. |
 | CSS `url()` images (`<style>`, `style=""`, linked sheets) | Not resolved (same bundle lookup). | Same as `<img>`. Also registered under the name the engine derives from the resolved URL, so `./`, `../` and absolute forms work. |
 | `@font-face` | **Not implemented.** The `src` is ignored. Fonts must be registered up front and are matched by the family name stored *inside* the font file. | Loads the first usable `src` of each block and registers it. Warns `font_family_mismatch` when the declared family differs from the file's name. |
@@ -127,7 +140,23 @@ Checked experimentally against fulgur 0.41.0 (library, `Engine::builder().base_p
 
 The HTML is re-serialized only when something had to change (a `<link>` inlined, a `data:` URI swapped, a JPEG fixed). Otherwise the original text goes to the engine untouched.
 
-Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inline SVG, `<input type="image">`, `<base href>`. Remote URLs (`http:`, `https:`, `//`, `ftp:` ...) are skipped and reported.
+Not handled: `srcset`, `<picture>`, SVG `<image href>` / `<use href>` inside inline SVG, `<input type="image">`, `<base href>`. Remote URLs (`http:`, `https:`, `//`, `ftp:` ...) are skipped and reported unless `remote_enabled` is on (see "Remote assets"; only http and https are ever fetched).
+
+## Remote assets
+
+With `remote_enabled: true`, the pre-pass that handles local assets also downloads `http(s)` ones; the engine itself never touches the network. Fetched bytes go through the same checks as local files (image sniffing, font check, UTF-8 and size caps for CSS), so a remote file is only ever a PNG/JPEG/GIF/SVG image, a font or a stylesheet, whatever the `Content-Type` says. Not covered, as for local files: `srcset`, `<picture>`, SVG `<image href>` / `<use href>`, `<input type="image">`, `<base href>`. A relative URL in the document is always a local path; relative URLs inside a *remote* stylesheet resolve against that stylesheet's URL, and a `file:` URL there is refused.
+
+For every request and every redirect hop, in this order, failing closed with a warning and no connection:
+
+1. The URL is parsed the way browsers do (`0x7f.1`, `2130706433` and `127.1` all become `127.0.0.1`; names become punycode). Only `http` and `https`; no `user:pass@`; protocol-relative `//host/x` is `https`.
+2. The host must match `allowed_remote_hosts` when it is not empty.
+3. The host is resolved once and **every** returned address must be public. Refused: IPv4 `0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16` (cloud metadata), `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`; IPv6 everything outside global unicast `2000::/3`, plus `2001::/23`, `2001:db8::/32`, `3fff::/20`, and IPv4-mapped (`::ffff:a.b.c.d`) and 6to4 (`2002::/16`) addresses judged by the IPv4 they embed. One refused address refuses the host.
+4. The connection goes to that vetted address (the HTTP client gets no resolver of its own), so a DNS answer that changes later cannot redirect the request.
+5. Redirects (301, 302, 303, 307, 308) are followed here, counted against `remote_max_redirects`, never from https to http, and each target goes through steps 1 to 4.
+
+There is no option to allow private networks: an internal asset server is not reachable. Requests send `Accept-Encoding: identity` and `User-Agent: htmlpdf/<version>`, no cookies; TLS certificates are always verified against the CA bundle embedded in the binary (Mozilla's, via `webpki-roots`; it ages with each release, and a bare image has no `/etc/ssl`). **Proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) are ignored**: a proxy would bypass the address checks. Each document has its own cache: a URL is requested once per document (failures included, with one warning), and a `batch` job never reuses another job's downloads.
+
+Tests reach a local server through a hook that exists only in debug builds (`HTMLPDF_TEST_ALLOW_ADDR`, exempting exact `ip:port` pairs, and `HTMLPDF_TEST_CA_PEM`); `scripts/rust.sh build` fails if the release binary contains it.
 
 ## Fonts
 

@@ -20,18 +20,48 @@ macro_rules! liberation {
 
 /// Liberation Sans (SIL OFL 1.1, `assets/fonts/liberation/LICENSE-Liberation.txt`): drawn for the named families
 /// Helvetica / Arial / Helvetica Neue, which it matches metric for metric.
-const LIBERATION_FACES: &[&[u8]] = liberation!["LiberationSans-Regular", "LiberationSans-Bold", "LiberationSans-Italic", "LiberationSans-BoldItalic"];
+const LIBERATION_FACES: &[&[u8]] = liberation![
+    "LiberationSans-Regular",
+    "LiberationSans-Bold",
+    "LiberationSans-Italic",
+    "LiberationSans-BoldItalic"
+];
 
-const SANS_FACES: &[&[u8]] = dejavu!["DejaVuSans", "DejaVuSans-Bold", "DejaVuSans-Oblique", "DejaVuSans-BoldOblique"];
-const SERIF_FACES: &[&[u8]] = dejavu!["DejaVuSerif", "DejaVuSerif-Bold", "DejaVuSerif-Italic", "DejaVuSerif-BoldItalic"];
-const MONO_FACES: &[&[u8]] = dejavu!["DejaVuSansMono", "DejaVuSansMono-Bold", "DejaVuSansMono-Oblique", "DejaVuSansMono-BoldOblique"];
+const SANS_FACES: &[&[u8]] = dejavu![
+    "DejaVuSans",
+    "DejaVuSans-Bold",
+    "DejaVuSans-Oblique",
+    "DejaVuSans-BoldOblique"
+];
+const SERIF_FACES: &[&[u8]] = dejavu![
+    "DejaVuSerif",
+    "DejaVuSerif-Bold",
+    "DejaVuSerif-Italic",
+    "DejaVuSerif-BoldItalic"
+];
+const MONO_FACES: &[&[u8]] = dejavu![
+    "DejaVuSansMono",
+    "DejaVuSansMono-Bold",
+    "DejaVuSansMono-Oblique",
+    "DejaVuSansMono-BoldOblique"
+];
 
 /// Elements whose user-agent style asks for a monospace font (`-moz-fixed`).
-const MONO_TAGS: &[&str] = &["<pre", "<code", "<kbd", "<samp", "<tt", "<listing", "<plaintext", "<xmp"];
+const MONO_TAGS: &[&str] = &[
+    "<pre",
+    "<code",
+    "<kbd",
+    "<samp",
+    "<tt",
+    "<listing",
+    "<plaintext",
+    "<xmp",
+];
 
 /// CSS that gives the document its default family and the monospace elements theirs. `:where()`
 /// keeps the specificity at zero, so any rule the author wrote wins.
-pub const MONO_ELEMENTS_CSS: &str = ":where(pre,code,kbd,samp,tt,listing,plaintext,xmp){font-family:\"DejaVu Sans Mono\"}";
+pub const MONO_ELEMENTS_CSS: &str =
+    ":where(pre,code,kbd,samp,tt,listing,plaintext,xmp){font-family:\"DejaVu Sans Mono\"}";
 
 fn mentions(haystack_lower: &str, needle: &str) -> bool {
     haystack_lower.contains(needle)
@@ -41,14 +71,40 @@ fn mentions(haystack_lower: &str, needle: &str) -> bool {
 /// shorthand, or an element the user-agent sheet makes bold (`b`, `strong`, `th`, `h1`..`h6`). A superset
 /// on purpose: a false positive only registers a face the page does not draw.
 fn may_need_bold(lower: &str) -> bool {
-    ["font-weight", "bold", "font:", "<strong", "<th", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6"].iter().any(|t| lower.contains(t))
+    [
+        "font-weight",
+        "bold",
+        "font:",
+        "<strong",
+        "<th",
+        "<h1",
+        "<h2",
+        "<h3",
+        "<h4",
+        "<h5",
+        "<h6",
+    ]
+    .iter()
+    .any(|t| lower.contains(t))
         || has_tag(lower, "<b")
 }
 
 /// Same for an italic or oblique face: `font-style`, `italic`, `oblique`, the `font` shorthand, and `i`, `em`,
 /// `cite`, `var`, `dfn`, `address`.
 fn may_need_italic(lower: &str) -> bool {
-    ["font-style", "italic", "oblique", "font:", "<em", "<cite", "<var", "<dfn", "<address"].iter().any(|t| lower.contains(t))
+    [
+        "font-style",
+        "italic",
+        "oblique",
+        "font:",
+        "<em",
+        "<cite",
+        "<var",
+        "<dfn",
+        "<address",
+    ]
+    .iter()
+    .any(|t| lower.contains(t))
         || has_tag(lower, "<i")
 }
 
@@ -127,7 +183,10 @@ mod tests {
         let mut b = AssetBundle::new();
         assert_eq!(register(&mut b, "<p>x</p>", &[]), 1);
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p style='font-family:\"DejaVu Serif\"'>x</p>", &[]), 2);
+        assert_eq!(
+            register(&mut b, "<p style='font-family:\"DejaVu Serif\"'>x</p>", &[]),
+            2
+        );
         let mut b = AssetBundle::new();
         assert_eq!(register(&mut b, "<pre>x</pre>", &[]), 2);
         let mut b = AssetBundle::new();
@@ -153,15 +212,36 @@ mod tests {
     #[test]
     fn all_embedded_faces_decode() {
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, &format!("<pre style='font-family:\"DejaVu Serif\"'>{ALL}</pre>"), &[]), 12);
+        assert_eq!(
+            register(
+                &mut b,
+                &format!("<pre style='font-family:\"DejaVu Serif\"'>{ALL}</pre>"),
+                &[]
+            ),
+            12
+        );
     }
 
     #[test]
     fn liberation_sans_is_registered_only_when_the_document_names_it() {
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, "<p style='font-family:\"Liberation Sans\"'>x</p>", &[]), 2);
+        assert_eq!(
+            register(
+                &mut b,
+                "<p style='font-family:\"Liberation Sans\"'>x</p>",
+                &[]
+            ),
+            2
+        );
         let mut b = AssetBundle::new();
-        assert_eq!(register(&mut b, &format!("<p style='font-family:\"Liberation Sans\"'>{ALL}</p>"), &[]), 8);
+        assert_eq!(
+            register(
+                &mut b,
+                &format!("<p style='font-family:\"Liberation Sans\"'>{ALL}</p>"),
+                &[]
+            ),
+            8
+        );
         let mut b = AssetBundle::new();
         assert_eq!(register(&mut b, "<p>x</p>", &[]), 1);
     }

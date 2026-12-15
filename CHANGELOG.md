@@ -6,12 +6,17 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ### Added
 
+- Remote assets: with `remote_enabled` (still off by default) `htmlpdf` fetches `http(s)` images, stylesheets (`<link>` and `@import`), CSS `url()` images and `@font-face` fonts. Only public hosts: DNS answers are checked and the connection goes to the checked address, loopback, private, link-local and reserved ranges are refused (redirects included), `allowed_remote_hosts` (`example.com`, `*.example.com`) restricts hosts and redirect targets, with `remote_timeout`, `remote_total_timeout`, `remote_max_bytes`, `remote_max_assets`, `remote_max_redirects` and `remote_concurrency`. New warnings `asset_remote_blocked`, `asset_remote_failed`, `asset_remote_timeout`, `asset_remote_too_large`, `asset_remote_limit` (all count for `--strict`); warning URLs lose their query string. Environment proxies are ignored. The `unsupported_option` warning for `remote_enabled` is gone. Adds ureq, rustls (ring) and webpki-roots to the binary.
+- Laravel: URLs of the application (`asset()`, `url()`, `config('app.url')`) in `<img src>`, `<link href>` and `url()` are rewritten to the matching file under `public_path()` before rendering, so they need no network (`rustpdf.options.local_app_urls`, default `true`). `allowedRemoteHosts` / `allowed_remote_hosts` are now translated instead of dropped, and `config/rustpdf.php` gains the `allowed_remote_hosts` and `remote_*` keys (`RUSTPDF_REMOTE_ENABLED`).
 - `php artisan rustpdf:try {file-or-view}` renders one of your own documents and prints time, pages, warnings and peak PHP memory, side by side with laravel-dompdf when it is installed. See `docs/usage.md`.
 - A manually dispatched benchmark workflow (`.github/workflows/benchmark.yml`) runs the Laravel package benchmark on a GitHub Linux x86_64 runner and uploads the results as an artifact.
 
 ### Changed
 
 - Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
+- New `rust` workflow: `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test --locked` (unit, integration and golden tests) on every pull request and push to `main`, and a job that builds the static musl binary and runs `tests/Integration` (the package against the real `htmlpdf`, with poppler) on PHP 8.4 and Laravel 12.
+- `tests/Integration` still skips when no `htmlpdf` or poppler is available, but with `RUSTPDF_REQUIRE_BINARY=1` (set in CI) that is a failure instead.
+- The Rust sources are now `rustfmt`-formatted and clippy-clean (formatting and three small clippy fixes, no behaviour change).
 
 ### Notes
 

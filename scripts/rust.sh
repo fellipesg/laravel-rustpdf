@@ -62,6 +62,12 @@ case "$cmd" in
       '
     echo
     ls -l "$ROOT/bin/htmlpdf-linux-$ARCH"
+    # The debug-only test hooks of src/remote.rs must not exist in the release binary.
+    if grep -aq -e HTMLPDF_TEST_ALLOW_ADDR -e HTMLPDF_TEST_CA_PEM "$ROOT/bin/htmlpdf-linux-$ARCH"; then
+      echo "error: test hooks found in the release binary" >&2
+      exit 1
+    fi
+    echo "release binary has no test hooks"
     docker run --rm -v "$ROOT/bin:/bin-out:ro" "$BUILD_IMAGE" sh -c "file /bin-out/htmlpdf-linux-$ARCH; ldd /bin-out/htmlpdf-linux-$ARCH 2>&1 || true"
     ;;
   *)

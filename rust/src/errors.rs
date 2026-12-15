@@ -48,7 +48,11 @@ pub fn begin_collect() {
 
 /// Stop collecting and return what was collected.
 pub fn end_collect() -> Vec<Value> {
-    COLLECTOR.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default()
+    COLLECTOR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .unwrap_or_default()
 }
 
 /// The diagnostic as a JSON object. `extra` must be a JSON object or null.
@@ -129,7 +133,12 @@ pub struct CliError {
 
 impl CliError {
     fn new(exit: i32, code: &'static str, message: impl Into<String>) -> Self {
-        CliError { exit, code, message: message.into(), extra: Value::Null }
+        CliError {
+            exit,
+            code,
+            message: message.into(),
+            extra: Value::Null,
+        }
     }
 
     pub fn usage(message: impl Into<String>) -> Self {
@@ -174,7 +183,12 @@ mod tests {
 
     #[test]
     fn line_is_single_line_json_with_extras() {
-        let l = format_line(Level::Warn, "asset_not_found", "multi\nline \"quoted\"", &json!({"url": "a.png"}));
+        let l = format_line(
+            Level::Warn,
+            "asset_not_found",
+            "multi\nline \"quoted\"",
+            &json!({"url": "a.png"}),
+        );
         assert!(!l.contains('\n'));
         let v: Value = serde_json::from_str(&l).unwrap();
         assert_eq!(v["level"], "warn");
@@ -185,7 +199,12 @@ mod tests {
 
     #[test]
     fn extras_cannot_overwrite_core_fields() {
-        let l = format_line(Level::Error, "x", "m", &json!({"level": "warn", "code": "y"}));
+        let l = format_line(
+            Level::Error,
+            "x",
+            "m",
+            &json!({"level": "warn", "code": "y"}),
+        );
         let v: Value = serde_json::from_str(&l).unwrap();
         assert_eq!(v["level"], "error");
         assert_eq!(v["code"], "x");

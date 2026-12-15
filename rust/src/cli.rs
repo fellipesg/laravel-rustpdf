@@ -49,13 +49,19 @@ impl RenderArgs {
 
 pub fn parse(args: &[String]) -> Result<Command, CliError> {
     let mut it = args.iter();
-    let first = it.next().ok_or_else(|| CliError::usage(format!("missing command\n{USAGE}")))?;
+    let first = it
+        .next()
+        .ok_or_else(|| CliError::usage(format!("missing command\n{USAGE}")))?;
     match first.as_str() {
         "--version" | "-V" | "version" => return Ok(Command::Version),
         "--help" | "-h" | "help" => return Ok(Command::Help),
         "batch" => return parse_batch(it.collect()),
         "render" => {}
-        other => return Err(CliError::usage(format!("unknown command `{other}`\n{USAGE}"))),
+        other => {
+            return Err(CliError::usage(format!(
+                "unknown command `{other}`\n{USAGE}"
+            )))
+        }
     }
 
     let mut out = RenderArgs::default();
@@ -87,12 +93,18 @@ pub fn parse(args: &[String]) -> Result<Command, CliError> {
                 }
                 out.strict = true;
             }
-            _ => return Err(CliError::usage(format!("unknown argument `{arg}`\n{USAGE}"))),
+            _ => {
+                return Err(CliError::usage(format!(
+                    "unknown argument `{arg}`\n{USAGE}"
+                )))
+            }
         }
         i += 1;
     }
     if out.options_json.is_some() && out.options_file.is_some() {
-        return Err(CliError::usage("`--options` and `--options-file` are mutually exclusive"));
+        return Err(CliError::usage(
+            "`--options` and `--options-file` are mutually exclusive",
+        ));
     }
     Ok(Command::Render(out))
 }
@@ -112,16 +124,26 @@ fn parse_batch(rest: Vec<&String>) -> Result<Command, CliError> {
                     Some(v) => v,
                     None => {
                         i += 1;
-                        rest.get(i).map(|s| s.to_string()).ok_or_else(|| CliError::usage("option `--jobs` needs a value"))?
+                        rest.get(i)
+                            .map(|s| s.to_string())
+                            .ok_or_else(|| CliError::usage("option `--jobs` needs a value"))?
                     }
                 };
                 match v.parse::<usize>() {
                     Ok(n) if n >= 1 => out.jobs = Some(n),
-                    _ => return Err(CliError::usage(format!("`--jobs` must be a positive integer, got `{v}`"))),
+                    _ => {
+                        return Err(CliError::usage(format!(
+                            "`--jobs` must be a positive integer, got `{v}`"
+                        )))
+                    }
                 }
             }
             "--worker" if inline.is_none() => out.worker = true,
-            _ => return Err(CliError::usage(format!("unknown argument `{arg}`\n{USAGE}"))),
+            _ => {
+                return Err(CliError::usage(format!(
+                    "unknown argument `{arg}`\n{USAGE}"
+                )))
+            }
         }
         i += 1;
     }
@@ -144,7 +166,9 @@ mod tests {
 
     #[test]
     fn render_defaults_to_stdin_stdout() {
-        let Command::Render(a) = p(&["render"]).unwrap() else { panic!() };
+        let Command::Render(a) = p(&["render"]).unwrap() else {
+            panic!()
+        };
         assert_eq!(a.input_path(), None);
         assert_eq!(a.output_path(), None);
         assert!(!a.strict);
@@ -152,9 +176,16 @@ mod tests {
 
     #[test]
     fn render_all_flags() {
-        let Command::Render(a) =
-            p(&["render", "--input", "a.html", "--output=b.pdf", "--options", "{}", "--strict"]).unwrap()
-        else {
+        let Command::Render(a) = p(&[
+            "render",
+            "--input",
+            "a.html",
+            "--output=b.pdf",
+            "--options",
+            "{}",
+            "--strict",
+        ])
+        .unwrap() else {
             panic!()
         };
         assert_eq!(a.input_path(), Some("a.html"));
@@ -165,20 +196,33 @@ mod tests {
 
     #[test]
     fn dash_means_std_streams() {
-        let Command::Render(a) = p(&["render", "-i", "-", "-o", "-"]).unwrap() else { panic!() };
+        let Command::Render(a) = p(&["render", "-i", "-", "-o", "-"]).unwrap() else {
+            panic!()
+        };
         assert_eq!(a.input_path(), None);
         assert_eq!(a.output_path(), None);
     }
 
     #[test]
     fn batch_flags() {
-        let Command::Batch(a) = p(&["batch"]).unwrap() else { panic!() };
+        let Command::Batch(a) = p(&["batch"]).unwrap() else {
+            panic!()
+        };
         assert_eq!((a.jobs, a.worker), (None, false));
-        let Command::Batch(a) = p(&["batch", "--jobs", "4"]).unwrap() else { panic!() };
+        let Command::Batch(a) = p(&["batch", "--jobs", "4"]).unwrap() else {
+            panic!()
+        };
         assert_eq!(a.jobs, Some(4));
-        let Command::Batch(a) = p(&["batch", "--jobs=2", "--worker"]).unwrap() else { panic!() };
+        let Command::Batch(a) = p(&["batch", "--jobs=2", "--worker"]).unwrap() else {
+            panic!()
+        };
         assert_eq!((a.jobs, a.worker), (Some(2), true));
-        for bad in [vec!["batch", "--jobs", "0"], vec!["batch", "--jobs", "x"], vec!["batch", "--jobs"], vec!["batch", "--nope"]] {
+        for bad in [
+            vec!["batch", "--jobs", "0"],
+            vec!["batch", "--jobs", "x"],
+            vec!["batch", "--jobs"],
+            vec!["batch", "--nope"],
+        ] {
             assert_eq!(p(&bad).unwrap_err().exit, 2, "{bad:?}");
         }
     }
