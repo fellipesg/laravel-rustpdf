@@ -37,6 +37,10 @@ pub struct TableTreeWrapper<'a, 'doc> {
     pub(crate) ctx: Arc<TableContext>,
     /// The container style with the column widths of this layout pass (see `compute_table_layout`).
     pub(crate) container: Option<taffy::Style<Atom>>,
+    /// The cells (indexes into `TableContext::cells`) of this grid: all of them, or one chunk's.
+    pub(crate) cells: Range<usize>,
+    /// Where the grid starts within the table (the chunks above it); added to the cells' locations.
+    pub(crate) y_offset: f32,
 }
 
 // Deliberately not `Clone`: `style` may hold raw pointers into `calc_values`.
@@ -50,6 +54,9 @@ pub struct TableContext {
     pub rows: Vec<TableRow>,
     pub columns: Vec<TableColumn>,
     pub computed_grid_info: AtomicRefCell<Option<DetailedGridInfo<Atom>>>,
+    /// htmlpdf patch: a table with more rows than Taffy's grid has tracks is laid out in several
+    /// grids stacked one under the other (see `TableChunk`). Empty for every other table.
+    pub(crate) chunks: Vec<TableChunk>,
     pub border_style: Option<ServoArc<Border>>,
     pub border_collapse: BorderCollapse,
     /// What the cells ask of each column (htmlpdf patch).
@@ -73,12 +80,85 @@ pub struct TableCell {
     // kind: TableItemKind,
     pub node_id: NodeId,
     /// Index (into `TableContext::rows`) of the row the cell originates in
-    pub row: u16,
+    pub row: u32,
+    /// Number of rows the cell spans (already clamped to its row group)
+    pub row_span: u16,
     /// Index of the column the cell originates in
     pub column: u16,
     /// Number of columns the cell spans
     pub span: u16,
     style: taffy::Style<Atom>,
+}
+
+/// Taffy limits a grid to `MAX_GRID_TRACKS` (10,000) tracks per axis and clamps every item placed
+/// beyond them into the last track (CSS Grid 1 "overlarge grids"). A table row is a grid track, so
+/// from the 10,001st row on, all the rows piled up in one. Chrome has no such limit.
+const TAFFY_MAX_GRID_TRACKS: usize = 10_000;
+/// htmlpdf patch: the most rows of one chunk of an overlarge table (well under the track limit).
+const TABLE_CHUNK_ROWS: usize = 8_000;
+
+/// htmlpdf patch: a run of consecutive rows of an overlarge table, laid out as a grid of its own
+/// with the table's column widths. The chunks are stacked, so the table is the same as a single grid
+/// without the track limit. A chunk never cuts through a `rowspan`.
+#[derive(Debug, Clone)]
+pub(crate) struct TableChunk {
+    /// Rows (indexes into `TableContext::rows`)
+    pub rows: Range<usize>,
+    /// Cells originating in those rows (indexes into `TableContext::cells`)
+    pub cells: Range<usize>,
+}
+
+/// Split the rows of a table with more rows than `TAFFY_MAX_GRID_TRACKS` into chunks, and rewrite the
+/// row of every cell to be relative to its chunk. Returns no chunks for a table that fits one grid.
+fn plan_table_chunks(num_rows: usize, cells: &mut [TableCell]) -> Vec<TableChunk> {
+    if num_rows <= TAFFY_MAX_GRID_TRACKS {
+        return Vec::new();
+    }
+    // `blocked[r]`: a cell starts above row `r` and ends below it, so a cut before row `r` would cut it.
+    let mut spanned = vec![0i32; num_rows + 2];
+    for cell in cells.iter().filter(|c| c.row_span > 1) {
+        let first = cell.row as usize + 1;
+        let last = (cell.row as usize + cell.row_span as usize - 1).min(num_rows - 1);
+        if first <= last {
+            spanned[first] += 1;
+            spanned[last + 1] -= 1;
+        }
+    }
+    let mut blocked = vec![false; num_rows + 1];
+    let mut open = 0;
+    for (r, b) in blocked.iter_mut().enumerate().take(num_rows) {
+        open += spanned[r];
+        *b = open > 0;
+    }
+
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    while start < num_rows {
+        let mut end = num_rows;
+        if num_rows - start > TABLE_CHUNK_ROWS {
+            // The last row boundary that cuts no `rowspan`. When the rows are all spanned, the
+            // chunk is cut anyway (what the limit did before, for that pathological table).
+            end = (start + 1..=start + TABLE_CHUNK_ROWS)
+                .rev()
+                .find(|&r| !blocked[r])
+                .unwrap_or(start + TABLE_CHUNK_ROWS);
+        }
+        // Cells are in row order.
+        let cell_start = cells.partition_point(|c| (c.row as usize) < start);
+        let cell_end = cells.partition_point(|c| (c.row as usize) < end);
+        for cell in &mut cells[cell_start..cell_end] {
+            let row_in_chunk = (cell.row as usize - start + 1) as i16;
+            cell.style.grid_row.start = style_helpers::line(row_in_chunk);
+            // A forced cut can leave a `rowspan` reaching beyond the chunk.
+            let room = end - cell.row as usize;
+            if cell.row_span as usize > room {
+                cell.style.grid_row.end = style_helpers::span(room as u16);
+            }
+        }
+        chunks.push(TableChunk { rows: start..end, cells: cell_start..cell_end });
+        start = end;
+    }
+    chunks
 }
 
 /// Tracks the current column position while walking the table's cells, so that
@@ -94,7 +174,7 @@ struct ColumnCursor {
     rowspans: Vec<u16>,
     /// htmlpdf patch: the (1-based) last row of the row group being walked. A `rowspan` never
     /// leaves its row group (HTML table model), and `rowspan="0"` runs to it.
-    group_end: Option<u16>,
+    group_end: Option<u32>,
     /// htmlpdf patch: what the single-column cells ask of each column.
     specs: Vec<ColumnSpec>,
     /// Only the first row decides the columns (`table-layout: fixed`).
@@ -225,7 +305,7 @@ pub(crate) fn build_table_context(
     let mut cells: Vec<TableCell> = Vec::new();
     let mut oof_children: Vec<(NodeId, taffy::Position)> = Vec::new();
     let mut rows: Vec<TableRow> = Vec::new();
-    let mut row = 0u16;
+    let mut row = 0u32;
     let mut cursor = ColumnCursor::default();
 
     let wm = table_wm(doc, table_root_node_id);
@@ -413,6 +493,8 @@ pub(crate) fn build_table_context(
     let mut col_specs = std::mem::take(&mut cursor.specs);
     col_specs.resize(num_columns as usize, ColumnSpec::Auto);
 
+    let chunks = plan_table_chunks(rows.len(), &mut cells);
+
     let layout_children = cells
         .iter()
         .map(|cell| cell.node_id)
@@ -429,6 +511,7 @@ pub(crate) fn build_table_context(
             rows,
             columns,
             computed_grid_info: AtomicRefCell::new(None),
+            chunks,
             border_collapse,
             border_style: first_cell_border,
             col_specs,
@@ -522,7 +605,7 @@ fn collect_table_cells(
     wm: WritingMode,
     is_fixed: bool,
     border_collapse: BorderCollapse,
-    row: &mut u16,
+    row: &mut u32,
     cursor: &mut ColumnCursor,
     cells: &mut Vec<TableCell>,
     oof_children: &mut Vec<(NodeId, taffy::Position)>,
@@ -572,7 +655,7 @@ fn collect_table_cells(
                             d.inside() == DisplayInside::TableRow && d.outside() != DisplayOutside::None
                         })
                     })
-                    .count() as u16;
+                    .count() as u32;
                 cursor.group_end = Some(*row + rows_in_group);
             }
             for child_id in children.iter().copied() {
@@ -653,11 +736,11 @@ fn collect_table_cells(
                 .and_then(|val| val.parse::<u16>().ok())
             {
                 // `rowspan="0"` runs to the end of the row group.
-                Some(0) => rows_left_in_group.unwrap_or(1),
+                Some(0) => rows_left_in_group.map_or(1, |left| left.min(65534) as u16),
                 Some(v) => v.clamp(1, 65534),
                 None => 1,
             };
-            let rowspan = rows_left_in_group.map_or(rowspan, |left| rowspan.min(left));
+            let rowspan = rows_left_in_group.map_or(rowspan, |left| rowspan.min(left.min(65534) as u16));
             let mut style = table_taffy_style(stylo_style, wm);
             let col = cursor.next_free();
 
@@ -736,7 +819,7 @@ fn collect_table_cells(
                 end: style_helpers::span(colspan),
             };
             style.grid_row = taffy::Line {
-                start: style_helpers::line(*row as i16),
+                start: style_helpers::line((*row).min(i16::MAX as u32) as i16),
                 end: style_helpers::span(rowspan),
             };
             if rowspan == 1 && style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
@@ -788,6 +871,7 @@ fn collect_table_cells(
             cells.push(TableCell {
                 node_id,
                 row: row.saturating_sub(1),
+                row_span: rowspan,
                 column: col,
                 span: colspan,
                 style,
@@ -1146,8 +1230,86 @@ pub(crate) fn compute_table_layout(
             .collect();
         container = Some(style);
     }
-    let mut wrapper = TableTreeWrapper { doc, ctx, container };
+    if ctx.chunks.len() > 1 {
+        return compute_chunked_table_layout(doc, node_id, ctx, container, inputs);
+    }
+    let cells = 0..ctx.cells.len();
+    let mut wrapper = TableTreeWrapper { doc, ctx, container, cells, y_offset: 0.0 };
     taffy::compute_grid_layout(&mut wrapper, node_id, inputs)
+}
+
+/// htmlpdf patch: lay out a table with more rows than a Taffy grid has tracks. Every chunk of rows is
+/// a grid of its own, with the table's column widths; the chunks are stacked and the table's padding,
+/// border and the row gap are those of one grid.
+fn compute_chunked_table_layout(
+    doc: &mut LayoutPassState<'_>,
+    node_id: taffy::NodeId,
+    ctx: Arc<TableContext>,
+    container: Option<taffy::Style<Atom>>,
+    inputs: taffy::tree::LayoutInput,
+) -> taffy::LayoutOutput {
+    let base = container.unwrap_or_else(|| ctx.style.clone());
+    let row_gap = base.gap.height.resolve_or_zero(None, resolve_calc_value);
+    let last = ctx.chunks.len() - 1;
+
+    let mut y = 0.0f32;
+    let mut output: Option<taffy::LayoutOutput> = None;
+    let (mut left, mut top, mut right, mut bottom) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for (i, chunk) in ctx.chunks.iter().enumerate() {
+        let mut style = base.clone();
+        style.grid_template_rows = base.grid_template_rows[chunk.rows.clone()].to_vec();
+        // The table's own height is applied to the whole table below.
+        style.size.height = style_helpers::auto();
+        style.min_size.height = style_helpers::auto();
+        style.max_size.height = style_helpers::auto();
+        let zero = style_helpers::length(0.0);
+        if i > 0 {
+            style.padding.top = zero;
+            style.border.top = zero;
+        }
+        if i < last {
+            style.padding.bottom = zero;
+            style.border.bottom = zero;
+        }
+        let mut chunk_inputs = inputs;
+        chunk_inputs.known_dimensions.height = None;
+        chunk_inputs.known_dimensions_are_definite.height = false;
+
+        let mut wrapper = TableTreeWrapper {
+            doc: &mut *doc,
+            ctx: Arc::clone(&ctx),
+            container: Some(style),
+            cells: chunk.cells.clone(),
+            y_offset: y,
+        };
+        let mut out = taffy::compute_grid_layout(&mut wrapper, node_id, chunk_inputs);
+
+        let o = out.scrollable_overflow_rect.rect();
+        left = left.min(o.left);
+        top = top.min(o.top);
+        right = right.max(o.right);
+        bottom = bottom.max(o.bottom + y);
+        let height = out.size.height;
+        match output.as_mut() {
+            None => output = Some(out),
+            Some(first) => {
+                out.oof_candidates.translate(taffy::Point { x: 0.0, y });
+                first.oof_candidates.append(&mut out.oof_candidates);
+            }
+        }
+        y += height + if i < last { row_gap } else { 0.0 };
+    }
+
+    let mut output = output.expect("a chunked table has chunks");
+    if let Some(area) = output.oof_positioning_area.as_mut() {
+        area.size.height += y - output.size.height;
+    }
+    output.size.height = inputs.known_dimensions.height.unwrap_or(y);
+    output.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
+        taffy::Rect { left, top, right, bottom: bottom.max(output.size.height) },
+        taffy::Point { x: false, y: false },
+    );
+    output
 }
 
 pub struct RangeIter(Range<usize>);
@@ -1168,17 +1330,17 @@ impl taffy::TraversePartialTree for TableTreeWrapper<'_, '_> {
 
     #[inline(always)]
     fn child_ids(&self, _node_id: taffy::NodeId) -> Self::ChildIter<'_> {
-        RangeIter(0..self.ctx.cells.len())
+        RangeIter(self.cells.clone())
     }
 
     #[inline(always)]
     fn child_count(&self, _node_id: taffy::NodeId) -> usize {
-        self.ctx.cells.len()
+        self.cells.len()
     }
 
     #[inline(always)]
     fn get_child_id(&self, _node_id: taffy::NodeId, index: usize) -> taffy::NodeId {
-        index.into()
+        (self.cells.start + index).into()
     }
 }
 impl taffy::TraverseTree for TableTreeWrapper<'_, '_> {}
@@ -1201,6 +1363,11 @@ impl taffy::LayoutPartialTree for TableTreeWrapper<'_, '_> {
 
     fn set_unrounded_layout(&mut self, node_id: taffy::NodeId, layout: &taffy::Layout) {
         let node_id = crate::taffy_node_id(self.ctx.cells[usize::from(node_id)].node_id);
+        if self.y_offset != 0.0 {
+            let mut layout = *layout;
+            layout.location.y += self.y_offset;
+            return self.doc.set_unrounded_layout(node_id, &layout);
+        }
         self.doc.set_unrounded_layout(node_id, layout)
     }
 

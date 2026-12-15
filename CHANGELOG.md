@@ -2,9 +2,19 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.5.1 — 2026-12-15
 
-- Large `border-collapse` tables use much less memory and render faster.
+Fixes the pagination of very long tables and lowers the memory of large `border-collapse` tables.
+
+Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf`
+
+### Fixed
+
+- A table with more than 10,000 rows no longer piles every later row onto the last page. Since 0.4.0 the rows past 10,000 were drawn over each other on the last page; tables of any length now paginate like Chrome.
+
+### Performance
+
+- Large `border-collapse` tables use less memory (about 15% on a 20,000-row table).
 
 ## 0.5.0 — 2026-12-14
 

@@ -131,6 +131,31 @@ fn long_table_spans_pages_keeps_the_header_and_its_last_row() {
     }
 }
 
+/// Taffy's grid has at most 10,000 tracks and put every row past them into the last one: the last
+/// page held all the remaining rows, drawn below the page. A table is now laid out in chunks of rows.
+/// Rows of 16px (12 + 2 + 2) on A4 with 15mm margins: 63 to a page, 10,500 rows on 167 pages
+/// (Chrome gives the same 167).
+#[test]
+fn a_table_of_more_rows_than_a_grid_has_tracks_paginates_every_row() {
+    let rows = 10_500;
+    let mut html = String::from(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>@page { size: A4; margin: 15mm } \
+         body { margin: 0; font-size: 12px } table { border-collapse: collapse; width: 100% } \
+         td { padding: 2px; line-height: 12px }</style></head><body><table>",
+    );
+    for i in 1..=rows {
+        html.push_str(&format!("<tr><td>R{i:05}</td><td>x</td></tr>"));
+    }
+    html.push_str("</table></body></html>");
+    let pdf = rendered(&html, &base_options());
+    let texts = page_texts(&pdf);
+    let per_page: Vec<usize> = texts.iter().map(|t| t.matches('R').count()).collect();
+    assert_eq!(per_page.iter().sum::<usize>(), rows, "every row is drawn: {per_page:?}");
+    assert!(per_page.iter().all(|&n| n <= 63), "no page holds the rest of the table: {:?}", per_page.iter().max());
+    assert!(texts.last().unwrap().contains(&format!("R{rows:05}")), "the last row is on the last page");
+    assert_eq!(texts.len(), 167, "pages");
+}
+
 #[test]
 fn margin_boxes_count_pages_with_counter_page_and_counter_pages() {
     let pdf = rendered(&fixture_html("margin-boxes.html"), &base_options());
