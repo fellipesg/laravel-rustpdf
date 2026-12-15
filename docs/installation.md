@@ -18,10 +18,10 @@ The package renders by running `htmlpdf`, a static Rust binary built on the [ful
 Copy it out of the published image into your application's image:
 
 ```dockerfile
-COPY --from=ghcr.io/fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
-The image tag matches the `htmlpdf --version` line (`0.5` follows every 0.5.x release; `0.5.1` pins one; `latest` and `edge` also exist). The binary is a single static file (about 27 MB, with the DejaVu and Liberation fonts included) with no runtime dependencies, so it works on Debian, Ubuntu and Alpine based images, on amd64 and arm64.
+The image tag matches the `htmlpdf --version` line (`0.5` follows every 0.5.x release; `0.5.1` pins one; `latest` and `edge` also exist). The same image is also published at `ghcr.io/fellipesg/htmlpdf`, which has no Docker Hub pull rate limit. The binary is a single static file (about 27 MB, with the DejaVu and Liberation fonts included) with no runtime dependencies, so it works on Debian, Ubuntu and Alpine based images, on amd64 and arm64.
 
 Keep the binary inside the image rather than on a bind mount: on Docker Desktop a binary run from a bind mount is paged in through virtiofs and starts much slower.
 

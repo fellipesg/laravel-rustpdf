@@ -39,7 +39,7 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. Add the binary to your application's image:
 
 ```dockerfile
-COPY --from=ghcr.io/fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
 The package finds `htmlpdf` on the `PATH`, or at the path in `RUSTPDF_BINARY`. More ways to get the binary (building it yourself, image tags) are in [docs/installation.md](docs/installation.md).

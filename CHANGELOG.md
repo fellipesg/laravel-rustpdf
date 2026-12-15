@@ -1,12 +1,20 @@
 # Changelog
 
-All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
+All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
+
+## Unreleased
+
+### Changed
+
+- The image is also published on Docker Hub as `fellipesg/htmlpdf` (same tags); `ghcr.io/fellipesg/htmlpdf` stays as a mirror. Install: `COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf`
+- Benchmark pages and the README refreshed.
+- CI test workflow runs the package tests on PHP 8.2–8.5 with Laravel 12 and 13.
 
 ## 0.5.1 — 2026-12-15
 
 Fixes the pagination of very long tables and lowers the memory of large `border-collapse` tables.
 
-Install: `COPY --from=ghcr.io/fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf`
+Install: `COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf`
 
 ### Fixed
 

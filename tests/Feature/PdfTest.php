@@ -249,7 +249,7 @@ class PdfTest extends TestCase
 
         try {
             $this->expectException(BinaryNotFoundException::class);
-            $this->expectExceptionMessage('COPY --from=ghcr.io/fellipesg/htmlpdf');
+            $this->expectExceptionMessage('COPY --from=fellipesg/htmlpdf');
             Pdf::loadHTML('<p>x</p>')->output();
         } finally {
             putenv("PATH={$path}");

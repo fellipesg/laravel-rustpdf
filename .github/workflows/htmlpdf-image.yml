@@ -1,5 +1,7 @@
-# Publishes the htmlpdf binary image (rust/Dockerfile) to ghcr.io/<owner>/htmlpdf for
-# linux/amd64 and linux/arm64, each built on a native runner, then merged into one tag.
+# Publishes the htmlpdf binary image (rust/Dockerfile) to Docker Hub (fellipesg/htmlpdf, primary)
+# and ghcr.io/<owner>/htmlpdf (mirror) for linux/amd64 and linux/arm64, each built on a native
+# runner and pushed by digest to ghcr, then merged into one tag on both registries. Docker Hub needs
+# the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN; without them only ghcr is published.
 # Tag `htmlpdf-v0.1.0` publishes :0.1.0, :0.1 and :latest; a manual run publishes :edge.
 name: htmlpdf image
 
@@ -14,6 +16,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/htmlpdf
+  DOCKERHUB_IMAGE: docker.io/fellipesg/htmlpdf
 
 jobs:
   build:
@@ -66,6 +69,8 @@ jobs:
   merge:
     needs: build
     runs-on: ubuntu-24.04
+    env:
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -78,10 +83,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - if: env.HAS_DOCKERHUB == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - if: env.HAS_DOCKERHUB != 'true'
+        run: echo "::warning::DOCKERHUB_USERNAME / DOCKERHUB_TOKEN are not set; publishing to ghcr only."
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: |
+            ${{ env.DOCKERHUB_IMAGE }}
+            ${{ env.IMAGE }}
           tags: |
             type=match,pattern=htmlpdf-v(\d+\.\d+\.\d+),group=1
             type=match,pattern=htmlpdf-v(\d+\.\d+),group=1
@@ -89,6 +103,9 @@ jobs:
             type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
       - working-directory: digests
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE }}@sha256:%s ' *)
+          # Sources are the per-platform digests in ghcr; imagetools copies them to Docker Hub too.
+          # Without Docker Hub credentials, only the ghcr tags are created.
+          if [ "$HAS_DOCKERHUB" = true ]; then filter='.'; else filter='select(startswith("ghcr.io/"))'; fi
+          mapfile -t tags < <(jq -r ".tags[] | $filter | \"-t\", ." <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          mapfile -t sources < <(printf '${{ env.IMAGE }}@sha256:%s\n' *)
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
