@@ -341,8 +341,8 @@
         "dompdf": {
             "checks_passed": 7,
             "checks_total": 13,
-            "rmse": 0.303006,
-            "diff_pixels_pct": 18.67,
+            "rmse": 0.303261,
+            "diff_pixels_pct": 18.7,
             "failed_checks": [
                 "fits on one page (2 pages (want 1-1))",
                 "grid-cols-3: three KPI values on one line (never on one line)",
@@ -357,8 +357,8 @@
         "snappy": {
             "checks_passed": 8,
             "checks_total": 13,
-            "rmse": 0.300774,
-            "diff_pixels_pct": 18.99,
+            "rmse": 0.300015,
+            "diff_pixels_pct": 19.09,
             "failed_checks": [
                 "grid-cols-3: three KPI values on one line (never on one line)",
                 "...including the third (oklch colour card) (never on one line)",
@@ -372,8 +372,8 @@
         "rustpdf": {
             "checks_passed": 13,
             "checks_total": 13,
-            "rmse": 0.252125,
-            "diff_pixels_pct": 17.06,
+            "rmse": 0.03388,
+            "diff_pixels_pct": 1.68,
             "failed_checks": [],
             "pages": 1,
             "chrome_pages": 1

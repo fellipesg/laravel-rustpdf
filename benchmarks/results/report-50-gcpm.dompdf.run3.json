@@ -1,0 +1,21 @@
+{
+    "fixture": "report-50-gcpm",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "measured_at": "2026-12-15 13:45 UTC",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.85,
+    "inprocess_seconds": 0.8333,
+    "rss_kb": 75588,
+    "php_peak_bytes": 44040192,
+    "pdf_bytes": 180635,
+    "pages": 50,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.85 rss=75588"
+}

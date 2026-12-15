@@ -1,0 +1,21 @@
+{
+    "fixture": "report-50-fixed",
+    "engine": "wkhtmltopdf",
+    "engine_label": "wkhtmltopdf",
+    "engine_version": "wkhtmltopdf 0.12.6.1 (with patched qt)",
+    "measured_at": "2026-12-15 13:45 UTC",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.47,
+    "inprocess_seconds": null,
+    "rss_kb": 53108,
+    "php_peak_bytes": null,
+    "pdf_bytes": 274300,
+    "pages": 25,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.47 rss=53108"
+}

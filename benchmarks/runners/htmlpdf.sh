@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# htmlpdf runner: our own static binary (rust/), mounted by run.sh at /opt/htmlpdf.
+# htmlpdf runner: the static binary (rust/), mounted by run.sh at /opt/htmlpdf.
 #   htmlpdf.sh <input.html> <output.pdf>
 #
 # No asset scanning here: that is the binary's job. The only option is where relative URLs resolve

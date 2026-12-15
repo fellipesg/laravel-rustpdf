@@ -17,7 +17,7 @@ $fixtures = [
     'tailwind' => 'Tailwind v4 report card (linked compiled CSS: flex, grid, ring, oklch, `@layer`)',
     'breaks' => 'Page-break behaviour (forced breaks, `break-inside`/`break-after: avoid`, repeating `thead`, `orphans`/`widows`)',
 ];
-$engines = ['dompdf' => 'dompdf', 'chrome' => 'Chrome (headless)', 'wkhtmltopdf' => 'wkhtmltopdf', 'fulgur' => 'fulgur-cli 0.41 (raw engine)', 'htmlpdf' => 'htmlpdf (our CLI on fulgur 0.41)'];
+$engines = ['dompdf' => 'dompdf', 'chrome' => 'Chrome (headless)', 'wkhtmltopdf' => 'wkhtmltopdf', 'fulgur' => 'fulgur-cli 0.41', 'htmlpdf' => 'htmlpdf'];
 
 // ---- environment ---------------------------------------------------------------------------------
 $envFile = "$root/results/env.json";
@@ -89,111 +89,105 @@ foreach ($runs as $fx => $byEng) {
 }
 
 // ---- write markdown ---------------------------------------------------------------------------------
-$md = "# Benchmark results\n\n";
-$md .= "> Start with the **Viability scorecard** below: it answers the owner's three questions (speed, styles and complex rendering, page breaks) against wkhtmltopdf and dompdf. The rules are in `docs/viability.md`.\n>\n> Two Rust columns: **fulgur-cli** is the raw `fulgur` 0.41 CLI (plus a shell runner that registers assets), **htmlpdf** is our own binary "
-    . "(`rust/`, fulgur 0.41 as a library) with no asset scanning in the runner. The difference between them is the cost of our layer. "
-    . "dompdf and Chrome are the real competitors.\n\n";
-
-$md .= "## Environment\n\n";
 $versions = [];
 foreach ($agg as $byEng) { foreach ($byEng as $e => $a) { $versions[$e] = $a['version']; } }
-$md .= "| | |\n|---|---|\n";
-$md .= '| Date | ' . ($env['date'] ?? '-') . " |\n";
-$md .= '| Host | ' . ($env['host_cpu'] ?? '-') . ', ' . ($env['host_os'] ?? '-') . " |\n";
-$md .= '| Docker | ' . ($env['docker'] ?? '-') . ' (VM: ' . ($env['docker_cpus'] ?? '?') . ' CPUs, ' . ($env['docker_mem'] ?? '?') . " RAM), image `" . ($env['image'] ?? '-') . "`, base `debian:trixie`, arm64 |\n";
-$md .= '| Container memory cap | **`--memory ' . ($env['memory_cap'] ?? '4g') . "`** (OOM kills are recorded as failures) |\n";
-$md .= '| Per-run timeout | ' . ($env['timeout'] ?? '900') . " s |\n";
-$md .= '| dompdf | ' . ($versions['dompdf'] ?? '-') . ", `memory_limit=-1`, `chroot` = fixtures dir, `isRemoteEnabled=false`, A4 |\n";
-$md .= '| Chrome | ' . ($versions['chrome'] ?? '-') . ", `--headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf` |\n";
-$md .= '| wkhtmltopdf | ' . ($versions['wkhtmltopdf'] ?? '-') . " (official patched-Qt 0.12.6.1-3 build from github.com/wkhtmltopdf/packaging; `--quiet --enable-local-file-access -s A4`, everything else default: smart shrinking on, 10 mm margins, no `--print-media-type`) |\n";
-$md .= '| fulgur-cli | ' . ($versions['fulgur'] ?? '-') . " (prebuilt CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |\n";
-$md .= '| htmlpdf | ' . ($versions['htmlpdf'] ?? '-') . " (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>}`: no fonts configured, the embedded DejaVu set is used; paper from each fixture's `@page`) |\n";
-$measured = [];
-foreach ($runs as $byEng) { foreach ($byEng as $e => $list) { foreach ($list as $r) { if (isset($r['measured_at'])) { $measured[$e] = max($measured[$e] ?? '', $r['measured_at']); } } } }
-$when = [];
-foreach ($engines as $e => $label) { if (isset($versions[$e])) { $when[] = "$label: " . ($measured[$e] ?? 'earlier full run (' . ($env['date'] ?? '?') . ')'); } }
-$md .= '| Measured | ' . implode('; ', $when) . " |\n";
 $nr = [];
 foreach ($runs as $fx => $byEng) { if ($fx !== 'table-20k') { foreach ($byEng as $list) { $nr[] = count($list); } } }
 $nrTxt = $nr ? (min($nr) === max($nr) ? (string) max($nr) : min($nr) . '-' . max($nr)) : '?';
-$md .= "| Method | $nrTxt run(s) per (fixture, engine)" . ($nrTxt === '1' ? ' (**single run: timings are indicative only**)' : ', median reported') . "; `table-20k` 1 run. Wall time and max RSS from GNU `time` around the whole process (all engines measured the same way). |\n\n";
-$md .= "Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest single process it waited for, not the sum). "
-    . "`PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur/htmlpdf).\n\n";
 
-// ---- viability scorecard (computed) ---------------------------------------------------------------------
-$styleFixtures = ['invoice', 'dashboard', 'fonts-images', 'tailwind'];   // page-1 diff is averaged over these
-$rivals = ['wkhtmltopdf' => 'wkhtmltopdf', 'dompdf' => 'dompdf'];
-$ours = 'htmlpdf';
-
-/** checks passed / total for an engine over the checks of one criterion (all fixtures). */
-function critShare(array $checks, string $eng, string $crit): array
+/** "failed: out of memory (4g cap) after 318 s" for a run that produced no PDF, "ok" otherwise. */
+function statusText(array $a, array $env): string
 {
-    $p = 0; $t = 0;
-    foreach ($checks as $fx => $byEng) {
-        foreach ($byEng[$eng]['items'] ?? [] as $i) {
-            if ($i['criterion'] === $crit) { $t++; $p += $i['pass'] ? 1 : 0; }
-        }
-    }
-    return [$p, $t];
-}
-function meanRmse(array $compare, array $fixtures, string $eng): ?float
-{
-    $v = [];
-    foreach ($fixtures as $fx) {
-        $r = $compare[$fx][$eng]['rmse'] ?? null;
-        if ($r !== null) { $v[] = (float) $r; }
-    }
-    return $v ? array_sum($v) / count($v) : null;
-}
-function verdictWord(bool $better, bool $worse): string
-{
-    return $better ? 'BEATS' : ($worse ? 'LOSES' : 'TIES');
+    if ($a['status'] === 'ok') { return 'ok'; }
+    $what = str_replace(
+        ['oom', 'timeout', 'error'],
+        ['out of memory (' . ($env['memory_cap'] ?? '4g') . ' cap)', 'timeout (' . ($env['timeout'] ?? '900') . ' s limit)', 'no PDF produced'],
+        preg_replace('/^FAILED: /', '', $a['status'])
+    );
+    return 'failed: ' . $what . ($a['fail_wall'] !== null ? ' after ' . number_format($a['fail_wall'], $a['fail_wall'] < 100 ? 1 : 0) . ' s' : '');
 }
 
-$verdict = [];   // [criterion][rival] => [word, detail]
-foreach ($rivals as $rk => $rl) {
-    // speed: geometric mean of wall(htmlpdf)/wall(rival) over fixtures where both finished
-    $ratios = []; $won = 0;
-    foreach (array_keys($fixtures) as $fx) {
-        $o = $agg[$fx][$ours]['wall'] ?? null; $r = $agg[$fx][$rk]['wall'] ?? null;
-        if ($o !== null && $r !== null && $o > 0 && $r > 0) { $ratios[] = $o / $r; $won += $o < $r ? 1 : 0; }
-    }
-    if ($ratios) {
-        $gm = exp(array_sum(array_map('log', $ratios)) / count($ratios));
-        $verdict['speed'][$rk] = [verdictWord($gm < 0.95, $gm > 1.05), sprintf('htmlpdf is faster on %d of %d fixtures, geometric mean wall ratio %.2fx (htmlpdf / %s; below 1 is better)', $won, count($ratios), $gm, $rl)];
-    }
-    // styles: share of `styles` checks passed AND mean page-1 RMSE on the style fixtures
-    [$op, $ot] = critShare($checks, $ours, 'styles'); [$rp, $rt] = critShare($checks, $rk, 'styles');
-    $oShare = $ot ? $op / $ot : 0; $rShare = $rt ? $rp / $rt : 0;
-    $oR = meanRmse($compare, $styleFixtures, $ours); $rR = meanRmse($compare, $styleFixtures, $rk);
-    if ($ot && $oR !== null && $rR !== null) {
-        $better = $oShare > $rShare && $oR < $rR; $worse = $oShare < $rShare && $oR > $rR;
-        $word = $better ? 'BEATS' : ($worse ? 'LOSES' : (($oShare == $rShare && $oR == $rR) ? 'TIES' : 'MIXED'));
-        $verdict['styles'][$rk] = [$word, sprintf('style checks %d/%d vs %d/%d; mean page-1 RMSE vs Chrome %.3f vs %.3f (%s)', $op, $ot, $rp, $rt, $oR, $rR, $rl)];
-    }
-    // breaks: share of `breaks` checks passed
-    [$op, $ot] = critShare($checks, $ours, 'breaks'); [$rp, $rt] = critShare($checks, $rk, 'breaks');
-    if ($ot) {
-        $oShare = $op / $ot; $rShare = $rp / max($rt, 1);
-        $verdict['breaks'][$rk] = [verdictWord($oShare > $rShare, $oShare < $rShare), sprintf('break checks %d/%d vs %d/%d (%s)', $op, $ot, $rp, $rt, $rl)];
-    }
-}
-$crit = ['speed' => 'Speed', 'styles' => 'Styles and complex rendering', 'breaks' => 'Page breaks'];
-$allBeat = true;
-$md .= "## Viability scorecard\n\n";
-$md .= "The bar (owner): htmlpdf must beat **both** wkhtmltopdf and dompdf on speed, on styles/complex rendering, and on page breaks. Rules: `docs/viability.md`. Verdicts are computed from the data below.\n\n";
-$md .= "| Criterion | vs wkhtmltopdf | vs dompdf |\n|---|---|---|\n";
-foreach ($crit as $ck => $cl) {
+$md = "# Benchmark results\n\n";
+$md .= "- **Measured:** " . ($env['date'] ?? '-') . "\n- **htmlpdf:** " . ($versions['htmlpdf'] ?? '-') . "\n\n";
+$md .= "Five HTML-to-PDF engines render the same fixtures in the same container: dompdf (PHP), headless Chrome, wkhtmltopdf, "
+    . "fulgur-cli (the upstream fulgur 0.41 command-line tool) and htmlpdf (the binary behind laravel-rustpdf, `rust/`, which uses fulgur 0.41 as a library). "
+    . "For every (fixture, engine) the tables report wall time, peak memory, page count and output size, the result of automated checks on the PDF, "
+    . "and the pixel difference of page 1 against Chrome. A companion benchmark that drives the Laravel packages through their own APIs is in `laravel-packages/RESULTS.md`.\n\n";
+
+$md .= "## Scope and caveats\n\n";
+$md .= "- Single machine: " . ($env['host_cpu'] ?? '?') . " (arm64) running Docker with a " . ($env['docker_cpus'] ?? '?') . "-CPU / " . ($env['docker_mem'] ?? '?') . " VM; every engine runs inside one Debian container limited with `--memory " . ($env['memory_cap'] ?? '4g') . "`. Absolute times will differ on other hardware, operating systems and documents; compare engines with each other, not with numbers measured elsewhere.\n";
+$md .= "- Each fixture is one document. Results on other documents (different CSS, fonts, images, sizes) can differ in either direction.\n";
+$md .= "- Chrome is used as the fidelity reference. The checks (`benchmarks/checks/<fixture>.json`) were written for this benchmark; they inspect the PDF text and layout (text present, page count, page breaks, elements on one line, repeated headers, fonts, images, colours) and are not an exhaustive conformance suite. The diff against Chrome is a layout distance on page 1, not a quality score.\n";
+$md .= "- Timings include process start-up. Each engine is invoked once per document as a fresh process; a long-lived renderer (a warm PHP worker, a persistent browser) is not measured here.\n";
+$md .= "- A run that fails (out of memory, timeout, no PDF) is reported as failed with the time and memory reached; it is not retried.\n\n";
+
+$md .= "## Environment\n\n";
+$md .= "| | |\n|---|---|\n";
+$md .= '| Host | ' . ($env['host_cpu'] ?? '-') . ', ' . ($env['host_os'] ?? '-') . " |\n";
+$md .= '| Docker | ' . ($env['docker'] ?? '-') . ' (VM: ' . ($env['docker_cpus'] ?? '?') . ' CPUs, ' . ($env['docker_mem'] ?? '?') . " RAM), image `" . ($env['image'] ?? '-') . "`, base `debian:trixie`, arm64 |\n";
+$md .= '| Container limits | `--memory ' . ($env['memory_cap'] ?? '4g') . '`, per-run timeout ' . ($env['timeout'] ?? '900') . " s |\n";
+$md .= '| dompdf | ' . ($versions['dompdf'] ?? '-') . ", `memory_limit=-1`, `chroot` = fixtures dir, `isRemoteEnabled=false`, A4 |\n";
+$md .= '| Chrome | ' . ($versions['chrome'] ?? '-') . ", `--headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf` |\n";
+$md .= '| wkhtmltopdf | ' . ($versions['wkhtmltopdf'] ?? '-') . " (official patched-Qt 0.12.6.1-3 build from github.com/wkhtmltopdf/packaging; `--quiet --enable-local-file-access -s A4`, everything else default: smart shrinking on, 10 mm margins, no `--print-media-type`) |\n";
+$md .= '| fulgur-cli | ' . ($versions['fulgur'] ?? '-') . " (prebuilt upstream CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |\n";
+$md .= '| htmlpdf | ' . ($versions['htmlpdf'] ?? '-') . " (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>}`: no fonts configured, the embedded DejaVu set is used; paper from each fixture's `@page`) |\n\n";
+
+$md .= "## Method\n\n";
+$md .= "- $nrTxt run(s) per (fixture, engine), median reported; `table-20k` is 1 run per engine. Runs are sequential, never concurrent.\n";
+$md .= "- Wall time and max RSS come from GNU `time` around the whole process, the same way for every engine. Chrome's RSS is approximate: it is multi-process and GNU `time` reports the largest single process it waited for, not the sum.\n";
+$md .= "- The notes under the summary table list a fixture only where an engine finished faster than htmlpdf by more than 20% and more than 0.05 s; smaller differences are within run-to-run noise.\n";
+$md .= "- `PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process.\n";
+$md .= "- Checks: each PDF is converted to text/layout and evaluated against `benchmarks/checks/<fixture>.json`. Checks marked `chrome_exempt` cover cases Chrome cannot render or renders differently (see below); an engine without a PDF fails all its checks.\n";
+$md .= "- Diff vs Chrome: normalized RMSE of page 1 rasterised at 72 dpi (0 = identical).\n\n";
+
+// ---- summary ------------------------------------------------------------------------------------------
+$md .= "## Summary\n\n";
+$md .= "Median wall time in seconds and checks passed per fixture. `failed` = the run did not produce a PDF (reason and time in the tables below).\n\n";
+$md .= "| Fixture | " . implode(' | ', array_map(fn ($l) => "$l wall (s)", $engines)) . " | " . implode(' | ', array_map(fn ($l) => "$l checks", array_filter($engines, fn ($k) => $k !== 'chrome', ARRAY_FILTER_USE_KEY))) . " |\n";
+$md .= "|---|" . str_repeat('---:|', count($engines) + count($engines) - 1) . "\n";
+foreach ($fixtures as $fx => $title) {
+    $walls = [];
+    foreach ($engines as $eng => $label) { $walls[$eng] = $agg[$fx][$eng]['wall'] ?? null; }
+    $best = array_filter($walls, fn ($w) => $w !== null) ? min(array_filter($walls, fn ($w) => $w !== null)) : null;
     $cells = [];
-    foreach ($rivals as $rk => $rl) {
-        $v = $verdict[$ck][$rk] ?? ['n/a', 'no data'];
-        if ($v[0] !== 'BEATS') { $allBeat = false; }
-        $cells[] = "**{$v[0]}**: {$v[1]}";
+    foreach ($engines as $eng => $label) {
+        $w = $walls[$eng];
+        $cells[] = $w === null ? (isset($agg[$fx][$eng]) ? 'failed' : '-') : fmt($w);
     }
-    $md .= "| $cl | " . implode(' | ', $cells) . " |\n";
+    foreach ($engines as $eng => $label) {
+        if ($eng === 'chrome') { continue; }
+        $ch = $checks[$fx][$eng] ?? null;
+        $cells[] = $ch ? "{$ch['passed']}/{$ch['total']}" : '-';
+    }
+    $md .= "| $fx | " . implode(' | ', $cells) . " |\n";
 }
-$md .= "\n**Current verdict: " . ($allBeat ? 'htmlpdf beats both wkhtmltopdf and dompdf on all three criteria.' : 'htmlpdf does NOT beat both competitors on all three criteria (see the rows that are not BEATS).') . "**\n\n";
-$md .= "Per fixture and engine (checks: `benchmarks/checks/<fixture>.json`; diff = page-1 RMSE against Chrome, 0 is identical; time and RSS are medians of the runs; status is the suite status):\n\n";
+$md .= "\n";
+
+$notes = [];
+foreach ($fixtures as $fx => $title) {
+    $h = $agg[$fx]['htmlpdf'] ?? null;
+    if (!$h) { continue; }
+    if ($h['wall'] === null) { $notes[] = "`$fx`: htmlpdf " . statusText($h, $env) . '.'; continue; }
+    $faster = [];
+    foreach ($engines as $eng => $label) {
+        if ($eng === 'htmlpdf') { continue; }
+        $w = $agg[$fx][$eng]['wall'] ?? null;
+        // Only a clear loss is worth a note: more than 20% slower and more than 0.05 s (smaller gaps are run-to-run noise).
+        if ($w !== null && $h['wall'] - $w > 0.05 && $h['wall'] > $w * 1.2) { $faster[] = preg_replace('/ \d+(\.\d+)*$/', '', $label) . ' ' . fmt($w) . ' s'; }
+    }
+    if ($faster) { $notes[] = "`$fx`: " . implode(', ', $faster) . ', htmlpdf ' . fmt($h['wall']) . ' s.'; }
+    $ch = $checks[$fx]['htmlpdf'] ?? null;
+    if ($ch && $ch['passed'] < $ch['total']) { $notes[] = "`$fx`: htmlpdf passed {$ch['passed']}/{$ch['total']} checks (see the failed checks list below)."; }
+}
+foreach ($fixtures as $fx => $title) {
+    foreach ($engines as $eng => $label) {
+        if ($eng !== 'htmlpdf' && isset($agg[$fx][$eng]) && $agg[$fx][$eng]['status'] !== 'ok') { $notes[] = "`$fx`: $label " . statusText($agg[$fx][$eng], $env) . '.'; }
+    }
+}
+$md .= "Notes on the table:\n\n" . implode("\n", array_map(fn ($n) => "- $n", $notes)) . "\n\n";
+
+$md .= "## Checks and diff per fixture\n\n";
+$md .= "Checks: `benchmarks/checks/<fixture>.json`; diff = page-1 RMSE against Chrome (0 is identical); time and RSS are medians of the runs; status is the suite status.\n\n";
 $md .= "| Fixture | Engine | Checks passed | Diff vs Chrome | Wall (s) | Max RSS (MB) | Status |\n|---|---|---:|---:|---:|---:|---|\n";
 foreach ($fixtures as $fx => $title) {
     foreach ($engines as $eng => $label) {
@@ -203,7 +197,7 @@ foreach ($fixtures as $fx => $title) {
         $cs = $ch ? "{$ch['passed']}/{$ch['total']}" : '-';
         $rm = $compare[$fx][$eng]['rmse'] ?? null;
         $diff = $eng === 'chrome' ? ($a['wall'] !== null ? 'reference' : '-') : ($rm === null ? '-' : fmt((float) $rm, 3));
-        $md .= sprintf("| %s | %s | %s | %s | %s | %s | %s |\n", $fx, $label, $cs, $diff, fmt($a['wall']), $a['rss_mb'] !== null ? fmt($a['rss_mb'], 0) : '-', $a['status']);
+        $md .= sprintf("| %s | %s | %s | %s | %s | %s | %s |\n", $fx, $label, $cs, $diff, fmt($a['wall']), $a['rss_mb'] !== null ? fmt($a['rss_mb'], 0) : '-', statusText($a, $env));
     }
 }
 $exempt = [];
@@ -229,50 +223,19 @@ foreach ($fixtures as $fx => $title) {
     foreach ($engines as $eng => $label) {
         $a = $agg[$fx][$eng] ?? null;
         if (!$a) { continue; }
-        $wall = $a['wall'] !== null ? fmt($a['wall']) : ($a['fail_wall'] !== null ? '(died at ' . fmt($a['fail_wall'], 1) . ')' : '-');
+        $wall = $a['wall'] !== null ? fmt($a['wall']) : '-';
         $rss = $a['rss_mb'] !== null ? fmt($a['rss_mb'], 0) : ($a['fail_rss_mb'] !== null ? '(peak ' . fmt($a['fail_rss_mb'], 0) . ')' : '-');
         $rm = $compare[$fx][$eng]['rmse'] ?? null;
         $diff = $eng === 'chrome' ? ($a['wall'] !== null ? 'reference' : '-') : ($rm === null ? '-' : fmt((float) $rm, 3));
-        $md .= sprintf("| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", $fx, $label, $a['status'], $wall, $rss, $eng === 'dompdf' ? fmt($a['php_mb'], 0) : '-', fmt($a['size_kb'], 0), $a['pages'] ?? '-', $diff);
+        $md .= sprintf("| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", $fx, $label, statusText($a, $env), $wall, $rss, $eng === 'dompdf' ? fmt($a['php_mb'], 0) : '-', fmt($a['size_kb'], 0), $a['pages'] ?? '-', $diff);
     }
 }
-foreach ($agg as $fx => $byEng) {
-    foreach ($byEng as $eng => $a) {
-        if ($a['status'] !== 'ok') {
-            $md .= sprintf("\n- `%s` / %s: %s%s", $fx, $engines[$eng], $a['status'], $a['note'] ? " ({$a['note']})" : '');
-        }
-    }
-}
-$md .= "\n\nThe diff score is the normalized RMSE of page 1 (72 dpi) against Chrome (0 = identical, higher = further). It measures layout distance, not quality: Chrome itself is wrong for `report-50-fixed` (see below), so that row's score is not meaningful.\n\n";
+$md .= "\nThe diff score is the normalized RMSE of page 1 (72 dpi) against Chrome (0 = identical, higher = further). It measures layout distance, not quality: Chrome does not render the `report-50-fixed` idiom as intended (see the `chrome_exempt` note), so that row's score is not meaningful.\n\n";
 
-// ---- summary (computed) -----------------------------------------------------------------------------
-$md .= "## Summary (computed from the runs above)\n\n";
-foreach ($fixtures as $fx => $title) {
-    $d = $agg[$fx]['dompdf'] ?? null; $c = $agg[$fx]['chrome'] ?? null; $f = $agg[$fx]['fulgur'] ?? null;
-    if (!$f || !$f['wall']) { continue; }
-    $line = "- **$fx**: fulgur-cli " . fmt($f['wall']) . ' s, ' . fmt($f['rss_mb'], 0) . ' MB RSS, ' . ($f['pages'] ?? '?') . ' pages';
-    $h2 = $agg[$fx]['htmlpdf'] ?? null;
-    if ($h2 && $h2['wall'] !== null) {
-        $line .= '; htmlpdf ' . fmt($h2['wall']) . ' s, ' . fmt($h2['rss_mb'], 0) . ' MB RSS, ' . ($h2['pages'] ?? '?') . ' pages';
-    }
-    if ($d) {
-        $line .= $d['wall'] !== null
-            ? '; dompdf ' . fmt($d['wall']) . ' s (' . fmt($d['wall'] / $f['wall'], 1) . 'x), ' . fmt($d['rss_mb'], 0) . ' MB RSS, ' . ($d['pages'] ?? '?') . ' pages'
-            : '; dompdf ' . $d['status'] . ($d['fail_wall'] !== null ? ' after ' . fmt($d['fail_wall'], 1) . ' s' : '') . ($d['fail_rss_mb'] !== null ? ' at ~' . fmt($d['fail_rss_mb'], 0) . ' MB RSS' : '');
-    }
-    if ($c && $c['wall'] !== null) {
-        $line .= '; Chrome ' . fmt($c['wall']) . ' s (' . fmt($c['wall'] / $f['wall'], 1) . 'x), ' . fmt($c['rss_mb'], 0) . ' MB RSS (approx.)';
-    } elseif ($c) {
-        $line .= '; Chrome ' . $c['status'];
-    }
-    $md .= $line . ".\n";
-}
-$md .= "\n";
-
-// ---- overhead of our layer ------------------------------------------------------------------------
-$md .= "## Overhead of our layer (htmlpdf vs fulgur-cli)\n\n";
-$md .= "Same engine, same fixtures. fulgur-cli is the raw CLI driven by a shell/grep runner; htmlpdf adds options parsing, an HTML parse to find assets "
-    . "(skipped when the document has no `<img>`, `url(` or `<link`), chroot checks, stdout capture and an atomic file write.\n\n";
+// ---- htmlpdf vs fulgur-cli ------------------------------------------------------------------------
+$md .= "## htmlpdf vs fulgur-cli\n\n";
+$md .= "Both use fulgur 0.41. fulgur-cli is the upstream CLI driven by a shell runner that scans the HTML for assets and passes them with `-i` / `-f`; "
+    . "htmlpdf is a separate binary that uses fulgur as a library, parses options as JSON, scans the HTML for assets itself (skipped when the document has no `<img>`, `url(` or `<link`) and writes the PDF atomically.\n\n";
 $md .= "| Fixture | fulgur-cli wall (s) | htmlpdf wall (s) | Delta | fulgur-cli RSS (MB) | htmlpdf RSS (MB) | Pages (cli / htmlpdf) | PDF KB (cli / htmlpdf) |\n|---|---:|---:|---:|---:|---:|---:|---:|\n";
 foreach ($fixtures as $fx => $title) {
     $f = $agg[$fx]['fulgur'] ?? null; $h = $agg[$fx]['htmlpdf'] ?? null;
@@ -282,8 +245,7 @@ foreach ($fixtures as $fx => $title) {
         $delta >= 0 ? '+' : '-', fmt(abs($delta)), $delta >= 0 ? '+' : '-', fmt(abs($delta) / max($f['wall'], 0.001) * 100, 0),
         fmt($f['rss_mb'], 0), fmt($h['rss_mb'], 0), $f['pages'] ?? '-', $h['pages'] ?? '-', fmt($f['size_kb'], 0), fmt($h['size_kb'], 0));
 }
-$md .= "\nWall times of a few tens of milliseconds are dominated by process start-up and noise (3 runs, median); the large fixtures show the real overhead. "
-    . "fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops. htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.\n\n";
+$md .= "\nWall times of a few tens of milliseconds are dominated by process start-up and noise (median of the runs).\n\n";
 
 // ---- montages ---------------------------------------------------------------------------------------
 $md .= "## Visual comparison (page 1, 72 dpi: Chrome | dompdf | wkhtmltopdf | htmlpdf; fulgur-cli is in the tables but not drawn)\n\n";
@@ -302,8 +264,18 @@ foreach ($fixtures as $fx => $title) {
         $md .= "htmlpdf stderr: {$h['stderr_lines']} JSON diagnostic line(s) (" . implode(', ', array_map(fn ($k, $v) => "`$k` x$v", array_keys($codes), $codes)) . "); the PDF is the only thing on stdout.\n\n";
     }
 }
-$md .= "## Reproduce\n\n```bash\nbash benchmarks/run.sh            # everything\nbash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept\n```
-";
+$md .= "## Reproduce\n\n";
+$md .= "Prerequisites: Docker, and the htmlpdf binary for the container architecture at `bin/htmlpdf-linux-<arch>` (`scripts/rust.sh build`, or the release binary). Everything else is built into the benchmark image. "
+    . "Do not run other heavy containers or builds during a run: timings are wall-clock.\n\n";
+$md .= "```bash\nbash benchmarks/run.sh                      # all fixtures, all engines, 3 runs (1 for table-20k), --memory 4g, 900 s timeout\nbash benchmarks/run.sh --fixture invoice,breaks --engine htmlpdf,fulgur --runs 1   # filtered: other results are kept\n```\n\n";
+$md .= "Options: `--fixture`, `--engine`, `--runs`, `--runs-big`, `--timeout`, `--memory`, `--skip-build`. `report.php` regenerates this page from `results/*.json`.\n\n";
+$md .= "## Known limitations\n\n";
+$md .= "- Eight fixtures, one machine, one architecture (arm64 in a Docker VM), 3 runs per cell: small differences (a few milliseconds) are noise.\n";
+$md .= "- Process start-up dominates the one-page fixtures; those rows say little about throughput. See the Laravel packages benchmark for warm and bulk figures.\n";
+$md .= "- Chrome's memory figure is the largest single process, not the process tree.\n";
+$md .= "- The checks are specific to these fixtures. An engine can pass every check and still differ visually from Chrome (see the diff column and the montages).\n";
+$md .= "- `table-20k` is one run per engine; Chrome produced no PDF for it in this configuration and so has no page count or diff.\n";
+$md .= "- Fonts: htmlpdf uses its embedded DejaVu set unless fonts are configured, which affects output size (see `tailwind`) and text metrics.\n\n";
 
 file_put_contents("$root/RESULTS.md", $md);
 echo "RESULTS.md written (" . strlen($md) . " bytes)\n";

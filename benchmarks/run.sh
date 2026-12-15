@@ -27,7 +27,7 @@ done
 
 [ "$BUILD" = 1 ] && docker build -t "$IMAGE" "$HERE"
 
-# htmlpdf is our own static binary, built by `scripts/rust.sh build` and mounted into the container.
+# htmlpdf is the static binary, built by `scripts/rust.sh build` and mounted into the container.
 ROOT="$(cd "$HERE/.." && pwd)"
 case "$(uname -m)" in arm64|aarch64) ARCH=aarch64 ;; *) ARCH=x86_64 ;; esac
 if [ -z "$ENGINE" ] || [[ ",$ENGINE," == *",htmlpdf,"* ]]; then

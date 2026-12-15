@@ -1,0 +1,21 @@
+{
+    "fixture": "dashboard",
+    "engine": "fulgur",
+    "engine_label": "fulgur-cli 0.41 (raw engine)",
+    "engine_version": "fulgur 0.41.0",
+    "measured_at": "2026-12-15 13:50 UTC",
+    "run": 2,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.02,
+    "inprocess_seconds": null,
+    "rss_kb": 19688,
+    "php_peak_bytes": null,
+    "pdf_bytes": 35144,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "PDF written to /tmp/bench-run/dashboard.fulgur.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.02 rss=19688"
+}

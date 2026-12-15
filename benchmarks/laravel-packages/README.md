@@ -110,6 +110,6 @@ polls for the Rust build containers only).
 - **dompdf and PHP memory.** The CLI `memory_limit` here is Debian's `-1`; a default FPM pool (128 MB) would fail
   sooner. The 4 GB container cap is what bounds PHP.
 - **One engine, one page-1 RMSE.** RMSE is a coarse similarity score of page 1 only; the check files are the finer
-  instrument for what differs. Chrome cannot render `table-20k` (see `../NOTES.md`), so there is no reference for it.
+  instrument for what differs. Chrome cannot render `table-20k` (see `../RESULTS.md`), so there is no reference for it.
 - Single machine, single architecture (arm64 in a Docker Desktop VM on Apple silicon). Compare packages with each
   other, not absolute times with other hardware.

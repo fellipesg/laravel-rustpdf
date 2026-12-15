@@ -1,84 +1,109 @@
 # Benchmark results
 
-> Start with the **Viability scorecard** below: it answers the owner's three questions (speed, styles and complex rendering, page breaks) against wkhtmltopdf and dompdf. The rules are in `docs/viability.md`.
->
-> Two Rust columns: **fulgur-cli** is the raw `fulgur` 0.41 CLI (plus a shell runner that registers assets), **htmlpdf** is our own binary (`rust/`, fulgur 0.41 as a library) with no asset scanning in the runner. The difference between them is the cost of our layer. dompdf and Chrome are the real competitors.
+- **Measured:** 2026-12-15 13:51 UTC
+- **htmlpdf:** htmlpdf 0.5.1 / fulgur 0.41.0
+
+Five HTML-to-PDF engines render the same fixtures in the same container: dompdf (PHP), headless Chrome, wkhtmltopdf, fulgur-cli (the upstream fulgur 0.41 command-line tool) and htmlpdf (the binary behind laravel-rustpdf, `rust/`, which uses fulgur 0.41 as a library). For every (fixture, engine) the tables report wall time, peak memory, page count and output size, the result of automated checks on the PDF, and the pixel difference of page 1 against Chrome. A companion benchmark that drives the Laravel packages through their own APIs is in `laravel-packages/RESULTS.md`.
+
+## Scope and caveats
+
+- Single machine: Apple M1 Pro (arm64) running Docker with a 4-CPU / 7.7 GB VM; every engine runs inside one Debian container limited with `--memory 4g`. Absolute times will differ on other hardware, operating systems and documents; compare engines with each other, not with numbers measured elsewhere.
+- Each fixture is one document. Results on other documents (different CSS, fonts, images, sizes) can differ in either direction.
+- Chrome is used as the fidelity reference. The checks (`benchmarks/checks/<fixture>.json`) were written for this benchmark; they inspect the PDF text and layout (text present, page count, page breaks, elements on one line, repeated headers, fonts, images, colours) and are not an exhaustive conformance suite. The diff against Chrome is a layout distance on page 1, not a quality score.
+- Timings include process start-up. Each engine is invoked once per document as a fresh process; a long-lived renderer (a warm PHP worker, a persistent browser) is not measured here.
+- A run that fails (out of memory, timeout, no PDF) is reported as failed with the time and memory reached; it is not retried.
 
 ## Environment
 
 | | |
 |---|---|
-| Date | 2026-12-10 13:22 UTC |
 | Host | Apple M1 Pro, macOS 27.2.1 |
 | Docker | Docker 29.8.2 (VM: 4 CPUs, 7.7 GB RAM), image `rustpdf-bench`, base `debian:trixie`, arm64 |
-| Container memory cap | **`--memory 4g`** (OOM kills are recorded as failures) |
-| Per-run timeout | 900 s |
+| Container limits | `--memory 4g`, per-run timeout 900 s |
 | dompdf | dompdf v3.1.6 (PHP 8.4.28), `memory_limit=-1`, `chroot` = fixtures dir, `isRemoteEnabled=false`, A4 |
 | Chrome | Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie), `--headless --no-sandbox --disable-gpu --no-pdf-header-footer --print-to-pdf` |
 | wkhtmltopdf | wkhtmltopdf 0.12.6.1 (with patched qt) (official patched-Qt 0.12.6.1-3 build from github.com/wkhtmltopdf/packaging; `--quiet --enable-local-file-access -s A4`, everything else default: smart shrinking on, 10 mm margins, no `--print-media-type`) |
-| fulgur-cli | fulgur 0.41.0 (prebuilt CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |
-| htmlpdf | htmlpdf 0.1.2 / fulgur 0.41.0 (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>}`: no fonts configured, the embedded DejaVu set is used; paper from each fixture's `@page`) |
-| Measured | dompdf: 2026-12-10 13:21 UTC; Chrome (headless): 2026-12-10 13:21 UTC; wkhtmltopdf: 2026-12-10 13:21 UTC; fulgur-cli 0.41 (raw engine): 2026-12-10 13:21 UTC; htmlpdf (our CLI on fulgur 0.41): 2026-12-13 01:03 UTC |
-| Method | 1-3 run(s) per (fixture, engine), median reported; `table-20k` 1 run. Wall time and max RSS from GNU `time` around the whole process (all engines measured the same way). |
+| fulgur-cli | fulgur 0.41.0 (prebuilt upstream CLI, `fulgur render`; the runner scans the HTML and passes `-i` / `-f`) |
+| htmlpdf | htmlpdf 0.5.1 / fulgur 0.41.0 (static musl binary from `scripts/rust.sh build`, `render --options {base_path: <fixtures dir>}`: no fonts configured, the embedded DejaVu set is used; paper from each fixture's `@page`) |
 
-Notes: Chrome's RSS is approximate (multi-process; GNU time reports the largest single process it waited for, not the sum). `PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process. Wall time includes process start-up (PHP/Chromium/fulgur/htmlpdf).
+## Method
 
-## Viability scorecard
+- 3 run(s) per (fixture, engine), median reported; `table-20k` is 1 run per engine. Runs are sequential, never concurrent.
+- Wall time and max RSS come from GNU `time` around the whole process, the same way for every engine. Chrome's RSS is approximate: it is multi-process and GNU `time` reports the largest single process it waited for, not the sum.
+- The notes under the summary table list a fixture only where an engine finished faster than htmlpdf by more than 20% and more than 0.05 s; smaller differences are within run-to-run noise.
+- `PHP peak` is `memory_get_peak_usage(true)` inside the dompdf process.
+- Checks: each PDF is converted to text/layout and evaluated against `benchmarks/checks/<fixture>.json`. Checks marked `chrome_exempt` cover cases Chrome cannot render or renders differently (see below); an engine without a PDF fails all its checks.
+- Diff vs Chrome: normalized RMSE of page 1 rasterised at 72 dpi (0 = identical).
 
-The bar (owner): htmlpdf must beat **both** wkhtmltopdf and dompdf on speed, on styles/complex rendering, and on page breaks. Rules: `docs/viability.md`. Verdicts are computed from the data below.
+## Summary
 
-| Criterion | vs wkhtmltopdf | vs dompdf |
-|---|---|---|
-| Speed | **BEATS**: htmlpdf is faster on 7 of 8 fixtures, geometric mean wall ratio 0.22x (htmlpdf / wkhtmltopdf; below 1 is better) | **BEATS**: htmlpdf is faster on 7 of 7 fixtures, geometric mean wall ratio 0.15x (htmlpdf / dompdf; below 1 is better) |
-| Styles and complex rendering | **BEATS**: style checks 23/25 vs 17/25; mean page-1 RMSE vs Chrome 0.168 vs 0.217 (wkhtmltopdf) | **BEATS**: style checks 23/25 vs 15/25; mean page-1 RMSE vs Chrome 0.168 vs 0.205 (dompdf) |
-| Page breaks | **BEATS**: break checks 27/29 vs 11/29 (wkhtmltopdf) | **BEATS**: break checks 27/29 vs 12/29 (dompdf) |
+Median wall time in seconds and checks passed per fixture. `failed` = the run did not produce a PDF (reason and time in the tables below).
 
-**Current verdict: htmlpdf beats both wkhtmltopdf and dompdf on all three criteria.**
+| Fixture | dompdf wall (s) | Chrome (headless) wall (s) | wkhtmltopdf wall (s) | fulgur-cli 0.41 wall (s) | htmlpdf wall (s) | dompdf checks | wkhtmltopdf checks | fulgur-cli 0.41 checks | htmlpdf checks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| invoice | 0.11 | 0.33 | 0.26 | 0.02 | 0.03 | 9/9 | 9/9 | 7/9 | 8/9 |
+| report-50-fixed | 1.02 | 0.57 | 0.46 | 0.11 | 0.18 | 1/2 | 0/2 | 1/2 | 2/2 |
+| report-50-gcpm | 0.85 | 0.55 | 0.50 | 0.64 | 0.14 | 1/5 | 0/5 | 5/5 | 5/5 |
+| table-20k | failed | failed | 6.97 | 5.43 | 3.18 | 0/4 | 4/4 | 4/4 | 4/4 |
+| dashboard | 0.11 | 0.49 | 0.26 | 0.02 | 0.03 | 3/7 | 4/7 | 7/7 | 7/7 |
+| fonts-images | 0.08 | 0.30 | 0.25 | 0.02 | 0.03 | 5/5 | 5/5 | 4/5 | 5/5 |
+| tailwind | 0.06 | 0.48 | 0.24 | 0.02 | 0.04 | 7/13 | 8/13 | 11/13 | 13/13 |
+| breaks | 0.17 | 0.31 | 0.26 | 0.02 | 0.03 | 10/19 | 8/19 | 17/19 | 17/19 |
 
-Per fixture and engine (checks: `benchmarks/checks/<fixture>.json`; diff = page-1 RMSE against Chrome, 0 is identical; time and RSS are medians of the runs; status is the suite status):
+Notes on the table:
+
+- `invoice`: htmlpdf passed 8/9 checks (see the failed checks list below).
+- `report-50-fixed`: fulgur-cli 0.11 s, htmlpdf 0.18 s.
+- `breaks`: htmlpdf passed 17/19 checks (see the failed checks list below).
+- `table-20k`: dompdf failed: out of memory (4g cap) after 318 s.
+- `table-20k`: Chrome (headless) failed: no PDF produced after 10.4 s.
+
+## Checks and diff per fixture
+
+Checks: `benchmarks/checks/<fixture>.json`; diff = page-1 RMSE against Chrome (0 is identical); time and RSS are medians of the runs; status is the suite status.
 
 | Fixture | Engine | Checks passed | Diff vs Chrome | Wall (s) | Max RSS (MB) | Status |
 |---|---|---:|---:|---:|---:|---|
-| invoice | dompdf | 9/9 | 0.164 | 0.23 | 52 | ok |
-| invoice | Chrome (headless) | 9/9 | reference | 1.56 | 216 | ok |
-| invoice | wkhtmltopdf | 9/9 | 0.192 | 0.29 | 41 | ok |
-| invoice | fulgur-cli 0.41 (raw engine) | 7/9 | 0.160 | 0.05 | 18 | ok |
-| invoice | htmlpdf (our CLI on fulgur 0.41) | 8/9 | 0.158 | 0.03 | 21 | ok |
-| report-50-fixed | dompdf | 1/2 | 0.239 | 1.67 | 80 | ok |
-| report-50-fixed | Chrome (headless) | 1/2 | reference | 2.05 | 233 | ok |
-| report-50-fixed | wkhtmltopdf | 0/2 | 0.231 | 0.64 | 48 | ok |
-| report-50-fixed | fulgur-cli 0.41 (raw engine) | 1/2 | 0.130 | 0.25 | 37 | ok |
-| report-50-fixed | htmlpdf (our CLI on fulgur 0.41) | 2/2 | 0.119 | 0.35 | 54 | ok |
-| report-50-gcpm | dompdf | 1/5 | 0.235 | 1.72 | 72 | ok |
-| report-50-gcpm | Chrome (headless) | 5/5 | reference | 3.03 | 228 | ok |
-| report-50-gcpm | wkhtmltopdf | 0/5 | 0.229 | 0.81 | 50 | ok |
-| report-50-gcpm | fulgur-cli 0.41 (raw engine) | 5/5 | 0.123 | 1.55 | 68 | ok |
-| report-50-gcpm | htmlpdf (our CLI on fulgur 0.41) | 5/5 | 0.111 | 0.39 | 66 | ok |
-| table-20k | dompdf | 0/4 | - | - | - | FAILED: timeout |
-| table-20k | Chrome (headless) | 0/4 | - | - | - | FAILED: error |
-| table-20k | wkhtmltopdf | 4/4 | - | 10.56 | 175 | ok |
-| table-20k | fulgur-cli 0.41 (raw engine) | 4/4 | - | 13.61 | 713 | ok |
-| table-20k | htmlpdf (our CLI on fulgur 0.41) | 4/4 | - | 16.77 | 1,014 | ok |
-| dashboard | dompdf | 3/7 | 0.132 | 0.64 | 49 | ok |
-| dashboard | Chrome (headless) | 7/7 | reference | 5.19 | 217 | ok |
-| dashboard | wkhtmltopdf | 4/7 | 0.147 | 0.68 | 41 | ok |
-| dashboard | fulgur-cli 0.41 (raw engine) | 7/7 | 0.110 | 0.16 | 19 | ok |
-| dashboard | htmlpdf (our CLI on fulgur 0.41) | 7/7 | 0.109 | 0.05 | 21 | ok |
-| fonts-images | dompdf | 5/5 | 0.218 | 0.41 | 49 | ok |
-| fonts-images | Chrome (headless) | 5/5 | reference | 1.23 | 217 | ok |
-| fonts-images | wkhtmltopdf | 5/5 | 0.225 | 0.29 | 43 | ok |
-| fonts-images | fulgur-cli 0.41 (raw engine) | 4/5 | 0.209 | 0.05 | 18 | ok |
-| fonts-images | htmlpdf (our CLI on fulgur 0.41) | 5/5 | 0.165 | 0.04 | 24 | ok |
-| tailwind | dompdf | 7/13 | 0.305 | 0.11 | 39 | ok |
-| tailwind | Chrome (headless) | 13/13 | reference | 2.57 | 221 | ok |
-| tailwind | wkhtmltopdf | 8/13 | 0.306 | 0.49 | 41 | ok |
-| tailwind | fulgur-cli 0.41 (raw engine) | 11/13 | 0.240 | 0.06 | 19 | ok |
-| tailwind | htmlpdf (our CLI on fulgur 0.41) | 12/13 | 0.240 | 0.04 | 24 | ok |
-| breaks | dompdf | 10/19 | 0.080 | 0.48 | 58 | ok |
-| breaks | Chrome (headless) | 19/19 | reference | 1.36 | 218 | ok |
-| breaks | wkhtmltopdf | 8/19 | 0.067 | 0.29 | 41 | ok |
-| breaks | fulgur-cli 0.41 (raw engine) | 17/19 | 0.010 | 0.06 | 19 | ok |
-| breaks | htmlpdf (our CLI on fulgur 0.41) | 17/19 | 0.010 | 0.04 | 22 | ok |
+| invoice | dompdf | 9/9 | 0.164 | 0.11 | 53 | ok |
+| invoice | Chrome (headless) | 9/9 | reference | 0.33 | 212 | ok |
+| invoice | wkhtmltopdf | 9/9 | 0.192 | 0.26 | 42 | ok |
+| invoice | fulgur-cli 0.41 | 7/9 | 0.160 | 0.02 | 18 | ok |
+| invoice | htmlpdf | 8/9 | 0.089 | 0.03 | 37 | ok |
+| report-50-fixed | dompdf | 1/2 | 0.239 | 1.02 | 80 | ok |
+| report-50-fixed | Chrome (headless) | 1/2 | reference | 0.57 | 230 | ok |
+| report-50-fixed | wkhtmltopdf | 0/2 | 0.231 | 0.46 | 52 | ok |
+| report-50-fixed | fulgur-cli 0.41 | 1/2 | 0.130 | 0.11 | 37 | ok |
+| report-50-fixed | htmlpdf | 2/2 | 0.118 | 0.18 | 97 | ok |
+| report-50-gcpm | dompdf | 1/5 | 0.235 | 0.85 | 74 | ok |
+| report-50-gcpm | Chrome (headless) | 5/5 | reference | 0.55 | 230 | ok |
+| report-50-gcpm | wkhtmltopdf | 0/5 | 0.229 | 0.50 | 48 | ok |
+| report-50-gcpm | fulgur-cli 0.41 | 5/5 | 0.123 | 0.64 | 68 | ok |
+| report-50-gcpm | htmlpdf | 5/5 | 0.109 | 0.14 | 113 | ok |
+| table-20k | dompdf | 0/4 | - | - | - | failed: out of memory (4g cap) after 318 s |
+| table-20k | Chrome (headless) | 0/4 | - | - | - | failed: no PDF produced after 10.4 s |
+| table-20k | wkhtmltopdf | 4/4 | - | 6.97 | 175 | ok |
+| table-20k | fulgur-cli 0.41 | 4/4 | - | 5.43 | 715 | ok |
+| table-20k | htmlpdf | 4/4 | - | 3.18 | 839 | ok |
+| dashboard | dompdf | 3/7 | 0.132 | 0.11 | 50 | ok |
+| dashboard | Chrome (headless) | 7/7 | reference | 0.49 | 211 | ok |
+| dashboard | wkhtmltopdf | 4/7 | 0.147 | 0.26 | 41 | ok |
+| dashboard | fulgur-cli 0.41 | 7/7 | 0.110 | 0.02 | 19 | ok |
+| dashboard | htmlpdf | 7/7 | 0.049 | 0.03 | 37 | ok |
+| fonts-images | dompdf | 5/5 | 0.218 | 0.08 | 49 | ok |
+| fonts-images | Chrome (headless) | 5/5 | reference | 0.30 | 211 | ok |
+| fonts-images | wkhtmltopdf | 5/5 | 0.225 | 0.25 | 44 | ok |
+| fonts-images | fulgur-cli 0.41 | 4/5 | 0.209 | 0.02 | 18 | ok |
+| fonts-images | htmlpdf | 5/5 | 0.048 | 0.03 | 46 | ok |
+| tailwind | dompdf | 7/13 | 0.305 | 0.06 | 40 | ok |
+| tailwind | Chrome (headless) | 13/13 | reference | 0.48 | 221 | ok |
+| tailwind | wkhtmltopdf | 8/13 | 0.306 | 0.24 | 41 | ok |
+| tailwind | fulgur-cli 0.41 | 11/13 | 0.240 | 0.02 | 19 | ok |
+| tailwind | htmlpdf | 13/13 | 0.033 | 0.04 | 53 | ok |
+| breaks | dompdf | 10/19 | 0.080 | 0.17 | 62 | ok |
+| breaks | Chrome (headless) | 19/19 | reference | 0.31 | 213 | ok |
+| breaks | wkhtmltopdf | 8/19 | 0.067 | 0.26 | 40 | ok |
+| breaks | fulgur-cli 0.41 | 17/19 | 0.010 | 0.02 | 19 | ok |
+| breaks | htmlpdf | 17/19 | 0.010 | 0.03 | 39 | ok |
 
 Chrome is the reference: every check it is evaluated on passes. Checks marked `chrome_exempt` (report-50-fixed: 1, table-20k: 4) cover cases Chrome cannot render or renders wrongly (`table-20k` has no Chrome PDF; the dompdf `position: fixed` idiom in `report-50-fixed`), so Chrome is shown as failing them; they still count for the other engines. An engine without a PDF fails all its checks.
 
@@ -144,7 +169,7 @@ Chrome is the reference: every check it is evaluated on passes. Checks marked `c
 - `tailwind` / flex justify-between header: title and pill (`styles`): never on one line
 - `tailwind` / text-uppercase applied (VEÍCULOS ATIVOS) (`styles`): not found
 
-**fulgur-cli 0.41 (raw engine)** (8 failed)
+**fulgur-cli 0.41** (8 failed)
 
 - `breaks` / break-after: avoid: heading is not orphaned at the page bottom (`breaks`): [[HEAD-AVOID]] p6, [[HEAD-AVOID-BODY]] p7
 - `breaks` / ...and the paragraph did break (9 lines then 3) (`breaks`): [[WID-L01]] p17, [[WID-L12]] p17
@@ -155,90 +180,75 @@ Chrome is the reference: every check it is evaluated on passes. Checks marked `c
 - `tailwind` / text with fi ligatures is extractable (Oficina Aurora Serviços Técnicos Ltda.) (`content`): not found
 - `tailwind` / text-uppercase applied (VEÍCULOS ATIVOS) (`styles`): not found
 
-**htmlpdf (our CLI on fulgur 0.41)** (4 failed)
+**htmlpdf** (3 failed)
 
 - `breaks` / break-after: avoid: heading is not orphaned at the page bottom (`breaks`): [[HEAD-AVOID]] p6, [[HEAD-AVOID-BODY]] p7
 - `breaks` / ...and the paragraph did break (9 lines then 3) (`breaks`): [[WID-L01]] p17, [[WID-L12]] p17
 - `invoice` / float left notes and float right totals side by side (`styles`): never on one line
-- `tailwind` / text-uppercase applied (VEÍCULOS ATIVOS) (`styles`): not found
 
 ## Results
 
 | Fixture | Engine | Status | Wall (s) | Max RSS (MB) | PHP peak (MB) | PDF (KB) | Pages | Diff vs Chrome (RMSE) |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| invoice | dompdf | ok | 0.23 | 52 | 22 | 29 | 1 | 0.164 |
-| invoice | Chrome (headless) | ok | 1.56 | 216 | - | 53 | 1 | reference |
-| invoice | wkhtmltopdf | ok | 0.29 | 41 | - | 28 | 1 | 0.192 |
-| invoice | fulgur-cli 0.41 (raw engine) | ok | 0.05 | 18 | - | 37 | 1 | 0.160 |
-| invoice | htmlpdf (our CLI on fulgur 0.41) | ok | 0.03 | 21 | - | 37 | 1 | 0.158 |
-| report-50-fixed | dompdf | ok | 1.67 | 80 | 48 | 186 | 50 | 0.239 |
-| report-50-fixed | Chrome (headless) | ok | 2.05 | 233 | - | 681 | 50 | reference |
-| report-50-fixed | wkhtmltopdf | ok | 0.64 | 48 | - | 268 | 25 | 0.231 |
-| report-50-fixed | fulgur-cli 0.41 (raw engine) | ok | 0.25 | 37 | - | 222 | 50 | 0.130 |
-| report-50-fixed | htmlpdf (our CLI on fulgur 0.41) | ok | 0.35 | 54 | - | 223 | 50 | 0.119 |
-| report-50-gcpm | dompdf | ok | 1.72 | 72 | 42 | 176 | 50 | 0.235 |
-| report-50-gcpm | Chrome (headless) | ok | 3.03 | 228 | - | 675 | 50 | reference |
-| report-50-gcpm | wkhtmltopdf | ok | 0.81 | 50 | - | 268 | 25 | 0.229 |
-| report-50-gcpm | fulgur-cli 0.41 (raw engine) | ok | 1.55 | 68 | - | 215 | 50 | 0.123 |
-| report-50-gcpm | htmlpdf (our CLI on fulgur 0.41) | ok | 0.39 | 66 | - | 216 | 50 | 0.111 |
-| table-20k | dompdf | FAILED: timeout | (died at 600.6) | (peak 2,296) | - | - | - | - |
-| table-20k | Chrome (headless) | FAILED: error | (died at 138.0) | (peak 159) | - | - | - | - |
-| table-20k | wkhtmltopdf | ok | 10.56 | 175 | - | 1,821 | 313 | - |
-| table-20k | fulgur-cli 0.41 (raw engine) | ok | 13.61 | 713 | - | 2,193 | 385 | - |
-| table-20k | htmlpdf (our CLI on fulgur 0.41) | ok | 16.77 | 1,014 | - | 2,181 | 385 | - |
-| dashboard | dompdf | ok | 0.64 | 49 | 20 | 38 | 2 | 0.132 |
-| dashboard | Chrome (headless) | ok | 5.19 | 217 | - | 56 | 1 | reference |
-| dashboard | wkhtmltopdf | ok | 0.68 | 41 | - | 33 | 1 | 0.147 |
-| dashboard | fulgur-cli 0.41 (raw engine) | ok | 0.16 | 19 | - | 34 | 1 | 0.110 |
-| dashboard | htmlpdf (our CLI on fulgur 0.41) | ok | 0.05 | 21 | - | 43 | 1 | 0.109 |
-| fonts-images | dompdf | ok | 0.41 | 49 | 20 | 38 | 1 | 0.218 |
-| fonts-images | Chrome (headless) | ok | 1.23 | 217 | - | 50 | 1 | reference |
-| fonts-images | wkhtmltopdf | ok | 0.29 | 43 | - | 35 | 1 | 0.225 |
-| fonts-images | fulgur-cli 0.41 (raw engine) | ok | 0.05 | 18 | - | 32 | 1 | 0.209 |
-| fonts-images | htmlpdf (our CLI on fulgur 0.41) | ok | 0.04 | 24 | - | 44 | 1 | 0.165 |
-| tailwind | dompdf | ok | 0.11 | 39 | 8 | 5 | 2 | 0.305 |
-| tailwind | Chrome (headless) | ok | 2.57 | 221 | - | 225 | 1 | reference |
-| tailwind | wkhtmltopdf | ok | 0.49 | 41 | - | 25 | 1 | 0.306 |
-| tailwind | fulgur-cli 0.41 (raw engine) | ok | 0.06 | 19 | - | 45 | 1 | 0.240 |
-| tailwind | htmlpdf (our CLI on fulgur 0.41) | ok | 0.04 | 24 | - | 45 | 1 | 0.240 |
-| breaks | dompdf | ok | 0.48 | 58 | 32 | 34 | 15 | 0.080 |
-| breaks | Chrome (headless) | ok | 1.36 | 218 | - | 136 | 17 | reference |
-| breaks | wkhtmltopdf | ok | 0.29 | 41 | - | 38 | 10 | 0.067 |
-| breaks | fulgur-cli 0.41 (raw engine) | ok | 0.06 | 19 | - | 211 | 17 | 0.010 |
-| breaks | htmlpdf (our CLI on fulgur 0.41) | ok | 0.04 | 22 | - | 211 | 17 | 0.010 |
+| invoice | dompdf | ok | 0.11 | 53 | 22 | 29 | 1 | 0.164 |
+| invoice | Chrome (headless) | ok | 0.33 | 212 | - | 53 | 1 | reference |
+| invoice | wkhtmltopdf | ok | 0.26 | 42 | - | 28 | 1 | 0.192 |
+| invoice | fulgur-cli 0.41 | ok | 0.02 | 18 | - | 37 | 1 | 0.160 |
+| invoice | htmlpdf | ok | 0.03 | 37 | - | 37 | 1 | 0.089 |
+| report-50-fixed | dompdf | ok | 1.02 | 80 | 48 | 186 | 50 | 0.239 |
+| report-50-fixed | Chrome (headless) | ok | 0.57 | 230 | - | 681 | 50 | reference |
+| report-50-fixed | wkhtmltopdf | ok | 0.46 | 52 | - | 268 | 25 | 0.231 |
+| report-50-fixed | fulgur-cli 0.41 | ok | 0.11 | 37 | - | 222 | 50 | 0.130 |
+| report-50-fixed | htmlpdf | ok | 0.18 | 97 | - | 222 | 50 | 0.118 |
+| report-50-gcpm | dompdf | ok | 0.85 | 74 | 42 | 176 | 50 | 0.235 |
+| report-50-gcpm | Chrome (headless) | ok | 0.55 | 230 | - | 675 | 50 | reference |
+| report-50-gcpm | wkhtmltopdf | ok | 0.50 | 48 | - | 268 | 25 | 0.229 |
+| report-50-gcpm | fulgur-cli 0.41 | ok | 0.64 | 68 | - | 215 | 50 | 0.123 |
+| report-50-gcpm | htmlpdf | ok | 0.14 | 113 | - | 216 | 50 | 0.109 |
+| table-20k | dompdf | failed: out of memory (4g cap) after 318 s | - | (peak 4,074) | - | - | - | - |
+| table-20k | Chrome (headless) | failed: no PDF produced after 10.4 s | - | (peak 217) | - | - | - | - |
+| table-20k | wkhtmltopdf | ok | 6.97 | 175 | - | 1,821 | 313 | - |
+| table-20k | fulgur-cli 0.41 | ok | 5.43 | 715 | - | 2,193 | 385 | - |
+| table-20k | htmlpdf | ok | 3.18 | 839 | - | 2,124 | 364 | - |
+| dashboard | dompdf | ok | 0.11 | 50 | 20 | 38 | 2 | 0.132 |
+| dashboard | Chrome (headless) | ok | 0.49 | 211 | - | 56 | 1 | reference |
+| dashboard | wkhtmltopdf | ok | 0.26 | 41 | - | 33 | 1 | 0.147 |
+| dashboard | fulgur-cli 0.41 | ok | 0.02 | 19 | - | 34 | 1 | 0.110 |
+| dashboard | htmlpdf | ok | 0.03 | 37 | - | 44 | 1 | 0.049 |
+| fonts-images | dompdf | ok | 0.08 | 49 | 18 | 38 | 1 | 0.218 |
+| fonts-images | Chrome (headless) | ok | 0.30 | 211 | - | 50 | 1 | reference |
+| fonts-images | wkhtmltopdf | ok | 0.25 | 44 | - | 35 | 1 | 0.225 |
+| fonts-images | fulgur-cli 0.41 | ok | 0.02 | 18 | - | 32 | 1 | 0.209 |
+| fonts-images | htmlpdf | ok | 0.03 | 46 | - | 44 | 1 | 0.048 |
+| tailwind | dompdf | ok | 0.06 | 40 | 8 | 5 | 2 | 0.305 |
+| tailwind | Chrome (headless) | ok | 0.48 | 221 | - | 225 | 1 | reference |
+| tailwind | wkhtmltopdf | ok | 0.24 | 41 | - | 25 | 1 | 0.306 |
+| tailwind | fulgur-cli 0.41 | ok | 0.02 | 19 | - | 45 | 1 | 0.240 |
+| tailwind | htmlpdf | ok | 0.04 | 53 | - | 443 | 1 | 0.033 |
+| breaks | dompdf | ok | 0.17 | 62 | 32 | 34 | 15 | 0.080 |
+| breaks | Chrome (headless) | ok | 0.31 | 213 | - | 136 | 17 | reference |
+| breaks | wkhtmltopdf | ok | 0.26 | 40 | - | 38 | 10 | 0.067 |
+| breaks | fulgur-cli 0.41 | ok | 0.02 | 19 | - | 211 | 17 | 0.010 |
+| breaks | htmlpdf | ok | 0.03 | 39 | - | 211 | 17 | 0.010 |
 
-- `table-20k` / Chrome (headless): FAILED: error (runner exited 0 but wrote no PDF)
-- `table-20k` / dompdf: FAILED: timeout
+The diff score is the normalized RMSE of page 1 (72 dpi) against Chrome (0 = identical, higher = further). It measures layout distance, not quality: Chrome does not render the `report-50-fixed` idiom as intended (see the `chrome_exempt` note), so that row's score is not meaningful.
 
-The diff score is the normalized RMSE of page 1 (72 dpi) against Chrome (0 = identical, higher = further). It measures layout distance, not quality: Chrome itself is wrong for `report-50-fixed` (see below), so that row's score is not meaningful.
+## htmlpdf vs fulgur-cli
 
-## Summary (computed from the runs above)
-
-- **invoice**: fulgur-cli 0.05 s, 18 MB RSS, 1 pages; htmlpdf 0.03 s, 21 MB RSS, 1 pages; dompdf 0.23 s (4.6x), 52 MB RSS, 1 pages; Chrome 1.56 s (31.2x), 216 MB RSS (approx.).
-- **report-50-fixed**: fulgur-cli 0.25 s, 37 MB RSS, 50 pages; htmlpdf 0.35 s, 54 MB RSS, 50 pages; dompdf 1.67 s (6.7x), 80 MB RSS, 50 pages; Chrome 2.05 s (8.2x), 233 MB RSS (approx.).
-- **report-50-gcpm**: fulgur-cli 1.55 s, 68 MB RSS, 50 pages; htmlpdf 0.39 s, 66 MB RSS, 50 pages; dompdf 1.72 s (1.1x), 72 MB RSS, 50 pages; Chrome 3.03 s (2.0x), 228 MB RSS (approx.).
-- **table-20k**: fulgur-cli 13.61 s, 713 MB RSS, 385 pages; htmlpdf 16.77 s, 1,014 MB RSS, 385 pages; dompdf FAILED: timeout after 600.6 s at ~2,296 MB RSS; Chrome FAILED: error.
-- **dashboard**: fulgur-cli 0.16 s, 19 MB RSS, 1 pages; htmlpdf 0.05 s, 21 MB RSS, 1 pages; dompdf 0.64 s (4.0x), 49 MB RSS, 2 pages; Chrome 5.19 s (32.4x), 217 MB RSS (approx.).
-- **fonts-images**: fulgur-cli 0.05 s, 18 MB RSS, 1 pages; htmlpdf 0.04 s, 24 MB RSS, 1 pages; dompdf 0.41 s (8.2x), 49 MB RSS, 1 pages; Chrome 1.23 s (24.6x), 217 MB RSS (approx.).
-- **tailwind**: fulgur-cli 0.06 s, 19 MB RSS, 1 pages; htmlpdf 0.04 s, 24 MB RSS, 1 pages; dompdf 0.11 s (1.8x), 39 MB RSS, 2 pages; Chrome 2.57 s (42.8x), 221 MB RSS (approx.).
-- **breaks**: fulgur-cli 0.06 s, 19 MB RSS, 17 pages; htmlpdf 0.04 s, 22 MB RSS, 17 pages; dompdf 0.48 s (8.0x), 58 MB RSS, 15 pages; Chrome 1.36 s (22.7x), 218 MB RSS (approx.).
-
-## Overhead of our layer (htmlpdf vs fulgur-cli)
-
-Same engine, same fixtures. fulgur-cli is the raw CLI driven by a shell/grep runner; htmlpdf adds options parsing, an HTML parse to find assets (skipped when the document has no `<img>`, `url(` or `<link`), chroot checks, stdout capture and an atomic file write.
+Both use fulgur 0.41. fulgur-cli is the upstream CLI driven by a shell runner that scans the HTML for assets and passes them with `-i` / `-f`; htmlpdf is a separate binary that uses fulgur as a library, parses options as JSON, scans the HTML for assets itself (skipped when the document has no `<img>`, `url(` or `<link`) and writes the PDF atomically.
 
 | Fixture | fulgur-cli wall (s) | htmlpdf wall (s) | Delta | fulgur-cli RSS (MB) | htmlpdf RSS (MB) | Pages (cli / htmlpdf) | PDF KB (cli / htmlpdf) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| invoice | 0.05 | 0.03 | -0.02 s (-40%) | 18 | 21 | 1 / 1 | 37 / 37 |
-| report-50-fixed | 0.25 | 0.35 | +0.10 s (+40%) | 37 | 54 | 50 / 50 | 222 / 223 |
-| report-50-gcpm | 1.55 | 0.39 | -1.16 s (-75%) | 68 | 66 | 50 / 50 | 215 / 216 |
-| table-20k | 13.61 | 16.77 | +3.16 s (+23%) | 713 | 1,014 | 385 / 385 | 2,193 / 2,181 |
-| dashboard | 0.16 | 0.05 | -0.11 s (-69%) | 19 | 21 | 1 / 1 | 34 / 43 |
-| fonts-images | 0.05 | 0.04 | -0.01 s (-20%) | 18 | 24 | 1 / 1 | 32 / 44 |
-| tailwind | 0.06 | 0.04 | -0.02 s (-33%) | 19 | 24 | 1 / 1 | 45 / 45 |
-| breaks | 0.06 | 0.04 | -0.02 s (-33%) | 19 | 22 | 17 / 17 | 211 / 211 |
+| invoice | 0.02 | 0.03 | +0.01 s (+50%) | 18 | 37 | 1 / 1 | 37 / 37 |
+| report-50-fixed | 0.11 | 0.18 | +0.07 s (+64%) | 37 | 97 | 50 / 50 | 222 / 222 |
+| report-50-gcpm | 0.64 | 0.14 | -0.50 s (-78%) | 68 | 113 | 50 / 50 | 215 / 216 |
+| table-20k | 5.43 | 3.18 | -2.25 s (-41%) | 715 | 839 | 385 / 364 | 2,193 / 2,124 |
+| dashboard | 0.02 | 0.03 | +0.01 s (+50%) | 19 | 37 | 1 / 1 | 34 / 44 |
+| fonts-images | 0.02 | 0.03 | +0.01 s (+50%) | 18 | 46 | 1 / 1 | 32 / 44 |
+| tailwind | 0.02 | 0.04 | +0.02 s (+100%) | 19 | 53 | 1 / 1 | 45 / 443 |
+| breaks | 0.02 | 0.03 | +0.01 s (+50%) | 19 | 39 | 17 / 17 | 211 / 211 |
 
-Wall times of a few tens of milliseconds are dominated by process start-up and noise (3 runs, median); the large fixtures show the real overhead. fonts-images is larger in htmlpdf because it draws the JPEG that fulgur-cli drops. htmlpdf is faster on report-50-gcpm; not investigated (likely reason: fulgur-cli resolves system fonts through fontconfig, htmlpdf registers the font files itself). The extra ~10-30 ms on tiny documents is the font directory scan plus the asset parse.
+Wall times of a few tens of milliseconds are dominated by process start-up and noise (median of the runs).
 
 ## Visual comparison (page 1, 72 dpi: Chrome | dompdf | wkhtmltopdf | htmlpdf; fulgur-cli is in the tables but not drawn)
 
@@ -261,8 +271,6 @@ Report, CSS Paged Media (`@page` margin boxes)
 ![report-50-gcpm](results/montage/report-50-gcpm.png)
 
 fulgur stderr: `ERROR: Unexpected token` (7 line(s) in the last 8 kept); exit code 0 and PDF written.
-
-htmlpdf stderr: 101 JSON diagnostic line(s) (`engine` x8); the PDF is the only thing on stdout.
 
 ### table-20k
 
@@ -294,13 +302,23 @@ Page-break behaviour (forced breaks, `break-inside`/`break-after: avoid`, repeat
 
 ![breaks](results/montage/breaks.png)
 
-## Laravel package level
-
-The same documents through the real Laravel packages (laravel-dompdf, laravel-snappy, Browsershot, spatie/laravel-pdf, laravel-rustpdf), cold and warm, with memory and fidelity: see [`laravel-packages/RESULTS.md`](laravel-packages/RESULTS.md).
-
 ## Reproduce
 
+Prerequisites: Docker, and the htmlpdf binary for the container architecture at `bin/htmlpdf-linux-<arch>` (`scripts/rust.sh build`, or the release binary). Everything else is built into the benchmark image. Do not run other heavy containers or builds during a run: timings are wall-clock.
+
 ```bash
-bash benchmarks/run.sh            # everything
-bash benchmarks/run.sh --fixture invoice --engine htmlpdf,fulgur --runs 1   # filtered: other engines' results are kept
+bash benchmarks/run.sh                      # all fixtures, all engines, 3 runs (1 for table-20k), --memory 4g, 900 s timeout
+bash benchmarks/run.sh --fixture invoice,breaks --engine htmlpdf,fulgur --runs 1   # filtered: other results are kept
 ```
+
+Options: `--fixture`, `--engine`, `--runs`, `--runs-big`, `--timeout`, `--memory`, `--skip-build`. `report.php` regenerates this page from `results/*.json`.
+
+## Known limitations
+
+- Eight fixtures, one machine, one architecture (arm64 in a Docker VM), 3 runs per cell: small differences (a few milliseconds) are noise.
+- Process start-up dominates the one-page fixtures; those rows say little about throughput. See the Laravel packages benchmark for warm and bulk figures.
+- Chrome's memory figure is the largest single process, not the process tree.
+- The checks are specific to these fixtures. An engine can pass every check and still differ visually from Chrome (see the diff column and the montages).
+- `table-20k` is one run per engine; Chrome produced no PDF for it in this configuration and so has no page count or diff.
+- Fonts: htmlpdf uses its embedded DejaVu set unless fonts are configured, which affects output size (see `tailwind`) and text metrics.
+

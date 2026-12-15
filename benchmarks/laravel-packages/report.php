@@ -36,9 +36,10 @@ function mb($kb): string
 {
     return $kb === null ? '-' : number_format($kb / 1024, 0);
 }
-function failLabel(array $c): string
+function failText(array $c, string $mem = '4g'): string
 {
-    return match ($c['status']) { 'timeout' => 'TIMEOUT', 'oom' => 'OOM', default => 'ERROR' };
+    $what = match ($c['status']) { 'timeout' => 'timeout', 'oom' => "out of memory ($mem cap)", default => 'error' };
+    return "failed: $what after " . sec($c['wall']) . ' s';
 }
 function table(array $head, array $rows): string
 {
@@ -51,15 +52,30 @@ function table(array $head, array $rows): string
 $heads = array_merge(['Document'], array_map(fn ($p) => $short[$p], $pkgs));
 
 $md = '# ' . ($o['title'] ?? 'Laravel PDF packages benchmark') . "\n\n";
-$md .= "Measured {$env['measured_at']}. Docker `--cpus {$env['cpus']} --memory {$env['memory']}`, {$env['rounds']} cold rounds, timeout {$env['timeout_seconds']} s. Method, options and caveats: see `README.md`.\n\n";
+$md .= "- **Measured:** {$env['measured_at']} (laravel-rustpdf rows; the other packages were measured on an earlier day in the same configuration)\n- **htmlpdf:** {$env['runtime']['htmlpdf']}\n\n";
+$md .= "Five ways to render HTML to PDF in a Laravel 12 application, each called through its own Laravel API the way an application would call it: barryvdh/laravel-dompdf, barryvdh/laravel-snappy (wkhtmltopdf), spatie/browsershot, spatie/laravel-pdf (both Chromium) and rustpdf/laravel-rustpdf (the `htmlpdf` binary). "
+    . "The engine-level companion, which calls the engines directly, is [`../RESULTS.md`](../RESULTS.md).\n\n";
+$md .= "## Scope and caveats\n\n";
+$md .= "- Single machine: Apple M1 Pro (arm64) running Docker Desktop (VM with 4 CPUs, 7.7 GB); the benchmark container is limited with `--cpus {$env['cpus']} --memory {$env['memory']} --memory-swap {$env['memory']}`. Absolute numbers will differ on other hardware, operating systems and documents; compare packages with each other.\n";
+$md .= "- Eight documents (`benchmarks/fixtures`). Results on other documents can differ in either direction.\n";
+$md .= "- Browsershot (Chromium) is the fidelity reference. The checks (`benchmarks/checks`) were written for this benchmark and are not an exhaustive conformance suite; RMSE is a layout distance on page 1, not a quality score.\n";
+$md .= "- Cold figures include `php artisan` boot (about 0.1 s, the same for every package). Warm and bulk figures are closer to render-only cost.\n";
+$md .= "- Failures (timeout, out of memory, crash) are recorded once and not retried.\n\n";
 
-$md .= "## Versions\n\n" . table(['Component', 'Version'], array_merge(
+$md .= "## Environment\n\n" . table(['Component', 'Version'], array_merge(
     array_map(fn ($k, $v) => ["`$k`", (string) $v], array_keys($env['packages']), $env['packages']),
     array_map(fn ($k, $v) => [$k, (string) $v], array_keys($env['runtime']), $env['runtime'])
 ));
+$md .= "## Method\n\n";
+$md .= "- Every package is called through its facade or builder in a real Laravel 12 app (production mode, `APP_DEBUG=false`); the exact calls are under *Options used*. All documents are rendered with the package's A4 setting, using the document's own `@page` margin where it has one and 10 mm otherwise.\n";
+$md .= "- **Cold:** a fresh `php artisan bench:one <package> <document>` process per render; wall time of the whole process measured by the parent. {$env['rounds']} rounds, interleaved across packages; median and p95 reported (with 3 rounds, p95 is the slowest). Timeout {$env['timeout_seconds']} s.\n";
+$md .= "- **Warm:** one long-lived PHP process renders the same document N times (10, 5 or 3 depending on cold cost; one process for documents whose cold render takes over 30 s, three otherwise).\n";
+$md .= "- **Memory:** PHP peak (`memory_get_peak_usage(true)`); max RSS of the largest process (GNU `time`); and the peak of the summed PSS of the whole process tree (php + node + Chromium, or wkhtmltopdf, or htmlpdf), sampled every 20 ms from `/proc/*/smaps_rollup` in one extra cold run. A short-lived peak can be missed between samples.\n";
+$md .= "- **Bulk:** 100 renders of the `invoice` fixture to 100 files from one long-lived PHP process, each package as a loop of facade calls; laravel-rustpdf is also measured with `Pdf::batch()->jobs(4)`. A loop that exceeds a 180 s budget stops and reports how many documents it rendered.\n";
+$md .= "- Browsershot and spatie/laravel-pdf are given the HTML plus a `<base href>` and `allowLocalFileAccess()`, because `Browsershot::html()` does not load local CSS, images or fonts by default.\n\n";
 
 // Cold
-$md .= "## Cold: one fresh `php artisan bench:one` process per render (seconds: median / p95 over the rounds; with 3 rounds p95 is the slowest)\n\nWall time of the whole process (Laravel boot + render + write), measured by the parent. This is the web request or one-off job case.\n\n";
+$md .= "## Cold results: one fresh `php artisan bench:one` process per render (seconds: median / p95 over the rounds; with 3 rounds p95 is the slowest)\n\nWall time of the whole process (Laravel boot + render + write), measured by the parent. This is the web request or one-off job case.\n\n";
 $rows = [];
 foreach ($docs as $d) {
     $r = [$d];
@@ -67,7 +83,7 @@ foreach ($docs as $d) {
         $c = $res[$d][$p];
         $ok = array_values(array_filter($c['cold'], fn ($x) => $x['status'] === 'ok'));
         if ($c['status'] !== 'ok') {
-            $r[] = '**' . failLabel($c['cold'][0]) . '** (' . sec($c['cold'][0]['wall']) . ' s)';
+            $r[] = failText($c['cold'][0], $env['memory']);
             continue;
         }
         $w = array_column($ok, 'wall');
@@ -78,7 +94,7 @@ foreach ($docs as $d) {
 $md .= table($heads, $rows);
 
 // Warm
-$md .= "## Warm: one long-lived PHP process rendering the same document N times (seconds: first render / median / p95 of the following renders)\n\nA queue worker that stays up. Laravel is already booted and the package's classes loaded; each render builds a new document through the facade. N is 10, 5 or 3 depending on cost; documents whose cold render took over 30 s get a single process.\n\n";
+$md .= "## Warm results: one long-lived PHP process rendering the same document N times (seconds: first render / median / p95 of the following renders)\n\nA queue worker that stays up. Laravel is already booted and the package's classes loaded; each render builds a new document through the facade. N is 10, 5 or 3 depending on cost; documents whose cold render took over 30 s get a single process.\n\n";
 $rows = [];
 foreach ($docs as $d) {
     $r = [$d];
@@ -90,7 +106,7 @@ foreach ($docs as $d) {
         }
         $w = $c['warm'] ?? null;
         if (!$w || ($w['rounds'][0]['status'] ?? '') !== 'ok') {
-            $r[] = $w ? '**' . strtoupper($w['rounds'][0]['status'] ?? 'n/a') . '**' : 'n/a';
+            $r[] = $w ? 'failed: ' . ($w['rounds'][0]['status'] ?? 'n/a') : 'n/a';
             continue;
         }
         $all = [];
@@ -168,7 +184,7 @@ if (is_file($bulkFile)) {
     foreach ($bulk as $k => $b) {
         $ok = array_values(array_filter($b['runs'], fn ($x) => $x['status'] === 'ok'));
         if (!$ok) {
-            $rows[] = [$bl[$k] ?? $k, '**' . strtoupper($b['runs'][0]['status'] ?? 'n/a') . '**', '-', '-', '-', '-'];
+            $rows[] = [$bl[$k] ?? $k, 'failed: ' . ($b['runs'][0]['status'] ?? 'n/a'), '-', '-', '-', '-'];
             continue;
         }
         $t = med(array_column($ok, 'loop_seconds'));
@@ -187,7 +203,7 @@ foreach ($docs as $d) {
     foreach ($pkgs as $p) {
         $c = $res[$d][$p];
         if ($c['status'] !== 'ok') {
-            $fails[] = "- `$d` / {$short[$p]}: **" . failLabel($c['cold'][0]) . '** after ' . sec($c['cold'][0]['wall']) . ' s' . ($c['error'] ? ': ' . str_replace(["\n", '|'], [' ', '/'], mb_substr((string) $c['error'], 0, 300)) : '');
+            $fails[] = "- `$d` / {$short[$p]}: " . failText($c['cold'][0], $env['memory']) . ($c['error'] ? ': ' . str_replace(["\n", '|'], [' ', '/'], mb_substr((string) $c['error'], 0, 300)) : '');
         } elseif (isset($c['warm']) && ($c['warm']['rounds'][0]['status'] ?? 'ok') !== 'ok') {
             $fails[] = "- `$d` / {$short[$p]}: warm loop {$c['warm']['rounds'][0]['status']}" . ($c['warm']['rounds'][0]['error'] ? ': ' . mb_substr((string) $c['warm']['rounds'][0]['error'], 0, 200) : '');
         }
@@ -204,5 +220,14 @@ $notes = '/bench-src/laravel-packages/NOTES.md';
 if (is_file($notes)) {
     $md .= "\n" . trim((string) file_get_contents($notes)) . "\n";
 }
+$md .= "\n## Reproduce\n\nPrerequisites: Docker, and the htmlpdf binary for the container architecture at `bin/htmlpdf-linux-<arch>`. The script stages the package and the binary into the image, so a rebuild of `bin/` cannot change a run halfway. Do not run other heavy containers or builds during a run.\n\n";
+$md .= "```bash\nbash benchmarks/laravel-packages/run.sh                       # all packages, all documents, 3 rounds, --cpus 4 --memory 4g\nbash benchmarks/laravel-packages/run.sh --packages rustpdf    # one package (see the note on results/ below)\n```\n\n";
+$md .= "Options: `--rounds`, `--timeout`, `--cpus`, `--memory`, `--packages`, `--fixture`, `--skip-build`. A run rewrites `results/`; to refresh a single package, back up `results/` first and merge that package's entries into `results.json` and `bulk.json`.\n\n";
+$md .= "## Known limitations\n\n";
+$md .= "- One machine, one architecture, 3 rounds per cell: differences of a few milliseconds are noise.\n";
+$md .= "- Each document is a single fixture; the page counts and fidelity figures apply to these documents only.\n";
+$md .= "- The memory tree figure is one sampled run (20 ms interval), not a distribution.\n";
+$md .= "- Chromium runs with `--no-sandbox` and `--disable-dev-shm-usage` inside the container; a different container configuration can change its memory behaviour.\n";
+$md .= "- The packages' default options are used apart from the ones listed under *Options used*; tuned configurations can perform differently.\n";
 file_put_contents($o['md'], $md . "\n");
 echo "wrote {$o['md']}\n";

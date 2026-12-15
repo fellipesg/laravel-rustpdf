@@ -1,0 +1,21 @@
+{
+    "fixture": "fonts-images",
+    "engine": "chrome",
+    "engine_label": "Chrome (headless)",
+    "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-15 13:50 UTC",
+    "run": 2,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.29,
+    "inprocess_seconds": null,
+    "rss_kb": 217856,
+    "php_peak_bytes": null,
+    "pdf_bytes": 50861,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "50861 bytes written to file /tmp/bench-run/fonts-images.chrome.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.29 rss=217856"
+}

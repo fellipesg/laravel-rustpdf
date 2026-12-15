@@ -2268,7 +2268,7 @@
                     "criterion": "breaks",
                     "label": "between 300 and 500 pages (Chrome cannot render 20,000 rows)",
                     "pass": true,
-                    "detail": "385 pages (want 300-500)",
+                    "detail": "364 pages (want 300-500)",
                     "chrome_exempt": true
                 },
                 {
@@ -2284,7 +2284,7 @@
                     "criterion": "breaks",
                     "label": "thead repeated on the last page",
                     "pass": true,
-                    "detail": "on page 385",
+                    "detail": "on page 364",
                     "chrome_exempt": true
                 },
                 {
@@ -2292,7 +2292,7 @@
                     "criterion": "content",
                     "label": "last row present",
                     "pass": true,
-                    "detail": "on page 385",
+                    "detail": "on page 364",
                     "chrome_exempt": true
                 }
             ]
@@ -2744,7 +2744,7 @@
             ]
         },
         "htmlpdf": {
-            "passed": 12,
+            "passed": 13,
             "total": 13,
             "has_pdf": true,
             "items": [
@@ -2840,8 +2840,8 @@
                     "id": "uppercase",
                     "criterion": "styles",
                     "label": "text-uppercase applied (VEÍCULOS ATIVOS)",
-                    "pass": false,
-                    "detail": "not found",
+                    "pass": true,
+                    "detail": "on page 1",
                     "chrome_exempt": false
                 },
                 {

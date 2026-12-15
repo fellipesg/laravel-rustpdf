@@ -1,0 +1,64 @@
+# Contributing
+
+Thanks for helping. Bug reports, documents that render differently from Chrome, and pull requests are all welcome.
+
+## Reporting a bug
+
+Open an issue with the package and `htmlpdf` versions, the smallest HTML that shows the problem, what you expected and what you got. A screenshot of the same HTML in Chrome helps most. For a security problem, see [SECURITY.md](SECURITY.md) instead.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `src/`, `config/` | The Laravel package (namespace `RustPdf`) |
+| `tests/` | Package tests: `Feature/` (against a stand-in binary), `Integration/` (against the real `htmlpdf`) |
+| `rust/` | `htmlpdf`, the binary the package runs, and its contract ([`rust/README.md`](rust/README.md)) |
+| `rust/patches/` | Vendored, patched copies of `blitz-dom` and `fulgur-blitz`, and the `.diff` of each ([`rust/patches/README.md`](rust/patches/README.md)) |
+| `scripts/` | `rust.sh` (cargo in Docker), `php-test.sh` (PHP tests in Linux) |
+| `benchmarks/` | The harness that compares htmlpdf with dompdf, wkhtmltopdf, Chrome and the other Laravel PDF packages |
+| `docs/` | User documentation |
+| `.github/workflows/` | `tests.yml` (PHP tests), `htmlpdf-image.yml` (publishes the binary image) |
+
+## Setting up
+
+The PHP package needs PHP 8.2+ and Composer:
+
+```bash
+composer install
+vendor/bin/phpunit
+```
+
+The Feature tests use `tests/fixtures/fake-htmlpdf`, a stand-in that records its arguments, so they need no real binary. The Integration tests drive the real `htmlpdf` and are skipped when none runs on the host (and `pdftotext` from poppler-utils is needed too).
+
+Rust is not installed on the host: builds and tests run in Docker.
+
+```bash
+scripts/rust.sh test      # htmlpdf's unit, integration and golden tests
+scripts/rust.sh build     # static musl build -> bin/htmlpdf-linux-<arch>
+scripts/rust.sh shell     # a shell in the dev image
+scripts/php-test.sh       # the whole PHP suite in Linux, against bin/htmlpdf-linux-<arch>
+```
+
+Build the binary with `scripts/rust.sh build` before `scripts/php-test.sh`. Arguments after the script name go to PHPUnit, for example `scripts/php-test.sh --filter RealBinaryTest`.
+
+## The vendored patches
+
+htmlpdf renders with fulgur 0.41, whose Blitz backend (`fulgur-blitz`) is ported here to Blitz 0.3, and a few layout fixes live in `blitz-dom`. Both crates are vendored under `rust/patches/<crate>/` and selected in `rust/Cargo.toml` through `[patch.crates-io]`. Each has a `.diff` against the pristine crates.io release:
+
+- `rust/patches/blitz-dom.diff` (`src/` only)
+- `rust/patches/fulgur-blitz.diff` (`Cargo.toml` and `src/`)
+
+Edit the vendored tree, then regenerate the diff: put the pristine crate next to the edited one and run `diff -ruN pristine/src patched/src` (and `Cargo.toml` for fulgur-blitz). The diff must apply to the pristine crate with `patch -p1`. Describe what the change does in `rust/patches/README.md`, and add a golden test (`rust/tests/golden.rs`) that compares against Chrome's output. Prefer a fix upstream when there is one; the README lists how to re-port the patches to a newer Blitz release.
+
+## Benchmarks
+
+`benchmarks/` holds the harness (`benchmarks/run.sh`, fixtures, checks) and its results. It runs everything in Docker and takes a while; see the scripts there. Do not edit result files by hand: they are generated. If you change rendering code and want to claim a speed or fidelity difference, include the before and after numbers from the same machine.
+
+## Pull requests
+
+- One topic per pull request, with a description of what changes and why.
+- Add or update tests: a Feature test for PHP behaviour, a golden or unit test for a rendering change. Run `vendor/bin/phpunit` (and `scripts/rust.sh test` when you touch `rust/`).
+- Follow the existing style: PSR-12-like PHP with 4 spaces, `rustfmt` for Rust, `.editorconfig` for the rest.
+- Add an entry to the top of [CHANGELOG.md](CHANGELOG.md) (an `Unreleased` section) for anything a user would notice.
+- Do not commit generated files (`bin/`, `rust/target/`, PDFs) or benchmark output.
+- Keep the PHP package and `rust/README.md` in step: the package talks to the binary only through that contract.

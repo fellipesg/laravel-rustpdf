@@ -1,0 +1,21 @@
+{
+    "fixture": "invoice",
+    "engine": "dompdf",
+    "engine_label": "dompdf",
+    "engine_version": "dompdf v3.1.6 (PHP 8.4.28)",
+    "measured_at": "2026-12-15 13:44 UTC",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.1,
+    "inprocess_seconds": 0.0869,
+    "rss_kb": 53940,
+    "php_peak_bytes": 23068672,
+    "pdf_bytes": 30176,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 0,
+    "stderr_tail": "",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.10 rss=53940"
+}

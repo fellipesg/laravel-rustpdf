@@ -1,0 +1,21 @@
+{
+    "fixture": "dashboard",
+    "engine": "chrome",
+    "engine_label": "Chrome (headless)",
+    "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-15 13:50 UTC",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.33,
+    "inprocess_seconds": null,
+    "rss_kb": 217384,
+    "php_peak_bytes": null,
+    "pdf_bytes": 57491,
+    "pages": 1,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "57491 bytes written to file /tmp/bench-run/dashboard.chrome.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.33 rss=217384"
+}

@@ -176,41 +176,41 @@
         "runs": [
             {
                 "status": "ok",
-                "process_wall": 1.504,
-                "loop_seconds": 1.251725959,
+                "process_wall": 1.077,
+                "loop_seconds": 0.976875334,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 61964,
+                "rss_kb": 61928,
                 "error": null,
                 "stopped_by_budget": false
             },
             {
                 "status": "ok",
-                "process_wall": 1.095,
-                "loop_seconds": 0.967271959,
+                "process_wall": 0.996,
+                "loop_seconds": 0.895474126,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 61940,
+                "rss_kb": 61928,
                 "error": null,
                 "stopped_by_budget": false
             },
             {
                 "status": "ok",
-                "process_wall": 1.074,
-                "loop_seconds": 0.952017917,
+                "process_wall": 1.021,
+                "loop_seconds": 0.924441792,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 61900,
+                "rss_kb": 61924,
                 "error": null,
                 "stopped_by_budget": false
             }
         ],
         "memory": {
-            "peak_tree_rss_kb": 101548,
-            "peak_tree_pss_kb": 86848,
+            "peak_tree_rss_kb": 103632,
+            "peak_tree_pss_kb": 88949,
             "max_processes": 3
         }
     },
@@ -219,41 +219,41 @@
         "runs": [
             {
                 "status": "ok",
-                "process_wall": 0.494,
-                "loop_seconds": 0.385233667,
+                "process_wall": 0.447,
+                "loop_seconds": 0.347123958,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 61952,
+                "rss_kb": 61924,
                 "error": null,
                 "stopped_by_budget": false
             },
             {
                 "status": "ok",
-                "process_wall": 0.465,
-                "loop_seconds": 0.358931041,
+                "process_wall": 0.422,
+                "loop_seconds": 0.326181584,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 66836,
+                "rss_kb": 61924,
                 "error": null,
                 "stopped_by_budget": false
             },
             {
                 "status": "ok",
-                "process_wall": 0.49,
-                "loop_seconds": 0.366840708,
+                "process_wall": 0.423,
+                "loop_seconds": 0.324488375,
                 "done": 100,
                 "files": 100,
                 "php_peak_bytes": 27262976,
-                "rss_kb": 61948,
+                "rss_kb": 61924,
                 "error": null,
                 "stopped_by_budget": false
             }
         ],
         "memory": {
-            "peak_tree_rss_kb": 261544,
-            "peak_tree_pss_kb": 198102,
+            "peak_tree_rss_kb": 249740,
+            "peak_tree_pss_kb": 185922,
             "max_processes": 7
         }
     }

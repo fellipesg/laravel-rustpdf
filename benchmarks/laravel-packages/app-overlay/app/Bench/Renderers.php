@@ -40,7 +40,7 @@ final class Renderers
     {
         $html = file_get_contents($path);
         $dir = dirname($path);
-        $margin = Doc::pageMargin($html);
+        $margin = Doc::pageMargin($html, $dir);
         $mm = Doc::DEFAULT_MARGIN_MM;
 
         switch ($pkg) {

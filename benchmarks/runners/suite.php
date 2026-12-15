@@ -32,7 +32,7 @@ $labels = [
     'chrome' => 'Chrome (headless)',
     'wkhtmltopdf' => 'wkhtmltopdf',
     'fulgur' => 'fulgur-cli 0.41 (raw engine)',
-    'htmlpdf' => 'htmlpdf (our CLI on fulgur 0.41)',
+    'htmlpdf' => 'htmlpdf (fulgur 0.41 as a library)',
 ];
 
 @mkdir("$root/results/pdf", 0777, true);

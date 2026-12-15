@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fulgur runner: the raw fulgur CLI, standing in for our future `htmlpdf` binary.
+# fulgur runner: the upstream fulgur CLI (compared with the `htmlpdf` binary).
 #   fulgur.sh <input.html> <output.pdf>
 #
 # fulgur does not resolve relative <img src> / @font-face url() against the HTML file's directory

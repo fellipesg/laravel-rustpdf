@@ -1,6 +1,6 @@
 # htmlpdf
 
-HTML to PDF command line tool. A thin, strict wrapper around the [fulgur](https://github.com/fulgur-rs/fulgur) engine (used as a library, pinned to `=0.41.0`), shaped after laravel-dompdf's options. The PHP package talks to it only through this contract; see `docs/engine-evaluation.md` for why fulgur.
+HTML to PDF command line tool. A thin, strict wrapper around the [fulgur](https://github.com/fulgur-rs/fulgur) engine (used as a library, pinned to `=0.41.0`), shaped after laravel-dompdf's options. The PHP package talks to it only through this contract.
 
 ```
 htmlpdf render [--input <file>|-] [--output <file>|-] [--options <json> | --options-file <file>] [--strict]

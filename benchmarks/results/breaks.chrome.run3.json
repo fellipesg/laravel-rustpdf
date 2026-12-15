@@ -1,0 +1,21 @@
+{
+    "fixture": "breaks",
+    "engine": "chrome",
+    "engine_label": "Chrome (headless)",
+    "engine_version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)",
+    "measured_at": "2026-12-15 13:51 UTC",
+    "run": 3,
+    "status": "ok",
+    "exit_code": 0,
+    "wall_seconds": 0.32,
+    "inprocess_seconds": null,
+    "rss_kb": 217976,
+    "php_peak_bytes": null,
+    "pdf_bytes": 139632,
+    "pages": 17,
+    "note": null,
+    "stderr_lines": 1,
+    "stderr_tail": "139632 bytes written to file /tmp/bench-run/breaks.chrome.pdf",
+    "timeout_seconds": 900,
+    "time_output": "wall=0.32 rss=217976"
+}

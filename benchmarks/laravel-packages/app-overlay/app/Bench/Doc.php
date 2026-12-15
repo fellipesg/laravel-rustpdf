@@ -13,8 +13,17 @@ final class Doc
      *
      * @return array{0: float, 1: float, 2: float, 3: float}|null
      */
-    public static function pageMargin(string $html): ?array
+    public static function pageMargin(string $html, ?string $dir = null): ?array
     {
+        // Local linked stylesheets count as part of the document (tailwind.html declares its @page in assets/tailwind.css).
+        if ($dir !== null && preg_match_all('/<link\b[^>]*\bhref="([^"]+\.css)"[^>]*>/i', $html, $links)) {
+            foreach ($links[1] as $href) {
+                $file = $dir . '/' . $href;
+                if (! preg_match('#^[a-z]+://#i', $href) && is_file($file)) {
+                    $html .= "\n" . file_get_contents($file);
+                }
+            }
+        }
         if (! preg_match('/@page\s*(?:[:\w-]*)\s*\{([^}]*)\}/s', $html, $block)) {
             return null;
         }
