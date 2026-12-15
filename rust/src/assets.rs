@@ -1115,13 +1115,13 @@ mod tests {
 
     #[test]
     fn missing_files_and_missing_base() {
-        let (_d, base, _) = setup();
+        let (_d, base, outside) = setup();
         let p = Policy::new(Some(&base), &[]);
         assert_eq!(p.locate("nope.png", p.base.as_deref()).unwrap_err().code, "asset_not_found");
         assert_eq!(p.locate("img", p.base.as_deref()).unwrap_err().code, "asset_not_found", "directories are not assets");
         let none = Policy::new(None, &[]);
         assert_eq!(none.locate("a.png", None).unwrap_err().code, "asset_not_found");
-        assert_eq!(none.locate("/etc/hostname", None).unwrap_err().code, "asset_outside_chroot");
+        assert_eq!(none.locate(outside.join("secret.png").to_str().unwrap(), None).unwrap_err().code, "asset_outside_chroot");
     }
 
     fn run(html: &str, p: &Policy) -> (String, AssetBundle) {
