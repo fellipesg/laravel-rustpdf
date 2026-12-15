@@ -4,8 +4,14 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ## Unreleased
 
+### Added
+
+- `php artisan rustpdf:try {file-or-view}` renders one of your own documents and prints time, pages, warnings and peak PHP memory, side by side with laravel-dompdf when it is installed. See `docs/usage.md`.
+- A manually dispatched benchmark workflow (`.github/workflows/benchmark.yml`) runs the Laravel package benchmark on a GitHub Linux x86_64 runner and uploads the results as an artifact.
+
 ### Changed
 
+- Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
 - Engine patches: `rust/patches/*.diff` are now ordered per-fix patch series (`rust/patches/series/`), each documented in `rust/patches/README.md` with its test and upstream status; drafts of upstream issue / PR texts are in `rust/patches/upstream/`. The vendored trees are unchanged (byte-identical), so the binary is too.
 - `scripts/update-engine.sh <fulgur-version> <blitz-version>` fetches the pristine crates, applies the patch series in order, reports which patches fail and can run the golden tests in Docker (never commits). A weekly `engine-updates` workflow opens an issue when crates.io has a newer fulgur, fulgur-blitz or blitz-dom.
 

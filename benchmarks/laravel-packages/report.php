@@ -178,7 +178,7 @@ $bulkFile = "$out/bulk.json";
 if (is_file($bulkFile)) {
     $bulk = json_decode((string) file_get_contents($bulkFile), true);
     $bn = reset($bulk)['n_requested'] ?? '?';
-    $md .= "## Bulk: $bn invoices to $bn separate files, in one long-lived PHP process (warm)\n\nThe `invoice` fixture rendered again and again, each package the natural way: a loop of facade calls; laravel-rustpdf also with `Pdf::batch()->jobs(4)` (one `htmlpdf batch` process, 4 workers). A loop that passes a 180 s budget stops and reports how many documents it did render (N). Total = wall time of the loop inside the process (median of the rounds). Memory: PHP peak / max RSS of the largest process / peak summed PSS of the whole process tree.\n\n";
+    $md .= "## Bulk: $bn invoices to $bn separate files, in one long-lived PHP process (warm)\n\nThe `invoice` fixture rendered again and again, each package the natural way: a loop of facade calls; laravel-rustpdf also with `Pdf::batch()->jobs(4)` (one `htmlpdf batch` process, 4 workers: the batch row uses 4 workers in parallel, while every other package renders one document at a time, so the loop rows, including laravel-rustpdf's loop, are the like-for-like comparison). A loop that passes a 180 s budget stops and reports how many documents it did render (N). Total = wall time of the loop inside the process (median of the rounds). Memory: PHP peak / max RSS of the largest process / peak summed PSS of the whole process tree.\n\n";
     $bl = ['dompdf' => 'dompdf (loop)', 'snappy' => 'snappy (loop)', 'browsershot' => 'Browsershot (loop)', 'spatie' => 'spatie/laravel-pdf (loop)', 'rustpdf' => 'laravel-rustpdf (loop)', 'rustpdf-batch' => 'laravel-rustpdf `Pdf::batch()` jobs(4)'];
     $rows = [];
     foreach ($bulk as $k => $b) {
