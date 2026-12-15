@@ -8,8 +8,14 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 - `php artisan rustpdf:install-binary` downloads the `htmlpdf` binary for the current OS and architecture (Linux and macOS, x86_64 and arm64) from the GitHub Release `htmlpdf-v<version>`, verifies it against `SHA256SUMS` (it refuses to install on a mismatch), writes it to `bin/htmlpdf` (or `--path`) and prints the `RUSTPDF_BINARY=` line. It never runs on its own.
 - `.github/workflows/release-binaries.yml` builds the four binaries (static musl on Linux; macOS arm64 and x86_64) and `SHA256SUMS`, smoke-tests each, and attaches them to the Release when a `htmlpdf-v*` tag is pushed. Pull requests and manual runs only produce workflow artifacts.
+- `php artisan rustpdf:try {file-or-view}` renders one of your own documents and prints time, pages, warnings and peak PHP memory, side by side with laravel-dompdf when it is installed. See `docs/usage.md`.
+- A manually dispatched benchmark workflow (`.github/workflows/benchmark.yml`) runs the Laravel package benchmark on a GitHub Linux x86_64 runner and uploads the results as an artifact.
 
-The command works once a `htmlpdf` release made after this change exists: the 0.5.1 release has no binaries attached. The macOS binaries are not signed or notarized.
+`rustpdf:install-binary` works once a `htmlpdf` release made after this change exists: the 0.5.1 release has no binaries attached. The macOS binaries are not signed or notarized.
+
+### Changed
+
+- Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
 
 ## 0.5.2 — 2026-12-15
 

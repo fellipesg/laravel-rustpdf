@@ -69,6 +69,25 @@ The diagnostic codes are listed in [`rust/README.md`](../rust/README.md#diagnost
 
 Local images, stylesheets and fonts are read from `public_path` and from the `chroot` directories (default `[base_path()]`), so `<img src="{{ public_path('logo.png') }}">` works. Remote URLs (`http:`, `https:`, `//`) are never fetched, whatever `remote_enabled` says: put assets on disk, or inline them as `data:` URIs. Fonts are covered in [fonts.md](fonts.md).
 
+## Try your own document
+
+```bash
+php artisan rustpdf:try storage/app/invoice.html          # an HTML file
+php artisan rustpdf:try invoices.show --data='{"number":"42"}'   # a Blade view
+```
+
+It renders the document with laravel-rustpdf and prints the wall time, the page count, the PDF size, the warnings and the peak PHP memory. For a file it writes `<file>.rustpdf.pdf` next to it; for a view, `storage/app/rustpdf-try/<view>.pdf`. If `barryvdh/laravel-dompdf` is installed, the same document is rendered with it too and both are shown side by side (`<file>.dompdf.pdf`); this needs no change to your `composer.json`.
+
+| Option | Meaning |
+|---|---|
+| `--paper=a4` | Paper keyword. |
+| `--orientation=portrait` | `portrait` or `landscape`. |
+| `--data='{...}'` | JSON passed to a Blade view as its data. |
+| `--output=path.pdf` | Where to write the laravel-rustpdf PDF. |
+| `--no-dompdf` | Skip dompdf even when it is installed. |
+
+Memory is the PHP process only: `htmlpdf` runs as its own process and does not report its memory. The page count is read from the PDF file (`htmlpdf` does not report it) and shows `unknown` if the file stores its page tree in a compressed stream. It is one run on one machine, so look at both PDFs before you decide.
+
 ## Many documents
 
 See [batch.md](batch.md).
