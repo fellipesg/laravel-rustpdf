@@ -17,7 +17,7 @@ Measured 2026-12-14 23:30 UTC. Docker `--cpus 4 --memory 4g`, 3 cold rounds, tim
 | puppeteer | `-- puppeteer@24.43.0 |
 | chromium | Chromium 156.0.8078.149 built on Debian GNU/Linux 13 (trixie) |
 | wkhtmltopdf | wkhtmltopdf 0.12.6.1 (with patched qt) |
-| htmlpdf | htmlpdf 0.5.0 / fulgur 0.41.0 |
+| htmlpdf | htmlpdf 0.5.0 / fulgur 0.41.0 (table-20k: htmlpdf 0.5.1) |
 | kernel | Linux 7.0.14-linuxkit aarch64 |
 
 ## Cold: one fresh `php artisan bench:one` process per render (seconds: median / p95 over the rounds; with 3 rounds p95 is the slowest)
@@ -29,7 +29,7 @@ Wall time of the whole process (Laravel boot + render + write), measured by the 
 | invoice | 0.27 / 0.32 | 0.37 / 0.39 | 1.02 / 1.22 | 0.96 / 1.04 | 0.12 / 0.13 |
 | report-50-fixed | 1.06 / 1.10 | 0.57 / 0.61 | 1.22 / 1.25 | 1.23 / 1.25 | 0.28 / 0.29 |
 | report-50-gcpm | 1.08 / 1.20 | 0.56 / 0.68 | 1.28 / 1.63 | 1.28 / 1.68 | 0.24 / 0.25 |
-| table-20k | **OOM** (306 s) | 8.01 / 8.67 | **OOM** (11.8 s) | **OOM** (10.9 s) | 3.15 / 3.34 |
+| table-20k | **OOM** (306 s) | 8.01 / 8.67 | **OOM** (11.8 s) | **OOM** (10.9 s) | 2.89 / 3.26 |
 | dashboard | 0.31 / 0.31 | 0.40 / 0.44 | 1.58 / 1.96 | 1.05 / 1.15 | 0.15 / 0.15 |
 | fonts-images | 0.22 / 0.23 | 0.38 / 0.38 | 1.11 / 1.12 | 1.27 / 2.07 | 0.13 / 0.16 |
 | tailwind | 0.15 / 0.16 | 0.37 / 0.39 | 1.15 / 1.24 | 1.14 / 1.14 | 0.13 / 0.14 |
@@ -44,7 +44,7 @@ A queue worker that stays up. Laravel is already booted and the package's classe
 | invoice | 0.14 / 0.13 / 0.13 (n=10) | 0.26 / 0.26 / 0.30 (n=10) | 0.99 / 1.01 / 1.52 (n=5) | 0.89 / 0.97 / 1.82 (n=10) | 0.01 / 0.01 / 0.03 (n=10) |
 | report-50-fixed | 1.06 / 1.09 / 1.77 (n=5) | 0.48 / 0.47 / 0.57 (n=10) | 1.15 / 1.21 / 1.68 (n=5) | 1.15 / 1.17 / 1.52 (n=5) | 0.16 / 0.15 / 0.17 (n=10) |
 | report-50-gcpm | 0.93 / 1.02 / 1.49 (n=5) | 0.46 / 0.46 / 0.48 (n=10) | 1.09 / 1.06 / 1.46 (n=5) | 1.03 / 1.04 / 1.08 (n=5) | 0.11 / 0.11 / 0.12 (n=10) |
-| table-20k | - | 7.41 / 7.59 / 9.04 (n=3) | - | - | 2.67 / 2.61 / 3.56 (n=5) |
+| table-20k | - | 7.41 / 7.59 / 9.04 (n=3) | - | - | 2.86 / 2.83 / 3.04 (n=5) |
 | dashboard | 0.15 / 0.13 / 0.18 (n=10) | 0.27 / 0.27 / 0.28 (n=10) | 0.88 / 0.89 / 1.53 (n=5) | 0.92 / 0.88 / 1.24 (n=5) | 0.01 / 0.01 / 0.02 (n=10) |
 | fonts-images | 0.10 / 0.08 / 0.08 (n=10) | 0.27 / 0.27 / 0.28 (n=10) | 0.87 / 0.85 / 0.89 (n=5) | 1.04 / 1.08 / 2.61 (n=5) | 0.02 / 0.01 / 0.03 (n=10) |
 | tailwind | 0.04 / 0.02 / 0.03 (n=10) | 0.26 / 0.26 / 0.26 (n=10) | 1.09 / 1.08 / 2.08 (n=5) | 1.08 / 1.08 / 1.99 (n=5) | 0.02 / 0.02 / 0.03 (n=10) |
@@ -59,7 +59,7 @@ PHP peak = `memory_get_peak_usage(true)` inside the render process. GNU time's m
 | invoice | 38 / 74 / 61 | 26 / 61 / 84 | 26 / 211 / 504 | 26 / 212 / 503 | 26 / 61 / 76 |
 | report-50-fixed | 60 / 97 / 84 | 26 / 61 / 92 | 30 / 227 / 586 | 30 / 228 / 589 | 26 / 103 / 146 |
 | report-50-gcpm | 60 / 97 / 84 | 26 / 61 / 92 | 28 / 229 / 588 | 30 / 229 / 593 | 26 / 113 / 158 |
-| table-20k | - | 30 / 176 / 220 | - | - | 33 / 1,055 / 1,105 |
+| table-20k | - | 30 / 176 / 220 | - | - | 33 / 835 / 883 |
 | dashboard | 36 / 71 / 58 | 26 / 61 / 85 | 26 / 215 / 508 | 26 / 212 / 513 | 26 / 61 / 78 |
 | fonts-images | 34 / 70 / 57 | 26 / 61 / 86 | 26 / 215 / 505 | 26 / 213 / 505 | 26 / 61 / 49 |
 | tailwind | 32 / 69 / 54 | 26 / 61 / 84 | 26 / 219 / 549 | 28 / 218 / 546 | 28 / 63 / 102 |
@@ -72,7 +72,7 @@ PHP peak = `memory_get_peak_usage(true)` inside the render process. GNU time's m
 | invoice | 1 / 862 | 1 / 28 | 1 / 53 | 1 / 53 | 1 / 37 |
 | report-50-fixed | 50 / 1,021 | 25 / 267 | 50 / 681 | 50 / 681 | 50 / 222 |
 | report-50-gcpm | 50 / 1,011 | 25 / 267 | 50 / 675 | 50 / 675 | 50 / 216 |
-| table-20k | - | 328 / 1,856 | - | - | 182 / 1,322 |
+| table-20k | - | 328 / 1,856 | - | - | 364 / 2,124 |
 | dashboard | 2 / 871 | 2 / 34 | 1 / 56 | 1 / 56 | 1 / 44 |
 | fonts-images | 1 / 610 | 1 / 35 | 1 / 50 | 1 / 50 | 1 / 44 |
 | tailwind | 2 / 5 | 1 / 21 | 1 / 226 | 1 / 226 | 1 / 443 |
@@ -87,7 +87,7 @@ Checks are `benchmarks/checks/*.json`, evaluated with the existing `checks/run.p
 | invoice | 9/9, RMSE 0.164 | 9/9, RMSE 0.187 | 9/9, RMSE 0.000 | 9/9, RMSE 0.000 | 8/9, RMSE 0.089 |
 | report-50-fixed | 1/2, RMSE 0.239 | 0/2, RMSE 0.226 | 1/2, RMSE 0.000 | 1/2, RMSE 0.000 | 2/2, RMSE 0.118 |
 | report-50-gcpm | 1/5, RMSE 0.235 | 0/5, RMSE 0.224 | 5/5, RMSE 0.000 | 5/5, RMSE 0.000 | 5/5, RMSE 0.109 |
-| table-20k | - | 4/4, RMSE - | - | - | 2/4, RMSE - |
+| table-20k | - | 4/4, RMSE - | - | - | 4/4, RMSE - |
 | dashboard | 3/7, RMSE 0.132 | 3/7, RMSE 0.143 | 7/7, RMSE 0.000 | 7/7, RMSE 0.000 | 7/7, RMSE 0.049 |
 | fonts-images | 5/5, RMSE 0.218 | 5/5, RMSE 0.209 | 5/5, RMSE 0.000 | 5/5, RMSE 0.000 | 5/5, RMSE 0.048 |
 | tailwind | 7/13, RMSE 0.303 | 8/13, RMSE 0.301 | 13/13, RMSE 0.000 | 13/13, RMSE 0.000 | 13/13, RMSE 0.252 |
@@ -131,7 +131,7 @@ These notes are hand-written (`NOTES.md`, appended by `report.php`); the tables 
 
 - **Cold vs warm.** Every cold figure includes `php artisan` boot (about 0.1 s, identical for all five packages). Warm figures are closest to render-only cost: laravel-rustpdf renders the small fixtures in 10-20 ms, dompdf in 20-240 ms, wkhtmltopdf in about 270 ms (a process spawn each time), Browsershot and laravel-pdf in 0.9-1.1 s (a Node + Chromium launch each time; there is no warm state to exploit).
 - **Bulk.** 100 invoices to 100 files in one PHP process: laravel-rustpdf renders them in 0.97 s as a loop (103 docs/s, a process per document) and in 0.37 s with `Pdf::batch()->jobs(4)` (273 docs/s, one `htmlpdf` process, 4 workers). dompdf takes 13.2 s (7.6 docs/s), wkhtmltopdf 26.8 s (3.7 docs/s), Browsershot 90.9 s (1.1 docs/s) and laravel-pdf 97.4 s (1.0 docs/s). All five finished all 100 documents (N = 100, below the 180 s budget) in all 3 rounds. Memory: the batch peaks at about 190 MB PSS across its workers, the loops of the Chromium packages at about 550 MB.
-- **table-20k.** wkhtmltopdf (8 s, 328 pages) and laravel-rustpdf (3.2 s, 182 pages) finish; page counts differ because the engines paginate differently, and there is no Chrome reference. Browsershot and laravel-pdf are killed by the cgroup OOM killer within 11-12 s (Chromium in the 4 GB cap). dompdf was OOM-killed after 306 s in this run (an earlier run of the same configuration hit the 900 s timeout, another stopped at 267 s: it is slow and memory-hungry, so which limit fires first varies). laravel-rustpdf's peak (about 1.1 GB RSS) is the highest of the packages that finished.
+- **table-20k.** wkhtmltopdf (8 s, 328 pages) and laravel-rustpdf (2.9 s, 364 pages) finish; laravel-rustpdf was measured with htmlpdf 0.5.1, the first release that lays out tables of more than 10,000 rows in full; page counts differ because the engines paginate differently, and there is no Chrome reference. Browsershot and laravel-pdf are killed by the cgroup OOM killer within 11-12 s (Chromium in the 4 GB cap). dompdf was OOM-killed after 306 s in this run (an earlier run of the same configuration hit the 900 s timeout, another stopped at 267 s: it is slow and memory-hungry, so which limit fires first varies). laravel-rustpdf's peak (about 0.85 GB RSS) is the highest of the packages that finished.
 - **Memory.** Browsershot and laravel-pdf: about 210 MB in the largest process and 500-600 MB PSS across the process tree for any document, plus 26 MB of PHP. laravel-rustpdf and wkhtmltopdf: 60 MB largest process, 50-100 MB tree on small documents. dompdf: PHP 32-60 MB. The tree figure is a 20 ms sample of one extra run, so a short-lived peak can be missed (laravel-rustpdf's tree figure is below its own max RSS on `fonts-images` and `breaks` for that reason).
 - **Fidelity.** Browsershot and laravel-pdf give identical pages (RMSE 0.000) with these options. laravel-rustpdf passes at least as many checks as dompdf and wkhtmltopdf on every fixture except that it misses 1 check on `invoice` (8/9) and 2 on `breaks` (17/19), and has the lowest RMSE of the non-Chrome packages on every fixture (`tailwind` 0.252 against 0.30: on that page RMSE is dominated by colour and layout differences and the checks are the better signal, 13/13 for laravel-rustpdf against 7-8/13). dompdf and wkhtmltopdf paginate `breaks` into 15 and 10 pages against Chrome's 17, and wkhtmltopdf halves the `report-50-*` documents to 25 pages. `table-20k` has check results only.
 - **`chrome_exempt` checks** (see `../RESULTS.md`) count as failures for Browsershot, which is why it is at 1/2 on `report-50-fixed`.

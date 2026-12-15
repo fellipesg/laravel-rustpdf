@@ -201,15 +201,12 @@
             "chrome_pages": null
         },
         "rustpdf": {
-            "checks_passed": 2,
+            "checks_passed": 4,
             "checks_total": 4,
             "rmse": null,
             "diff_pixels_pct": null,
-            "failed_checks": [
-                "between 300 and 500 pages (Chrome cannot render 20,000 rows) (182 pages (want 300-500))",
-                "last row present (not on page 182)"
-            ],
-            "pages": 182,
+            "failed_checks": [],
+            "pages": 364,
             "chrome_pages": null
         },
         "spatie": {

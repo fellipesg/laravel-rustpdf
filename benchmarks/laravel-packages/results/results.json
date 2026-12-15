@@ -1498,38 +1498,38 @@
                 {
                     "status": "ok",
                     "exit_code": 0,
-                    "wall": 3.3376,
-                    "rss_kb": 1098652,
-                    "render_seconds": 3.064974085,
-                    "php_peak_bytes": 34549760,
+                    "wall": 3.2624,
+                    "rss_kb": 854808,
+                    "render_seconds": 3.139261043,
+                    "php_peak_bytes": 34500608,
                     "error": null
                 },
                 {
                     "status": "ok",
                     "exit_code": 0,
-                    "wall": 3.0903,
-                    "rss_kb": 1080216,
-                    "render_seconds": 2.950891627,
-                    "php_peak_bytes": 34549760,
+                    "wall": 2.8902,
+                    "rss_kb": 854584,
+                    "render_seconds": 2.784315043,
+                    "php_peak_bytes": 34500608,
                     "error": null
                 },
                 {
                     "status": "ok",
                     "exit_code": 0,
-                    "wall": 3.1453,
-                    "rss_kb": 1078800,
-                    "render_seconds": 2.982470418,
-                    "php_peak_bytes": 34549760,
+                    "wall": 2.8799,
+                    "rss_kb": 853692,
+                    "render_seconds": 2.781313043,
+                    "php_peak_bytes": 34500608,
                     "error": null
                 }
             ],
             "status": "ok",
             "error": null,
-            "pdf_bytes": 1354040,
-            "pages": 182,
+            "pdf_bytes": 2175233,
+            "pages": 364,
             "memory": {
-                "peak_tree_rss_kb": 1146488,
-                "peak_tree_pss_kb": 1131788,
+                "peak_tree_rss_kb": 918084,
+                "peak_tree_pss_kb": 903698,
                 "max_processes": 3
             },
             "warm": {
@@ -1538,11 +1538,11 @@
                     {
                         "status": "ok",
                         "times": [
-                            2.741353377,
-                            3.561248626,
-                            2.630817501,
-                            2.494416543,
-                            2.586210918
+                            2.86054171,
+                            2.742755834,
+                            2.73032371,
+                            2.90619621,
+                            2.961477626
                         ],
                         "php_peak_bytes": 36646912,
                         "error": null
@@ -1550,30 +1550,30 @@
                     {
                         "status": "ok",
                         "times": [
-                            2.61251196,
-                            3.029198835,
-                            2.539488001,
-                            2.505551918,
-                            2.693024043
+                            2.87042571,
+                            3.041997251,
+                            2.849143168,
+                            2.784612168,
+                            2.753363751
                         ],
-                        "php_peak_bytes": 36646912,
+                        "php_peak_bytes": 36597760,
                         "error": null
                     },
                     {
                         "status": "ok",
                         "times": [
-                            2.667484334,
-                            2.483749585,
-                            3.46719796,
-                            2.679324501,
-                            2.453483251
+                            2.79969646,
+                            2.876859835,
+                            2.875316168,
+                            2.814634252,
+                            2.756353293
                         ],
                         "php_peak_bytes": 36597760,
                         "error": null
                     }
                 ],
-                "first": 2.667484334,
-                "median": 2.6085142095
+                "first": 2.86054171,
+                "median": 2.83188871
             }
         }
     },
