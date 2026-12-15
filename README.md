@@ -26,7 +26,7 @@ return Pdf::loadView('invoices.show', ['invoice' => $invoice])
 ## Requirements
 
 - PHP 8.2 or newer
-- Laravel 11, 12 or 13
+- Laravel 12 or 13 (Laravel 11 is still allowed by `composer.json` but no longer tested, as it is past its security support)
 - The `htmlpdf` binary (Linux, amd64 or arm64; see below). It has no runtime dependencies, and there is no Node, Chrome or wkhtmltopdf to install.
 
 ## Installation

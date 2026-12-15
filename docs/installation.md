@@ -7,7 +7,7 @@ composer require rustpdf/laravel-rustpdf
 php artisan vendor:publish --tag=rustpdf-config   # optional
 ```
 
-Requires PHP 8.2 or newer and Laravel 11, 12 or 13. The service provider and the `Pdf` alias are auto-discovered.
+Requires PHP 8.2 or newer and Laravel 12 or 13 (Laravel 11 is still allowed by `composer.json` but no longer tested, as it is past its security support). The service provider and the `Pdf` alias are auto-discovered.
 
 ## The `htmlpdf` binary
 
