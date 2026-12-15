@@ -1,0 +1,128 @@
+# rowspan stops at the end of its row group, rowspan=0 runs to it, the height of a rowspan cell is a minimum.
+
+diff -ruN a/src/layout/table.rs b/src/layout/table.rs
+--- a/src/layout/table.rs
++++ b/src/layout/table.rs
+@@ -67,7 +67,9 @@
+     // kind: TableItemKind,
+     pub node_id: NodeId,
+     /// Index (into `TableContext::rows`) of the row the cell originates in
+-    pub row: u16,
++    pub row: u32,
++    /// Number of rows the cell spans (already clamped to its row group)
++    pub row_span: u16,
+     /// Index of the column the cell originates in
+     pub column: u16,
+     style: taffy::Style<Atom>,
+@@ -84,6 +86,13 @@
+     num_columns: u16,
+     /// For each column, the number of further rows it is occupied by a rowspan cell
+     rowspans: Vec<u16>,
++    /// htmlpdf patch: the (1-based) last row of the row group being walked. A `rowspan` never
++    /// leaves its row group (HTML table model), and `rowspan="0"` runs to it.
++    group_end: Option<u32>,
++    /// htmlpdf patch: what the single-column cells ask of each column.
++    specs: Vec<ColumnSpec>,
++    /// Only the first row decides the columns (`table-layout: fixed`).
++    first_row_only: bool,
+ }
+ 
+ impl ColumnCursor {
+@@ -551,6 +560,18 @@
+         | DisplayInside::Contents => {
+             let first_row = rows.len();
+             let children = std::mem::take(&mut doc.nodes[node_id].children);
++            let outer_group_end = cursor.group_end;
++            if display.inside() != DisplayInside::Contents {
++                let rows_in_group = children
++                    .iter()
++                    .filter(|&&c| {
++                        doc.nodes[c].display_style().is_some_and(|d| {
++                            d.inside() == DisplayInside::TableRow && d.outside() != DisplayOutside::None
++                        })
++                    })
++                    .count() as u32;
++                cursor.group_end = Some(*row + rows_in_group);
++            }
+             for child_id in children.iter().copied() {
+                 doc.nodes[child_id]
+                     .remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
+@@ -571,6 +592,7 @@
+                 );
+             }
+             doc.nodes[node_id].children = children;
++            cursor.group_end = outer_group_end;
+             if display.inside() != DisplayInside::Contents {
+                 for row in &mut rows[first_row..] {
+                     row.group.get_or_insert(node_id);
+@@ -620,11 +642,19 @@
+                 .attr(local_name!("colspan"))
+                 .and_then(|val| val.parse().ok())
+                 .unwrap_or(1);
+-            let rowspan: u16 = node
++            let rows_left_in_group = cursor
++                .group_end
++                .map(|end| end.saturating_sub(*row).saturating_add(1).max(1));
++            let rowspan: u16 = match node
+                 .attr(local_name!("rowspan"))
+                 .and_then(|val| val.parse::<u16>().ok())
+-                .map(|v| v.clamp(1, 65534))
+-                .unwrap_or(1);
++            {
++                // `rowspan="0"` runs to the end of the row group.
++                Some(0) => rows_left_in_group.map_or(1, |left| left.min(65534) as u16),
++                Some(v) => v.clamp(1, 65534),
++                None => 1,
++            };
++            let rowspan = rows_left_in_group.map_or(rowspan, |left| rowspan.min(left.min(65534) as u16));
+             let mut style = table_taffy_style(stylo_style, wm);
+             let col = cursor.next_free();
+ 
+@@ -712,10 +742,47 @@
+                 }
+             }
+ 
++            // htmlpdf patch: a cell's `height` is a minimum (CSS 2.1 17.5.3). As a hard height it
++            // stopped a `rowspan` cell from stretching over the rows it spans.
++            if rowspan > 1 && style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
++                style.min_size.height = style_helpers::length(style.size.height.value());
++                style.size.height = style_helpers::auto();
++            }
++
++            // What the cell asks of its column. A `colspan` cell does not size a single column. With
++            // `table-layout: fixed` only the first row counts.
++            if colspan == 1 && (!cursor.first_row_only || *row == 1) {
++                let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
++                let border = style.border.resolve_or_zero(None, resolve_calc_value);
++                let extra = if style.box_sizing == taffy::BoxSizing::ContentBox {
++                    padding.left + padding.right + border.left + border.right
++                } else {
++                    0.0
++                };
++                let spec = match style.size.width.tag() {
++                    taffy::CompactLength::LENGTH_TAG => ColumnSpec::Fixed(style.size.width.value() + extra),
++                    taffy::CompactLength::PERCENT_TAG => ColumnSpec::Percent(style.size.width.value()),
++                    _ => ColumnSpec::Auto,
++                };
++                let c = col as usize;
++                if cursor.specs.len() <= c {
++                    cursor.specs.resize(c + 1, ColumnSpec::Auto);
++                }
++                cursor.specs[c] = match (cursor.specs[c], spec) {
++                    (ColumnSpec::Percent(a), ColumnSpec::Percent(b)) => ColumnSpec::Percent(a.max(b)),
++                    (ColumnSpec::Percent(a), _) => ColumnSpec::Percent(a),
++                    (_, ColumnSpec::Percent(b)) => ColumnSpec::Percent(b),
++                    (ColumnSpec::Fixed(a), ColumnSpec::Fixed(b)) => ColumnSpec::Fixed(a.max(b)),
++                    (ColumnSpec::Fixed(a), ColumnSpec::Auto) => ColumnSpec::Fixed(a),
++                    (ColumnSpec::Auto, spec) => spec,
++                };
++            }
++
+             style.size.width = style_helpers::auto();
+             cells.push(TableCell {
+                 node_id,
+                 row: row.saturating_sub(1),
++                row_span: rowspan,
+                 column: col,
+                 style,
+             });

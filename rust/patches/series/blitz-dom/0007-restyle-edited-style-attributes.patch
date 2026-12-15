@@ -1,0 +1,29 @@
+# BaseDocument::restyle_edited_elements_from_scratch: elements whose style attribute was rewritten share computed styles again (memory).
+
+diff -ruN a/src/stylo/traversal.rs b/src/stylo/traversal.rs
+--- a/src/stylo/traversal.rs
++++ b/src/stylo/traversal.rs
+@@ -37,6 +37,23 @@
+ static PARALLEL_TRAVERSAL_LOCK: Mutex<()> = Mutex::new(());
+ 
+ impl crate::document::BaseDocument {
++    /// Drop the computed style of every element whose `style` attribute was edited since the
++    /// last style pass, so the next pass matches it from scratch.
++    ///
++    /// An element hinted with a changed `style` attribute is otherwise cascaded with replacements,
++    /// a path that never consults Stylo's style sharing cache. Rewriting the `style` attribute of
++    /// every cell of a large table then leaves each cell with a computed style of its own
++    /// (about 1 GB for 20 000 rows). A fresh match shares them again.
++    pub fn restyle_edited_elements_from_scratch(&mut self) {
++        for (_, node) in self.nodes.iter_mut() {
++            let Some(data) = node.try_stylo_element_data() else { continue };
++            if data.get().is_some_and(|d| d.hint.contains(RestyleHint::RESTYLE_STYLE_ATTRIBUTE)) {
++                // SAFETY: no style traversal is running and nothing borrows the element's data.
++                unsafe { data.clear() };
++            }
++        }
++    }
++
+     pub fn resolve_stylist(&mut self, now: f64) {
+         style::thread_state::enter(ThreadState::LAYOUT);
+ 

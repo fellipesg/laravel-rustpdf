@@ -1,0 +1,46 @@
+# fulgur_blitz::engine::set_leak_documents(bool): the one-shot mem::forget of the parsed document is a switch (htmlpdf batch turns it off).
+
+diff -ruN a/src/engine.rs b/src/engine.rs
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -71,8 +71,27 @@
+     implicit_href_map: BTreeMap<usize, String>,
+     collected_anchor_map: AnchorMap,
+     needs_pass_two: bool,
++    /// What the second pass needs to copy fixed blocks per page.
++    page_copies: PageCopies,
+ }
+ 
++/// Pass-1 findings about `position: fixed` blocks that print the page counters.
++struct PageCopies {
++    /// Pages in the document.
++    page_count: u32,
++    /// Node ids of those blocks.
++    roots: Vec<NodeId>,
++}
++
++/// Whether `Engine::render` skips the teardown of the parsed document (default `true`: the one-shot CLI
++/// exits right after). Rendering many documents in one process needs `false` so memory stays bounded.
++static LEAK_DOCUMENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// Choose between leaking (fast exit) and dropping (bounded memory) the document after layout. Process-wide.
++pub fn set_leak_documents(leak: bool) {
++    LEAK_DOCUMENTS.store(leak, std::sync::atomic::Ordering::Relaxed);
++}
++
+ impl Engine {
+     pub fn builder() -> EngineBuilder {
+         EngineBuilder {
+@@ -767,6 +786,12 @@
+         // `running_store` can be moved into the artifacts.
+         let pagination_geometry = std::mem::take(&mut convert_ctx.pagination_geometry);
+         drop(convert_ctx);
++        // A one-document process ends right after the render; tearing the document down (Stylo's rule tree,
++        // every node) was ~8% of a small document's time. A process that renders many documents opts out with
++        // `set_leak_documents(false)`, or its memory would grow with every one.
++        if LEAK_DOCUMENTS.load(std::sync::atomic::Ordering::Relaxed) {
++            std::mem::forget(doc);
++        }
+         Ok(LayoutArtifacts {
+             drawables,
+             pagination_geometry,

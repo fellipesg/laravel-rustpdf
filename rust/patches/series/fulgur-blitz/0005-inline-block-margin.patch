@@ -1,0 +1,25 @@
+# Inline-block boxes: Parley reports the margin box on its baseline; the painter adds margin-top.
+
+diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
+--- a/src/convert/inline_root.rs
++++ b/src/convert/inline_root.rs
+@@ -575,10 +575,15 @@
+                     // Read baseline from `out` (Drawables). The Drawables-aware
+                     // lookup queries `out.paragraphs[node_id]` (and
+                     // `block_styles[node_id]` for top-inset) directly.
+-                    let baseline_shift =
+-                        inline_box_baseline_offset_from_drawables(doc, out, node_id)
+-                            .map(|bo| height - bo)
+-                            .unwrap_or(crate::units::Pt::ZERO);
++                    // Blitz 0.3 hands Parley the box's own baseline (`InlineBox::baseline`), so the
++                    // position Parley reports is already the box on its baseline: shifting it down
++                    // again by `height - baseline` (what Blitz 0.2 needed) would draw it twice as low.
++                    // Parley's box is the margin box: the border box sits `margin-top` lower.
++                    let _ = inline_box_baseline_offset_from_drawables;
++                    let baseline_shift = doc
++                        .get_node(node_id)
++                        .map(|n| n.final_layout().margin.top.as_px().in_pt())
++                        .unwrap_or(crate::units::Pt::ZERO);
+                     let computed_y =
+                         positioned.y.as_px().in_pt() - accumulated_line_top + baseline_shift;
+                     let visible = doc

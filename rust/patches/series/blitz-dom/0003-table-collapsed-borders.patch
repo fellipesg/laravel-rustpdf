@@ -1,0 +1,44 @@
+# border-collapse: collapse keeps Taffy's plain box model: no gutters, cells keep their borders (fulgur-blitz resolves collapsed borders itself).
+
+diff -ruN a/src/layout/table.rs b/src/layout/table.rs
+--- a/src/layout/table.rs
++++ b/src/layout/table.rs
+@@ -388,21 +388,10 @@
+                 height: style_helpers::length(spacing_y),
+             }
+         }
+-        BorderCollapse::Collapse => first_cell_border
+-            .as_ref()
+-            .map(|border| {
+-                let x = side_width(border.border_left_width.0, border.border_left_style).max(
+-                    side_width(border.border_right_width.0, border.border_right_style),
+-                );
+-                let y = side_width(border.border_top_width.0, border.border_top_style).max(
+-                    side_width(border.border_bottom_width.0, border.border_bottom_style),
+-                );
+-                taffy::Size {
+-                    width: style_helpers::length(x),
+-                    height: style_helpers::length(y),
+-                }
+-            })
+-            .unwrap_or(taffy::Size::ZERO.map(style_helpers::length)),
++        // htmlpdf patch: fulgur-blitz's `table_collapse` resolves collapsed borders itself (half of
++        // the winning width on each side of a shared edge, written into the cells' own borders), so
++        // the table keeps Taffy's box model: no gutters, cells keep their borders.
++        BorderCollapse::Collapse => taffy::Size::ZERO.map(style_helpers::length),
+     };
+ 
+     if border_collapse == BorderCollapse::Collapse {
+@@ -638,12 +627,6 @@
+                 .unwrap_or(1);
+             let mut style = table_taffy_style(stylo_style, wm);
+             let col = cursor.next_free();
+-
+-            // In the collapsed borders model the borders are laid out as gutters between
+-            // the cells (see the table's `gap`) rather than as part of the cells
+-            if border_collapse == BorderCollapse::Collapse {
+-                style.border = taffy::Rect::ZERO.map(style_helpers::length);
+-            }
+ 
+             if first_cell_border.is_none() {
+                 *first_cell_border = Some(stylo_style.clone_border());

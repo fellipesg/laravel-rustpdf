@@ -37,11 +37,11 @@ codegen-units = 4
 strip = true
 panic = "unwind"
 
-# fulgur-blitz 0.41.0 with per-side border colors (upstream paints every side with the top
-# color: fulgur-rs/fulgur#906). The diff against the crates.io release is
-# patches/fulgur-blitz.diff; drop this once a fulgur release fixes it.
+# fulgur-blitz 0.41.0 ported to Blitz 0.3 with htmlpdf's fixes (per-side border colors, upstream
+# fulgur-rs/fulgur#906, among them). The patch series against the crates.io release is
+# patches/series/fulgur-blitz/; see patches/README.md.
 [patch.crates-io]
 fulgur-blitz = { path = "patches/fulgur-blitz" }
-# blitz-dom 0.2.4 with `border-spacing` mapped to the table grid gap (Blitz never read it);
-# the diff is patches/blitz-dom.diff.
+# blitz-dom 0.3.0-beta.7 with htmlpdf's table / `<br>` / memory fixes; the patch series against the
+# crates.io release is patches/series/blitz-dom/.
 blitz-dom = { path = "patches/blitz-dom" }

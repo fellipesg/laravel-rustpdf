@@ -1,0 +1,95 @@
+# Repeated tfoot: the paginator reserves the space that closes the table under its last row (RepeatingTableHeader::closing_px).
+
+diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs
++++ b/src/pagination_layout.rs
+@@ -1807,9 +1807,23 @@
+ 
+ #[derive(Debug)]
+ struct RepeatingTableHeader {
+-    table_id: usize,
+-    header_cell_ids: Vec<usize>,
+-    body_cell_ids: Vec<usize>,
++    table_id: NodeId,
++    header_cell_ids: Vec<NodeId>,
++    body_cell_ids: Vec<NodeId>,
++    /// Cells of the repeated `table-footer-group` (empty: no repeated footer). The footer is
++    /// painted at the bottom of every table fragment, directly under that fragment's last body
++    /// row; its height is reserved on every page (2026-12-12, mirrors the header).
++    footer_cell_ids: Vec<NodeId>,
++    /// Table-relative top of the footer's cells.
++    footer_top_px: f32,
++    /// Space between the last body row and the footer's top (row gap / `border-spacing`).
++    footer_gap_px: f32,
++    /// Footer height including `footer_gap_px`: what each page reserves below its body rows.
++    footer_band_px: f32,
++    /// What closes the table under its last row (bottom border and padding). Reserved on every page
++    /// that carries a repeated footer, so the footer plus the closing border still fit the page (Chrome
++    /// moves a row to the next page when the footer's border would pass the margin).
++    closing_px: f32,
+     body_origin_px: f32,
+     band_height_px: f32,
+     /// Smallest leading fragmentable unit of the first body row. The band
+@@ -2070,16 +2084,52 @@
+         .reduce(f32::min)
+         .unwrap_or(0.0);
+ 
++    let closing_px = if footer_cell_ids.is_empty() {
++        0.0
++    } else {
++        let last_bottom = bottom_of(&footer_cell_ids)
++            .unwrap_or(0.0)
++            .max(bottom_of(&body_cell_ids).unwrap_or(0.0));
++        (table.final_layout().size.height - last_bottom).max(0.0)
++    };
++
+     Some(RepeatingTableHeader {
+         table_id,
+         header_cell_ids,
+         body_cell_ids,
++        footer_cell_ids,
++        footer_top_px,
++        footer_gap_px,
++        footer_band_px,
++        closing_px,
+         body_origin_px,
+         band_height_px,
+         first_body_lead_px,
+     })
+ }
+ 
++impl RepeatingTableHeader {
++    /// Give up repeating the footer when it is too tall for this page (Chrome's rule: more than a
++    /// quarter of the page, or no room left for a body row next to the header and footer): its cells
++    /// go back to the body and the table paginates with the footer once, at the end.
++    fn demote_oversized_footer(&mut self, doc: &BaseDocument, page_height_px: f32) {
++        if self.footer_cell_ids.is_empty() {
++            return;
++        }
++        let footer_height = self.footer_band_px - self.footer_gap_px;
++        if footer_height <= page_height_px * MAX_REPEATED_FOOTER_FRACTION
++            && self.band_height_px + self.footer_band_px + self.first_body_lead_px < page_height_px
++        {
++            return;
++        }
++        self.body_cell_ids.append(&mut self.footer_cell_ids);
++        sort_cells_by_position(doc, &mut self.body_cell_ids);
++        self.footer_band_px = 0.0;
++        self.footer_gap_px = 0.0;
++        self.closing_px = 0.0;
++    }
++}
++
+ #[allow(clippy::too_many_arguments)]
+ fn fragment_block_subtree(
+     geometry: &mut PaginationGeometryTable,
+@@ -2403,7 +2453,8 @@
+         depth,
+     );
+ 
+-    let body_page_height = page_height_px - header.band_height_px;
++    let body_page_height =
++        page_height_px - header.band_height_px - header.footer_band_px - header.closing_px;
+     let mut body_geometry = PaginationGeometryTable::new();
+     let (body_end_page, body_end_cursor) = fragment_block_subtree_inner(
+         &mut body_geometry,

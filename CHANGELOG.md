@@ -2,6 +2,13 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Changed
+
+- Engine patches: `rust/patches/*.diff` are now ordered per-fix patch series (`rust/patches/series/`), each documented in `rust/patches/README.md` with its test and upstream status; drafts of upstream issue / PR texts are in `rust/patches/upstream/`. The vendored trees are unchanged (byte-identical), so the binary is too.
+- `scripts/update-engine.sh <fulgur-version> <blitz-version>` fetches the pristine crates, applies the patch series in order, reports which patches fail and can run the golden tests in Docker (never commits). A weekly `engine-updates` workflow opens an issue when crates.io has a newer fulgur, fulgur-blitz or blitz-dom.
+
 ## 0.5.2 — 2026-12-15
 
 Package and documentation release; the `htmlpdf` binary is unchanged (0.5.1, image tag `0.5`).

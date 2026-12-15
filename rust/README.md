@@ -146,7 +146,7 @@ The JPEG fix below is done in htmlpdf's own code; the rest are fixes in patched 
 
 ### Patched fulgur-blitz: per-side border colours
 
-fulgur-blitz 0.41.0 paints every side of a box's border with the top border colour ([fulgur-rs/fulgur#906](https://github.com/fulgur-rs/fulgur/issues/906)), so a box with only a `border-bottom` or `border-left` came out in the wrong colour. htmlpdf builds against a vendored copy of the crate (`rust/patches/fulgur-blitz`, wired through `[patch.crates-io]` at the end of `Cargo.toml`) in which `BlockStyle` carries one colour per side and the border painter uses them. The change is in `rust/patches/fulgur-blitz.diff` (against the crates.io 0.41.0 `src/`); `rust/patches/README.md` says how to regenerate it. The test `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` checks the stroke colours in the PDF. To remove the patch, upgrade fulgur to a release that fixes the issue, delete the `[patch.crates-io]` section and `rust/patches/`; the test then guards the behaviour on the upstream engine.
+fulgur-blitz 0.41.0 paints every side of a box's border with the top border colour ([fulgur-rs/fulgur#906](https://github.com/fulgur-rs/fulgur/issues/906)), so a box with only a `border-bottom` or `border-left` came out in the wrong colour. htmlpdf builds against a vendored copy of the crate (`rust/patches/fulgur-blitz`, wired through `[patch.crates-io]` at the end of `Cargo.toml`) in which `BlockStyle` carries one colour per side and the border painter uses them. The change is in `rust/patches/series/fulgur-blitz/` (against the crates.io 0.41.0 `src/`); `rust/patches/README.md` says how the series is kept. The test `border_sides_are_stroked_in_their_own_colours` in `tests/golden.rs` checks the stroke colours in the PDF. To remove the patch, upgrade fulgur to a release that fixes the issue, delete the `[patch.crates-io]` section and `rust/patches/`; the test then guards the behaviour on the upstream engine.
 
 ### Patched fulgur-blitz: margin-box default alignment
 
@@ -194,7 +194,7 @@ Author values are never changed. Step 2 alone is not enough: with both attribute
 
 ### Patched blitz-dom: `border-spacing`
 
-Added 2026-12-12. Blitz lays a table out as a grid and never read `border-spacing`, so `border-collapse: separate` tables (the default, with Blitz's own UA `table { border-spacing: 2px }`) had no space between cells. A vendored `blitz-dom` (`patches/blitz-dom`, diff `patches/blitz-dom.diff`) maps the horizontal / vertical spacing to the grid gap and adds the same amounts to the table padding for the outer edge, matching Chrome's cell positions; `border-collapse: collapse` ignores it. Details and tests: [`patches/README.md`](patches/README.md). Not covered: percentage / calc padding on the table. Remove it when upstream Blitz honours `border-spacing`.
+Added 2026-12-12. Blitz lays a table out as a grid and never read `border-spacing`, so `border-collapse: separate` tables (the default, with Blitz's own UA `table { border-spacing: 2px }`) had no space between cells. A vendored `blitz-dom` (`patches/blitz-dom`, patch series `patches/series/blitz-dom/`) maps the horizontal / vertical spacing to the grid gap and adds the same amounts to the table padding for the outer edge, matching Chrome's cell positions; `border-collapse: collapse` ignores it. Details and tests: [`patches/README.md`](patches/README.md). Not covered: percentage / calc padding on the table. Remove it when upstream Blitz honours `border-spacing`.
 
 ### Patched blitz-dom: `rowspan`
 
