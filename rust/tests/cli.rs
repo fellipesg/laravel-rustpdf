@@ -451,6 +451,9 @@ fn default_font_applies_when_the_document_sets_none_and_loses_to_the_document() 
     assert!(base_font_names(&o.stdout).is_empty(), "{:?}", base_font_names(&o.stdout));
 }
 
+// Linux only: elsewhere the engine finds system fonts itself (CoreText on macOS) and the scan, with
+// HTMLPDF_SYSTEM_FONT_DIRS, is not used.
+#[cfg(target_os = "linux")]
 #[test]
 fn system_fonts_scans_the_font_directories_itself() {
     // The static binary cannot use fontconfig (it is dlopen-ed), so `system_fonts` walks the font
