@@ -13,6 +13,12 @@
 #   rustpdf-target-musl   target dir of the static musl build
 set -euo pipefail
 
+# Parallel cargo jobs inside the containers. Docker does not forward host env
+# vars on its own, so CARGO_BUILD_JOBS used to be dropped silently and cargo
+# linked several test binaries at once, which OOMs a small (7.7 GB) Docker VM.
+# Default 2; override with CARGO_BUILD_JOBS=n scripts/rust.sh ...
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV_IMAGE="${RUSTPDF_DEV_IMAGE:-rust:1-trixie}"
 BUILD_IMAGE="rustpdf-build-musl"
@@ -31,6 +37,7 @@ dev_run() {
     -v rustpdf-target:/target \
     -v "$ROOT:/repo" -w /repo/rust \
     -e CARGO_TARGET_DIR=/target \
+    -e CARGO_BUILD_JOBS \
     "$DEV_IMAGE" "$@"
 }
 
@@ -48,6 +55,7 @@ case "$cmd" in
       -v rustpdf-target-musl:/target \
       -v "$ROOT:/repo" -w /repo/rust \
       -e CARGO_TARGET_DIR=/target \
+      -e CARGO_BUILD_JOBS \
       "$BUILD_IMAGE" sh -ec '
         cargo build --release --locked
         install -m 0755 /target/release/htmlpdf "/repo/bin/htmlpdf-linux-'"$ARCH"'"
