@@ -2,7 +2,9 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.5.2 — 2026-12-15
+
+Package and documentation release; the `htmlpdf` binary is unchanged (0.5.1, image tag `0.5`).
 
 ### Changed
 
