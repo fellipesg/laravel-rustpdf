@@ -17,7 +17,7 @@ Open an issue with the package and `htmlpdf` versions, the smallest HTML that sh
 | `scripts/` | `rust.sh` (cargo in Docker), `php-test.sh` (PHP tests in Linux) |
 | `benchmarks/` | The harness that compares htmlpdf with dompdf, wkhtmltopdf, Chrome and the other Laravel PDF packages |
 | `docs/` | User documentation |
-| `.github/workflows/` | `tests.yml` (PHP tests), `htmlpdf-image.yml` (publishes the binary image) |
+| `.github/workflows/` | `tests.yml` (PHP tests), `rust.yml` (renderer tests and the real-binary suite), `htmlpdf-image.yml` (publishes the binary image) |
 
 ## Setting up
 
@@ -40,6 +40,13 @@ scripts/php-test.sh       # the whole PHP suite in Linux, against bin/htmlpdf-li
 ```
 
 Build the binary with `scripts/rust.sh build` before `scripts/php-test.sh`. Arguments after the script name go to PHPUnit, for example `scripts/php-test.sh --filter RealBinaryTest`.
+
+## Checks that CI runs
+
+`.github/workflows/rust.yml` runs on every pull request and push to `main`, and a red run blocks the merge:
+
+- `cargo fmt --check`, `cargo clippy --locked -p htmlpdf --no-deps --all-targets -- -D warnings` and `cargo test --locked` in `rust/`. They cover the `htmlpdf` crate only, not the vendored crates in `rust/patches/`, which stay as close to upstream as possible. The dev image has no rustfmt or clippy; to run them locally, open `scripts/rust.sh shell` and `rustup component add rustfmt clippy` first.
+- The `integration` job builds the static musl binary, puts it on the `PATH` with poppler-utils installed and runs `vendor/bin/phpunit --testsuite Integration` on PHP 8.4 and Laravel 12. It sets `RUSTPDF_REQUIRE_BINARY=1`: when it is set, `tests/Integration` fails instead of skipping if `htmlpdf` or `pdftotext` cannot run, so the real-binary suite can never be green by being skipped. Leave the variable unset locally to keep the skip.
 
 ## The vendored patches
 

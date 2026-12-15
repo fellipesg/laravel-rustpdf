@@ -11,7 +11,8 @@ use Symfony\Component\Process\Process;
 /**
  * The package against the real htmlpdf: RUSTPDF_BINARY, else `htmlpdf` on
  * the PATH. Skipped when there is none (scripts/php-test.sh runs it in Linux
- * against bin/htmlpdf-linux-<arch>).
+ * against bin/htmlpdf-linux-<arch>). With RUSTPDF_REQUIRE_BINARY=1 (set in CI)
+ * a missing binary or poppler fails the suite instead of skipping it.
  */
 class RealBinaryTest extends TestCase
 {
@@ -28,16 +29,28 @@ class RealBinaryTest extends TestCase
 
         $binary = static::binary();
         if (! is_executable($binary) || (new Process([$binary, '--version']))->run() !== 0) {
-            $this->markTestSkipped("no runnable htmlpdf at {$binary}");
+            $this->skipOrFail("no runnable htmlpdf at {$binary}");
         }
         if (! $this->hasPoppler()) {
-            $this->markTestSkipped('pdftotext (poppler-utils) is not installed');
+            $this->skipOrFail('pdftotext (poppler-utils) is not installed');
         }
 
         $this->dir = sys_get_temp_dir().'/rustpdf-it-'.uniqid();
         mkdir($this->dir.'/img', 0777, true);
         copy(__DIR__.'/../fixtures/dot.png', $this->dir.'/img/dot.png');
         config(['rustpdf.public_path' => $this->dir]);
+    }
+
+    /**
+     * Skips, unless RUSTPDF_REQUIRE_BINARY is set: CI must never pass because the real renderer was missing.
+     */
+    private function skipOrFail(string $reason): void
+    {
+        if (filter_var(getenv('RUSTPDF_REQUIRE_BINARY'), FILTER_VALIDATE_BOOLEAN)) {
+            $this->fail("RUSTPDF_REQUIRE_BINARY is set but the real-binary suite cannot run: {$reason}");
+        }
+
+        $this->markTestSkipped($reason);
     }
 
     protected function tearDown(): void

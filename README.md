@@ -2,6 +2,7 @@
 
 [![Latest version](https://img.shields.io/packagist/v/rustpdf/laravel-rustpdf.svg)](https://packagist.org/packages/rustpdf/laravel-rustpdf)
 [![Tests](https://github.com/fellipesg/laravel-rustpdf/actions/workflows/tests.yml/badge.svg)](https://github.com/fellipesg/laravel-rustpdf/actions/workflows/tests.yml)
+[![Rust](https://github.com/fellipesg/laravel-rustpdf/actions/workflows/rust.yml/badge.svg)](https://github.com/fellipesg/laravel-rustpdf/actions/workflows/rust.yml)
 [![PHP](https://img.shields.io/badge/php-%5E8.2-777bb4.svg)](composer.json)
 [![License](https://img.shields.io/github/license/fellipesg/laravel-rustpdf.svg)](LICENSE)
 
