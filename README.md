@@ -133,7 +133,7 @@ The 0.33 s uses 4 worker processes, while the other packages render one document
 
 Measured on an Apple M1 Pro in Docker (4 CPUs, 4 GB), PHP 8.4, Laravel 12.77, htmlpdf 0.5.1, dompdf 3.1.2, snappy 1.0.5, Browsershot 5.5.4 and laravel-pdf 2.14.0. Cold times include booting `artisan` (about 0.1 s). Numbers depend on the hardware and the document; the full tables (eight documents, memory, fidelity checks against Chrome) and the method are in [benchmarks/laravel-packages/RESULTS.md](benchmarks/laravel-packages/RESULTS.md), and the engine-level comparison with Chrome and wkhtmltopdf is in [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
-These are my documents on my machine. To check your own template, run `php artisan rustpdf:try invoice.html` (see [Try your own document](docs/usage.md#try-your-own-document)).
+These figures come from the benchmark's own documents on one machine. To check your own template, run `php artisan rustpdf:try invoice.html` (see [Try your own document](docs/usage.md#try-your-own-document)).
 
 ## Testing
 
