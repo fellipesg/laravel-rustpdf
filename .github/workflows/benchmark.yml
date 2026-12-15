@@ -1,0 +1,70 @@
+name: benchmark
+
+# Manual only: a second data point for the Laravel package benchmark on a GitHub-hosted Linux x86_64 runner.
+# It builds htmlpdf from the checked-out ref, runs benchmarks/laravel-packages/run.sh and uploads the results as an
+# artifact. It never commits anything: look at the artifact before any number goes into the docs.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds per measurement
+        default: '3'
+        type: string
+      fixtures:
+        description: Comma-separated fixtures (empty means all eight)
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  laravel-packages:
+    name: Laravel package benchmark (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      ROUNDS: ${{ inputs.rounds }}
+      FIXTURES: ${{ inputs.fixtures }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Machine
+        run: |
+          uname -m
+          nproc
+          free -h
+          lscpu | head -20
+          docker --version
+
+      - name: Build htmlpdf (static musl, x86_64)
+        run: scripts/rust.sh build
+
+      - name: Run the benchmark
+        run: |
+          args=(--rounds "$ROUNDS")
+          if [ -n "$FIXTURES" ]; then args+=(--fixture "$FIXTURES"); fi
+          bash benchmarks/laravel-packages/run.sh "${args[@]}"
+
+      - name: Record the machine next to the results
+        if: always()
+        run: |
+          {
+            echo "runner: ${RUNNER_NAME} (${RUNNER_OS}, ${RUNNER_ARCH}), image ${ImageOS:-unknown} ${ImageVersion:-}"
+            echo "commit: ${GITHUB_SHA}"
+            echo "nproc: $(nproc)"
+            grep -m1 'model name' /proc/cpuinfo || true
+            grep MemTotal /proc/meminfo
+          } > benchmarks/laravel-packages/results/runner.txt
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: laravel-packages-benchmark-x86_64
+          path: |
+            benchmarks/laravel-packages/RESULTS.md
+            benchmarks/laravel-packages/results/*.json
+            benchmarks/laravel-packages/results/*.log
+            benchmarks/laravel-packages/results/runner.txt
+          if-no-files-found: warn

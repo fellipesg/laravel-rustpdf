@@ -36,7 +36,9 @@ For every (document, package):
   shared pages once, so it is the fairer figure for multi-process Chromium; the RSS sum is kept in `results.json`.
 - **Bulk**: 100 renders of the `invoice` fixture to 100 separate files from one long-lived PHP process (`bench:bulk`),
   each package the natural way: a loop of facade calls. laravel-rustpdf has two rows, a plain loop and
-  `Pdf::batch()->jobs(4)` (one `htmlpdf batch` process, 4 workers). Reported: total wall time of the loop, docs/s,
+  `Pdf::batch()->jobs(4)` (one `htmlpdf batch` process, 4 workers). **The batch row (0.33 s) uses 4 workers in
+  parallel, while the other packages render one document at a time; the loop rows, laravel-rustpdf's 0.92 s among them,
+  are the like-for-like comparison.** Reported: total wall time of the loop, docs/s,
   PHP peak and the max RSS / tree PSS of the whole run. A loop that exceeds a 180 s budget stops and reports the
   number of documents it did render (the table says N). 3 rounds, median.
 - **Pages and PDF size**: `pdfinfo` and the byte size of the file.
@@ -82,6 +84,10 @@ bash benchmarks/laravel-packages/run.sh                       # public fixtures:
 bash benchmarks/laravel-packages/run.sh --wait-quiet          # first wait until no rust build containers are running
 bash benchmarks/laravel-packages/run.sh --fixture invoice,dashboard --packages dompdf,rustpdf --rounds 1   # quick
 ```
+
+A second data point on a different machine: the `benchmark` workflow (`.github/workflows/benchmark.yml`, manual
+`workflow_dispatch` only) builds `htmlpdf` and runs this benchmark on a GitHub-hosted Linux x86_64 runner, and uploads
+`results/` and `RESULTS.md` as an artifact. Nothing is committed automatically.
 
 Output of a run: `results/results.json` (every run), `results/env.json` (versions, options), `results/fidelity.json`,
 `results/pdf/*` (not committed), `RESULTS.md`.

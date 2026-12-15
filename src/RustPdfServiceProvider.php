@@ -45,6 +45,8 @@ class RustPdfServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/rustpdf.php' => $this->app->configPath('rustpdf.php'),
             ], 'rustpdf-config');
+
+            $this->commands([Console\TryCommand::class]);
         }
     }
 
