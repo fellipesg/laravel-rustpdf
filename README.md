@@ -15,6 +15,18 @@ return Pdf::loadView('invoices.show', ['invoice' => $invoice])
     ->download("invoice-{$invoice->number}.pdf");
 ```
 
+## When it fits
+
+This package suits applications that render many or large documents from Blade views and want to stay close to the laravel-dompdf API.
+
+- You use laravel-dompdf and it is slow or runs out of memory. The API is the same, so the change is the import. In the benchmark, 100 invoices take 0.92 s as a loop and 0.33 s with `Pdf::batch()`, against 13.2 s for dompdf. On a 20,000-row table (`table-20k`) laravel-rustpdf finishes in 3.5 s and 364 pages, while dompdf was killed by the out-of-memory killer and the Chromium-based packages ran out of memory inside the 4 GB cap.
+- Your templates use CSS that dompdf does not support, such as flexbox, grid or Tailwind CSS v4 output. On the `tailwind` document the page-1 RMSE against Chrome is 0.034, against 0.30 for dompdf and wkhtmltopdf, and 13 of 13 checks pass, against 7 or 8 of 13.
+- You do not want Chrome, Node or wkhtmltopdf in your image. The renderer is one static binary added with a single `COPY` line, and a small document uses about 60 MB in its largest process.
+
+It is not the right fit if you need JavaScript, remote URLs fetched at render time, output identical to Chrome, or complex floats across page breaks; see [docs/limitations.md](docs/limitations.md). In that case, look at [spatie/laravel-pdf](https://github.com/spatie/laravel-pdf) or [Browsershot](https://github.com/spatie/browsershot).
+
+The method and the full tables are in [Benchmarks](#benchmarks).
+
 ## Features
 
 - Flexbox, grid, Tailwind CSS v4 output, `@page` margin boxes (headers, footers, page counters) and CSS page breaks, `thead` / `tfoot` repeated on every page.
