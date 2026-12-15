@@ -486,6 +486,9 @@ pub fn resolve(doc: &mut HtmlDocument) {
         crate::table_background::blockify_orphan_row_groups(doc);
         crate::table_collapse::apply(doc);
         crate::table_background::apply(doc);
+        // Both passes only read the styles from before the rewrite; now let Stylo match the
+        // edited cells afresh, which lets cells with equal styles share one computed style.
+        doc.restyle_edited_elements_from_scratch();
     }
     doc.resolve_at_time_origin();
 }

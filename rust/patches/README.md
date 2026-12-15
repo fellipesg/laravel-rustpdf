@@ -4,7 +4,7 @@ htmlpdf renders with fulgur 0.41, whose `fulgur-blitz` backend sits on **Blitz 0
 
 | crate | source | change |
 | --- | --- | --- |
-| `patches/blitz-dom/` | crates.io `blitz-dom 0.3.0-beta.7` (MIT OR Apache-2.0) | `blitz-dom.diff`: five small changes to `src/` (below) |
+| `patches/blitz-dom/` | crates.io `blitz-dom 0.3.0-beta.7` (MIT OR Apache-2.0) | `blitz-dom.diff`: six small changes to `src/` (below) |
 | `patches/fulgur-blitz/` | crates.io `fulgur-blitz 0.41.0` (MIT OR Apache-2.0) | `fulgur-blitz.diff`: `Cargo.toml` + `src/`; a port to Blitz 0.3 plus fixes |
 
 Both diffs apply to the pristine crates with `patch -p1` (checked with `diff -r` against the vendored trees). To regenerate after editing, copy the pristine crates next to the edited ones and run `diff -ruN` over `src` (and `Cargo.toml` for fulgur-blitz).
@@ -16,7 +16,7 @@ Beta caveat: Blitz 0.3 is a pre-release (`0.3.0-beta.7`, 2026-12-09); there is n
 - Only `fulgur-blitz` talks to Blitz. `fulgur` and `fulgur-core` 0.41.0 have no Blitz dependency and come unpatched from crates.io; `blitz-html`, `blitz-traits`, `stylo_taffy` and `blitz-paint` come unpatched too. `blitz-dom` and `fulgur-blitz` are vendored here.
 - The versions must match what `blitz-dom` asks for: `blitz-traits`, `blitz-html`, `stylo_taffy` pinned to `=0.3.0-beta.7`, `stylo ^0.25`, `taffy ^0.16.1`, `parley ^0.14`, `cssparser ^0.38`. MSRV 1.96, edition 2024. Licence of everything vendored: `MIT OR Apache-2.0`.
 - Blitz 0.3 is the only line with the `floats` feature (`taffy/float_layout`, `stylo_taffy/floats`); it is enabled in the vendored `Cargo.toml`.
-- Order of work: vendor the new pristine `blitz-dom`, re-apply `blitz-dom.diff` (five small changes, below), port `fulgur-blitz` until it compiles (the API list under "fulgur-blitz 0.41.0 ported to Blitz 0.3" is what broke last time), run `scripts/rust.sh test` (golden expectations should change only where the new output matches Chrome better), then regenerate both diffs as described at the top.
+- Order of work: vendor the new pristine `blitz-dom`, re-apply `blitz-dom.diff` (six small changes, below), port `fulgur-blitz` until it compiles (the API list under "fulgur-blitz 0.41.0 ported to Blitz 0.3" is what broke last time), run `scripts/rust.sh test` (golden expectations should change only where the new output matches Chrome better), then regenerate both diffs as described at the top.
 - Cost of the 0.3 port: the static musl binary grew from 23.0 MB to 27.0 MB (`icu_casemap`, `usvg` 0.51, `woff`).
 
 ## Status of every patch of the 0.2 line against Blitz 0.3
@@ -44,6 +44,7 @@ Beta caveat: Blitz 0.3 is a pre-release (`0.3.0-beta.7`, 2026-12-09); there is n
 3. **`layout/table.rs`, `rowspan`**: `ColumnCursor::group_end` clamps `rowspan` to the row group and makes `rowspan="0"` run to its end; the `height` of a `rowspan > 1` cell becomes `min-height`.
 4. **`layout/table.rs` + `layout/mod.rs`, column widths**: `TableContext` records what each column asks for (`ColumnSpec`: `Auto`, `Fixed` = width + padding + border for `content-box`, `Percent`), taken from every row (the first one only with `table-layout: fixed`); `compute_table_layout` measures every cell at min- and max-content, picks the widths (`distribute_columns`: every column gets its min-content width, percentage and fixed columns get what they ask for first, auto columns grow towards max-content, the surplus goes to auto, else percentage, else fixed columns), and gives the grid fixed tracks. The percentage basis is the definite available width when it is smaller than the border box (a `width: 100%` table in a padded `.container`), table cells ignore `max-width`, and a fixed-layout table that asks for less than its width shares the surplus like Chrome. Tests: golden `table_column_widths_follow_percentages_min_content_and_the_table_width`, `a_full_width_table_fills_the_content_box_of_a_padded_container_and_cells_ignore_max_width`, `a_fixed_layout_table_shares_the_surplus_like_chrome`.
 5. **`layout/inline/build.rs`, trailing `<br>`**: `trailing_br_id` finds the `<br>` that is the last content of the inline context (white space after it ignored, something must come before it) and that one is not pushed to Parley. Test: golden `a_trailing_br_does_not_add_an_empty_line` (Chrome: 20px between baselines for `aaa<br>bbb<br>` then `ccc`).
+6. **`stylo/traversal.rs`, `BaseDocument::restyle_edited_elements_from_scratch`**: drops the computed style of every element whose `style` attribute was rewritten since the last style pass. Such an element is otherwise restyled through Stylo's `CascadeWithReplacements`, which never consults the style sharing cache, so each of the 100 000 cells of `table-20k.html` (collapsed borders are written to a `style` attribute per cell) kept a `ComputedValues` of its own (about 1.1 GB peak). With the style dropped, the next pass matches the cell from scratch and cells with equal borders share one computed style. fulgur-blitz calls it at the end of `resolve`, after `table_collapse` and `table_background`. Test: `rust/tests/collapse_style_sharing.rs`.
 
 ## fulgur-blitz 0.41.0 ported to Blitz 0.3 (`fulgur-blitz.diff`)
 

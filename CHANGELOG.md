@@ -2,6 +2,10 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`ghcr.io/fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+- Large `border-collapse` tables use much less memory and render faster.
+
 ## 0.5.0 — 2026-12-14
 
 Batch mode: many documents from one invocation.
