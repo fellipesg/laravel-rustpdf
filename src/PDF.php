@@ -47,6 +47,8 @@ class PDF
         private readonly ?string $publicPath = null,
         bool $showWarnings = false,
         bool $strict = false,
+        /** @var list<string> application URLs (config('app.url'), url('/'), asset('')) served from public_path() */
+        private readonly array $appUrls = [],
     ) {
         $this->options = Options::normalize($options);
         $this->showWarnings = $showWarnings;
@@ -191,7 +193,23 @@ class PDF
             $options['base_path'] = $this->publicPath;
         }
 
+        // Not an htmlpdf option: it only controls the rewrite done here.
+        unset($options['local_app_urls']);
+
         return Options::compact($options);
+    }
+
+    /**
+     * The HTML as htmlpdf receives it: URLs of this application replaced by the files in public_path()
+     * (`local_app_urls`, on by default), so they need no network.
+     */
+    private function documentHtml(): ?string
+    {
+        if ($this->html === null || ! ($this->options['local_app_urls'] ?? true) || $this->appUrls === []) {
+            return $this->html;
+        }
+
+        return LocalAppUrls::rewrite($this->html, $this->appUrls, $this->basePath ?? $this->publicPath ?? public_path());
     }
 
     /**
@@ -291,7 +309,7 @@ class PDF
             throw new RenderException('Nothing to render: call loadView(), loadHTML() or loadFile() first.');
         }
 
-        $job = $this->file !== null ? ['input' => $this->file] : ['html' => $this->html];
+        $job = $this->file !== null ? ['input' => $this->file] : ['html' => $this->documentHtml()];
         $options = $this->getOptions();
         if ($options !== []) {
             $job['options'] = $options;
@@ -309,7 +327,7 @@ class PDF
             throw new RenderException('Nothing to render: call loadView(), loadHTML() or loadFile() first.');
         }
 
-        $result = $this->renderer->render($this->html, $this->getOptions(), $this->file, $outputFile, $this->strict);
+        $result = $this->renderer->render($this->documentHtml(), $this->getOptions(), $this->file, $outputFile, $this->strict);
         $this->warnings = $result->diagnostics;
 
         if ($this->showWarnings) {

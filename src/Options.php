@@ -14,6 +14,7 @@ final class Options
         'isRemoteEnabled' => 'remote_enabled',
         'is_remote_enabled' => 'remote_enabled',
         'enable_remote' => 'remote_enabled',
+        'allowedRemoteHosts' => 'allowed_remote_hosts',
         'defaultPaperSize' => 'paper',
         'default_paper_size' => 'paper',
         'defaultPaperOrientation' => 'orientation',
@@ -32,7 +33,7 @@ final class Options
         'is_html5_parser_enabled', 'isFontSubsettingEnabled', 'is_font_subsetting_enabled',
         'isPdfAEnabled', 'is_pdf_a_enabled', 'pdfBackend', 'pdf_backend',
         'pdflibLicense', 'pdflib_license', 'allowedProtocols', 'allowed_protocols',
-        'allowedRemoteHosts', 'allowed_remote_hosts', 'artifactPathValidation',
+        'artifactPathValidation',
         'artifact_path_validation', 'httpContext', 'http_context',
         'debugPng', 'debug_png', 'debugKeepTemp', 'debug_keep_temp', 'debugCss', 'debug_css',
         'debugLayout', 'debug_layout', 'debugLayoutLines', 'debug_layout_lines',
@@ -54,6 +55,10 @@ final class Options
             }
 
             $out[self::ALIASES[$key] ?? $key] = $value;
+        }
+
+        if (isset($out['allowed_remote_hosts']) && is_string($out['allowed_remote_hosts'])) {
+            $out['allowed_remote_hosts'] = array_values(array_filter(array_map('trim', explode(',', $out['allowed_remote_hosts']))));
         }
 
         if (isset($out['chroot']) && is_string($out['chroot'])) {

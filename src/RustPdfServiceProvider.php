@@ -36,6 +36,11 @@ class RustPdfServiceProvider extends ServiceProvider
                 $config['public_path'] ?? $app->publicPath(),
                 (bool) ($config['show_warnings'] ?? false),
                 (bool) ($config['strict'] ?? false),
+                array_values(array_unique(array_filter([
+                    (string) $app['config']->get('app.url'),
+                    $app['url']->to('/'),
+                    $app['url']->asset(''),
+                ]))),
             );
         });
         $this->app->alias(PDF::class, 'rustpdf');

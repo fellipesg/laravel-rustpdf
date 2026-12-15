@@ -25,10 +25,18 @@ mimalloc = { version = "0.1", default-features = false }
 percent-encoding = "2"
 serde_json = "1"
 skrifa = "0.47"
+url = "2"
+# Remote assets (opt-in at run time). Blocking, rustls with the ring provider and the embedded webpki roots;
+# no default features: no gzip, cookies, proxy discovery or JSON.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# ureq's own `rustls` feature would pull aws-lc-rs (a heavier C/asm build on musl); the ring provider is passed in explicitly.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
 lopdf = "0.45"
 tempfile = "3"
+# A throwaway CA and certificate for the HTTPS test (rust/tests/remote.rs).
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
 
 [profile.release]
 opt-level = 3

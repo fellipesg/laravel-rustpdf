@@ -28,7 +28,12 @@ const JOB_KEYS: &[&str] = &["id", "input", "html", "output", "options", "strict"
 /// Entry point. Returns the process exit code (0, or `EXIT_JOBS_FAILED`).
 pub fn run(args: &BatchArgs) -> Result<i32, CliError> {
     if args.worker {
-        return Ok(worker_loop(std::io::stdin().lock().lines().map_while(Result::ok), |l| emit_stdout(&l)).0);
+        return Ok(
+            worker_loop(std::io::stdin().lock().lines().map_while(Result::ok), |l| {
+                emit_stdout(&l)
+            })
+            .0,
+        );
     }
 
     let mut lines = Vec::new();
@@ -41,9 +46,11 @@ pub fn run(args: &BatchArgs) -> Result<i32, CliError> {
     if lines.is_empty() {
         return Ok(0);
     }
-    let want = args
-        .jobs
-        .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    let want = args.jobs.unwrap_or_else(|| {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+    });
     let workers = want.min(lines.len()).max(1);
     if workers == 1 {
         return Ok(worker_loop(lines.into_iter(), |l| emit_stdout(&l)).0);
@@ -109,11 +116,17 @@ pub fn run_job(line: &str) -> Value {
 }
 
 fn invalid_job(message: impl Into<String>) -> CliError {
-    CliError { exit: errors::EXIT_USAGE, code: "invalid_job", message: message.into(), extra: Value::Null }
+    CliError {
+        exit: errors::EXIT_USAGE,
+        code: "invalid_job",
+        message: message.into(),
+        extra: Value::Null,
+    }
 }
 
 fn run_job_inner(line: &str, id_out: &mut Value) -> Result<(String, usize), CliError> {
-    let job: Value = serde_json::from_str(line).map_err(|e| invalid_job(format!("the job line is not valid JSON: {e}")))?;
+    let job: Value = serde_json::from_str(line)
+        .map_err(|e| invalid_job(format!("the job line is not valid JSON: {e}")))?;
     let Value::Object(job) = job else {
         return Err(invalid_job("a job must be a JSON object"));
     };
@@ -122,7 +135,11 @@ fn run_job_inner(line: &str, id_out: &mut Value) -> Result<(String, usize), CliE
     }
     for k in job.keys() {
         if !JOB_KEYS.contains(&k.as_str()) {
-            errors::warn_with("unknown_job_field", &format!("unknown job field `{k}` ignored"), json!({ "field": k }));
+            errors::warn_with(
+                "unknown_job_field",
+                &format!("unknown job field `{k}` ignored"),
+                json!({ "field": k }),
+            );
         }
     }
     let string = |key: &str| -> Result<Option<String>, CliError> {
@@ -136,7 +153,9 @@ fn run_job_inner(line: &str, id_out: &mut Value) -> Result<(String, usize), CliE
     let html = string("html")?;
     let output = string("output")?.ok_or_else(|| invalid_job("a job needs an `output` path"))?;
     if output.is_empty() || output == "-" {
-        return Err(invalid_job("`output` must be a file path (a batch cannot write PDFs to stdout)"));
+        return Err(invalid_job(
+            "`output` must be a file path (a batch cannot write PDFs to stdout)",
+        ));
     }
     let strict = match job.get("strict") {
         None | Some(Value::Null) => false,
@@ -147,7 +166,11 @@ fn run_job_inner(line: &str, id_out: &mut Value) -> Result<(String, usize), CliE
         (Some(p), None) if !p.is_empty() && p != "-" => Source::File(p),
         (None, Some(h)) => Source::Html(h),
         (Some(_), Some(_)) => return Err(invalid_job("give either `input` or `html`, not both")),
-        _ => return Err(invalid_job("a job needs `input` (a file path) or `html` (the document text)")),
+        _ => {
+            return Err(invalid_job(
+                "a job needs `input` (a file path) or `html` (the document text)",
+            ))
+        }
     };
     let opts = match job.get("options") {
         None | Some(Value::Null) => options::Options::parse("")?,
@@ -173,9 +196,21 @@ fn spawn_worker() -> std::io::Result<Worker> {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
-    let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
-    let stdout = BufReader::new(child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?);
-    Ok(Worker { child, stdin, stdout })
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| std::io::Error::other("no stdin"))?;
+    let stdout = BufReader::new(
+        child
+            .stdout
+            .take()
+            .ok_or_else(|| std::io::Error::other("no stdout"))?,
+    );
+    Ok(Worker {
+        child,
+        stdin,
+        stdout,
+    })
 }
 
 /// One round trip: send the job, wait for its result line.
@@ -190,7 +225,10 @@ fn ask(w: &mut Worker, line: &str) -> Option<String> {
 }
 
 fn crashed_result(line: &str, why: &str) -> String {
-    let id = serde_json::from_str::<Value>(line).ok().and_then(|v| v.get("id").cloned()).unwrap_or(Value::Null);
+    let id = serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|v| v.get("id").cloned())
+        .unwrap_or(Value::Null);
     json!({
         "id": id,
         "ok": false,
@@ -267,16 +305,31 @@ mod tests {
             ("[1]", "invalid_job"),
             (r#"{"id":1,"input":"a.html"}"#, "invalid_job"),
             (r#"{"id":1,"output":"o.pdf"}"#, "invalid_job"),
-            (r#"{"id":1,"input":"a","html":"b","output":"o.pdf"}"#, "invalid_job"),
+            (
+                r#"{"id":1,"input":"a","html":"b","output":"o.pdf"}"#,
+                "invalid_job",
+            ),
             (r#"{"id":1,"html":"x","output":"-"}"#, "invalid_job"),
-            (r#"{"id":1,"html":"x","output":"o.pdf","options":[]}"#, "invalid_job"),
-            (r#"{"id":1,"html":"x","output":"o.pdf","options":{"orientation":"sideways"}}"#, "invalid_option"),
-            (r#"{"id":"a","input":"/no/such/file.html","output":"o.pdf"}"#, "input_unreadable"),
+            (
+                r#"{"id":1,"html":"x","output":"o.pdf","options":[]}"#,
+                "invalid_job",
+            ),
+            (
+                r#"{"id":1,"html":"x","output":"o.pdf","options":{"orientation":"sideways"}}"#,
+                "invalid_option",
+            ),
+            (
+                r#"{"id":"a","input":"/no/such/file.html","output":"o.pdf"}"#,
+                "input_unreadable",
+            ),
         ] {
             let r = run_job(line);
             assert_eq!(r["ok"], json!(false), "{line}");
             assert_eq!(r["error"]["code"], json!(code), "{line}");
         }
-        assert_eq!(run_job(r#"{"id":7,"input":"/no/such","output":"o.pdf"}"#)["id"], json!(7));
+        assert_eq!(
+            run_job(r#"{"id":7,"input":"/no/such","output":"o.pdf"}"#)["id"],
+            json!(7)
+        );
     }
 }
