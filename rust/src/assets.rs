@@ -10,6 +10,7 @@
 
 use crate::css::{self, UrlRef};
 use crate::errors;
+use crate::remote::{self, redact_url, Fetched, Fetcher, RemoteConfig};
 use fulgur::AssetBundle;
 use html5ever::tendril::TendrilSink;
 use html5ever::{local_name, ns, parse_document, serialize, Attribute, LocalName, ParseOpts, QualName};
@@ -25,6 +26,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use url::Url as WebUrl;
 
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CSS_BYTES: u64 = 16 * 1024 * 1024;
@@ -288,7 +290,7 @@ fn may_reference_assets(html: &str, families: bool) -> bool {
         hay.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
     }
     let b = html.as_bytes();
-    has(b, b"<img") || has(b, b"url(") || has(b, b"<link") || (families && has(b, b"font"))
+    has(b, b"<img") || has(b, b"url(") || has(b, b"<link") || has(b, b"@import") || (families && has(b, b"font"))
 }
 
 struct Preparer<'a> {
@@ -304,13 +306,15 @@ struct Preparer<'a> {
     data_keys: HashMap<u64, String>,
     /// Rewrite generic font families into the embedded DejaVu set (`default_fonts`).
     families: bool,
+    /// Present only when `remote_enabled` is on.
+    fetcher: Option<Fetcher>,
     dirty: bool,
 }
 
 /// Find local assets in `html`, register them in `bundle`, and return the HTML to render
 /// (unchanged unless a `<link>` was inlined, a `data:` URI was swapped for a registered name, or
 /// a JPEG needed the zero-height workaround).
-pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families: bool) -> String {
+pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families: bool, remote: &RemoteConfig) -> String {
     if !may_reference_assets(&html, families) {
         return html;
     }
@@ -324,8 +328,10 @@ pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families
         reported: HashSet::new(),
         data_keys: HashMap::new(),
         families,
+        fetcher: remote.enabled.then(|| Fetcher::new(remote.clone())),
         dirty: false,
     };
+    p.prefetch_first_level(&dom.document);
 
     for node in preorder(&dom.document) {
         let NodeData::Element { name, .. } = &node.data else { continue };
@@ -428,6 +434,51 @@ impl Preparer<'_> {
         self.report(p.code, url, &format!("{url}: {}", p.message), None);
     }
 
+    /// Download every remote URL the document names directly, concurrently, so the walk below only reads the cache.
+    fn prefetch_first_level(&self, root: &Handle) {
+        let Some(fetcher) = &self.fetcher else { return };
+        let mut urls = Vec::new();
+        for node in preorder(root) {
+            let NodeData::Element { name, .. } = &node.data else { continue };
+            if name.ns != ns!(html) {
+                continue;
+            }
+            match name.local.as_ref() {
+                "img" => {
+                    if let Some(src) = attr(&node, "src").filter(|s| matches!(classify(s), Url::Remote)) {
+                        urls.push(src);
+                    }
+                }
+                "link" => {
+                    let rel = attr(&node, "rel").unwrap_or_default().to_ascii_lowercase();
+                    if rel.split_whitespace().any(|t| t == "stylesheet") {
+                        if let Some(href) = attr(&node, "href").filter(|s| matches!(classify(s), Url::Remote)) {
+                            urls.push(href);
+                        }
+                    }
+                }
+                "style" => urls.extend(remote_urls_in_css(&text_of(&node))),
+                _ => {}
+            }
+            if let Some(style) = attr(&node, "style") {
+                urls.extend(remote_urls_in_css(&style));
+            }
+        }
+        fetcher.prefetch(&urls, None);
+    }
+
+    /// The bytes of a remote URL (relative to `base` inside a stylesheet), or `None` after a warning.
+    /// With `remote_enabled` off this is the old `remote_asset_skipped` notice.
+    fn fetch_remote(&mut self, raw: &str, base: Option<&WebUrl>) -> Option<Fetched> {
+        match &self.fetcher {
+            Some(f) => f.get(raw, base),
+            None => {
+                self.report_remote(raw);
+                None
+            }
+        }
+    }
+
     fn report_remote(&mut self, url: &str) {
         self.report(
             "remote_asset_skipped",
@@ -509,12 +560,21 @@ impl Preparer<'_> {
     fn handle_img(&mut self, node: &Handle) {
         let Some(src) = attr(node, "src") else { return };
         // Only the bundle knows a `data:` image: the engine reads a file's size itself.
-        let from_data = matches!(classify(&src), Url::Data);
+        let mut from_data = matches!(classify(&src), Url::Data);
         let bytes = match classify(&src) {
             Url::Skip => return,
             Url::Remote => {
-                self.report_remote(&src);
-                return;
+                let Some(fetched) = self.fetch_remote(&src, None) else { return };
+                if let Some(p) = image_problem(&fetched.bytes) {
+                    self.report_problem(&redact_url(&src), p);
+                    return;
+                }
+                // Like a `data:` image, it only exists in the bundle: register it under a stable name.
+                let key = self.data_key(&fetched.bytes);
+                set_attr(node, "src", key);
+                self.dirty = true;
+                from_data = true;
+                fetched.bytes
             }
             Url::Data => {
                 let Some((_, bytes)) = decode_data_uri(&src) else {
@@ -590,6 +650,10 @@ impl Preparer<'_> {
                 changed = true;
             }
         }
+        if let Some(new) = self.expand_remote_imports(&css, None, 0) {
+            css = new;
+            changed = true;
+        }
         if css.to_ascii_lowercase().contains("url(") {
             if let Some(new) = self.process_css(&css) {
                 css = new;
@@ -628,6 +692,10 @@ impl Preparer<'_> {
         if scan.urls.is_empty() {
             return None;
         }
+        if let Some(fetcher) = &self.fetcher {
+            let remote_urls: Vec<String> = scan.urls.iter().filter(|u| matches!(classify(&u.value), Url::Remote)).map(|u| u.value.clone()).collect();
+            fetcher.prefetch(&remote_urls, None);
+        }
         let base = self.policy.base.clone();
         let mut font_loaded: HashSet<usize> = HashSet::new();
         let mut changed = false;
@@ -641,10 +709,10 @@ impl Preparer<'_> {
                 let family = scan.font_faces[ff].family.clone();
                 let ok = match class {
                     Url::Skip => false,
-                    Url::Remote => {
-                        self.report_remote(value);
-                        false
-                    }
+                    Url::Remote => match self.fetch_remote(value, None) {
+                        Some(f) => self.add_font(f.bytes, &redact_url(value), family.as_deref(), None),
+                        None => false,
+                    },
                     Url::Data => match decode_data_uri(value) {
                         Some((_, bytes)) => self.add_font(Arc::new(bytes), value, family.as_deref(), None),
                         None => false,
@@ -658,10 +726,20 @@ impl Preparer<'_> {
             }
             match class {
                 Url::Skip => None,
-                Url::Remote => {
-                    self.report_remote(value);
-                    None
-                }
+                Url::Remote => match self.fetch_remote(value, None) {
+                    Some(f) => match image_problem(&f.bytes) {
+                        Some(p) => {
+                            self.report_problem(&redact_url(value), p);
+                            None
+                        }
+                        None => {
+                            let key = self.data_key(&f.bytes);
+                            changed = true;
+                            Some(key)
+                        }
+                    },
+                    None => None,
+                },
                 Url::Data => match decode_data_uri(value) {
                     Some((_, bytes)) => match image_problem(&bytes) {
                         Some(p) => {
@@ -696,47 +774,17 @@ impl Preparer<'_> {
             return;
         }
         let Some(href) = attr(node, "href") else { return };
-        let path = match classify(&href) {
+        let rewritten = match classify(&href) {
             Url::Skip | Url::Data => return,
-            Url::Remote => {
-                self.report_remote(&href);
-                return;
-            }
-            Url::Local(p) => p,
+            Url::Remote => match self.remote_sheet(&href) {
+                Some(css) => css,
+                None => return,
+            },
+            Url::Local(path) => match self.local_sheet(&href, &path) {
+                Some(css) => css,
+                None => return,
+            },
         };
-        let loc = match self.policy.locate(&path, self.policy.base.clone().as_deref()) {
-            Ok(l) => l,
-            Err(p) => {
-                self.report_problem(&href, p);
-                return;
-            }
-        };
-        let bytes = match self.read(&loc, MAX_CSS_BYTES) {
-            Ok(b) => b,
-            Err(p) => {
-                self.report_problem(&href, p);
-                return;
-            }
-        };
-        let Ok(css) = String::from_utf8(bytes.as_ref().clone()) else {
-            self.report("asset_not_found", &href, &format!("{href}: stylesheet is not valid UTF-8"), None);
-            return;
-        };
-        let css = if self.families { css::rewrite_font_families(&css).unwrap_or(css) } else { css };
-
-        // Make the stylesheet's own relative URLs relative to the document base, so that they keep
-        // pointing at the right files once the CSS lives inside the document.
-        let sheet_dir = loc.lexical.parent().map(Path::to_path_buf).unwrap_or_default();
-        let scan = css::scan(&css);
-        let policy = self.policy;
-        let rewritten = css::rewrite(&css, &scan.urls, |u| match classify(&u.value) {
-            Url::Local(p) => {
-                let raw = PathBuf::from(&p);
-                let abs = if raw.is_absolute() { raw } else { sheet_dir.join(raw) };
-                Some(policy.key_for(&lexical_normalize(&abs)))
-            }
-            _ => None,
-        });
 
         let mut attrs = Vec::new();
         if let Some(media) = attr(node, "media") {
@@ -763,6 +811,122 @@ impl Preparer<'_> {
                 set_text(&style, &new);
             }
         }
+    }
+
+    /// A local stylesheet read for inlining, with its own relative URLs made relative to the document base so that
+    /// they keep pointing at the right files once the CSS lives inside the document.
+    fn local_sheet(&mut self, href: &str, path: &str) -> Option<String> {
+        let loc = match self.policy.locate(path, self.policy.base.clone().as_deref()) {
+            Ok(l) => l,
+            Err(p) => {
+                self.report_problem(href, p);
+                return None;
+            }
+        };
+        let bytes = match self.read(&loc, MAX_CSS_BYTES) {
+            Ok(b) => b,
+            Err(p) => {
+                self.report_problem(href, p);
+                return None;
+            }
+        };
+        let Ok(css) = String::from_utf8(bytes.as_ref().clone()) else {
+            self.report("asset_not_found", href, &format!("{href}: stylesheet is not valid UTF-8"), None);
+            return None;
+        };
+        let css = if self.families { css::rewrite_font_families(&css).unwrap_or(css) } else { css };
+        let css = self.expand_remote_imports(&css, None, 0).unwrap_or(css);
+
+        let sheet_dir = loc.lexical.parent().map(Path::to_path_buf).unwrap_or_default();
+        let scan = css::scan(&css);
+        let policy = self.policy;
+        Some(css::rewrite(&css, &scan.urls, |u| match classify(&u.value) {
+            Url::Local(p) => {
+                let raw = PathBuf::from(&p);
+                let abs = if raw.is_absolute() { raw } else { sheet_dir.join(raw) };
+                Some(policy.key_for(&lexical_normalize(&abs)))
+            }
+            _ => None,
+        }))
+    }
+
+    /// A remote stylesheet, ready to be inlined: `@import`s expanded, every URL absolute.
+    fn remote_sheet(&mut self, href: &str) -> Option<String> {
+        let fetched = self.fetch_remote(href, None)?;
+        self.remote_sheet_text(href, &fetched, 0)
+    }
+
+    fn remote_sheet_text(&mut self, shown: &str, fetched: &Fetched, depth: u8) -> Option<String> {
+        let Ok(css) = String::from_utf8(fetched.bytes.as_ref().clone()) else {
+            let url = redact_url(shown);
+            self.report("asset_unsupported_format", &url, &format!("{url}: stylesheet is not valid UTF-8"), None);
+            return None;
+        };
+        let css = if self.families { css::rewrite_font_families(&css).unwrap_or(css) } else { css };
+        let css = self.expand_remote_imports(&css, Some(&fetched.url), depth).unwrap_or(css);
+        let scan = css::scan(&css);
+        let sheet_url = fetched.url.clone();
+        Some(css::rewrite(&css, &scan.urls, |u| match classify(&u.value) {
+            Url::Skip | Url::Data => None,
+            // Relative and protocol-relative URLs resolve against the stylesheet. A `file:` URL or any other
+            // scheme must not turn into a local read: it is dropped (and reported).
+            _ => match Fetcher::absolutize_in(&u.value, &sheet_url) {
+                Ok(abs) => Some(abs),
+                Err(f) => {
+                    remote::report(&u.value, &f);
+                    Some(String::new())
+                }
+            },
+        }))
+    }
+
+    /// Inline the remote `@import`s of `css` (all of them when `css` is itself a remote stylesheet at `sheet`;
+    /// only the absolute ones otherwise, because the engine resolves local imports by itself). A failed or
+    /// too deeply nested import is removed from the CSS after a warning. `None` when nothing changed.
+    fn expand_remote_imports(&mut self, css: &str, sheet: Option<&WebUrl>, depth: u8) -> Option<String> {
+        self.fetcher.as_ref()?;
+        let scan = css::scan(css);
+        let wanted: Vec<&css::ImportRef> = scan
+            .imports
+            .iter()
+            .filter(|i| match classify(&i.value) {
+                Url::Remote => true,
+                Url::Local(_) => sheet.is_some(),
+                Url::Skip | Url::Data => false,
+            })
+            .collect();
+        if wanted.is_empty() {
+            return None;
+        }
+        if depth < remote::MAX_IMPORT_DEPTH {
+            let raws: Vec<String> = wanted.iter().map(|i| i.value.clone()).collect();
+            if let Some(f) = &self.fetcher {
+                f.prefetch(&raws, sheet);
+            }
+        }
+        let mut out = String::with_capacity(css.len());
+        let mut last = 0;
+        for imp in wanted {
+            out.push_str(&css[last..imp.start]);
+            last = imp.end;
+            let inlined = if depth >= remote::MAX_IMPORT_DEPTH {
+                remote::report(&imp.value, &remote::Failure::Limit("import_depth"));
+                None
+            } else {
+                self.fetch_remote(&imp.value, sheet).and_then(|f| self.remote_sheet_text(&imp.value, &f, depth + 1))
+            };
+            if let Some(text) = inlined {
+                match &imp.media {
+                    Some(m) => out.push_str(&format!("@media {m} {{\n{text}\n}}\n")),
+                    None => {
+                        out.push_str(&text);
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out.push_str(&css[last..]);
+        Some(out)
     }
 
     // -- fonts ---------------------------------------------------------------------------------
@@ -804,6 +968,20 @@ impl Preparer<'_> {
             }
         }
     }
+}
+
+/// The remote URLs (images, fonts, `@import`s) that a piece of CSS names.
+fn remote_urls_in_css(css: &str) -> Vec<String> {
+    if !css.to_ascii_lowercase().contains("url(") && !css.to_ascii_lowercase().contains("@import") {
+        return Vec::new();
+    }
+    let scan = css::scan(css);
+    scan.urls
+        .iter()
+        .map(|u| u.value.clone())
+        .chain(scan.imports.iter().map(|i| i.value.clone()))
+        .filter(|v| matches!(classify(v), Url::Remote))
+        .collect()
 }
 
 fn truncate(s: &str) -> String {
@@ -1126,7 +1304,7 @@ mod tests {
 
     fn run(html: &str, p: &Policy) -> (String, AssetBundle) {
         let mut b = AssetBundle::new();
-        let out = prepare(html.to_string(), p, &mut b, false);
+        let out = prepare(html.to_string(), p, &mut b, false, &RemoteConfig::default());
         (out, b)
     }
 

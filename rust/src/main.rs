@@ -7,6 +7,7 @@ mod css;
 mod errors;
 mod fonts;
 mod options;
+mod remote;
 mod render;
 
 use cli::{Command, RenderArgs};
@@ -165,7 +166,7 @@ pub fn render_pdf(source: Source, opts: &options::Options, strict: bool) -> Resu
     if opts.system_fonts && cfg!(target_os = "linux") {
         fonts += assets::register_system_fonts(&mut bundle);
     }
-    let html = assets::prepare(html, &policy, &mut bundle, opts.default_fonts);
+    let html = assets::prepare(html, &policy, &mut bundle, opts.default_fonts, &opts.remote);
     if opts.default_fonts {
         let extra: Vec<&str> = opts.default_font.iter().map(String::as_str).collect();
         fonts::register(&mut bundle, &html, &extra);

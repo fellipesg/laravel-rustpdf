@@ -1,6 +1,7 @@
 //! The options JSON: parsing and validation. Key names follow laravel-dompdf's options.
 
 use crate::errors::CliError;
+use crate::remote::{normalize_allowed_host, RemoteConfig};
 use fulgur::Margin;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -31,6 +32,8 @@ pub struct Options {
     pub lang: Option<String>,
     /// Collapse adjacent forced page breaks like wkhtmltopdf (default false).
     pub collapse_adjacent_breaks: bool,
+    /// `remote_enabled` and its limits (see [`crate::remote`]).
+    pub remote: RemoteConfig,
     pub warnings: Vec<OptionWarning>,
 }
 
@@ -112,6 +115,13 @@ const KNOWN_KEYS: &[&str] = &[
     "default_fonts",
     "dpi",
     "remote_enabled",
+    "allowed_remote_hosts",
+    "remote_timeout",
+    "remote_total_timeout",
+    "remote_max_bytes",
+    "remote_max_assets",
+    "remote_max_redirects",
+    "remote_concurrency",
     "title",
     "author",
     "lang",
@@ -192,15 +202,7 @@ impl Options {
                 message: "`dpi` is accepted but ignored: the engine lays out in CSS pixels and writes vector PDF".into(),
             });
         }
-        if let Some(v) = non_null(&map, "remote_enabled") {
-            if bool_opt("remote_enabled", v)? {
-                o.warnings.push(OptionWarning {
-                    code: "unsupported_option",
-                    option: "remote_enabled".into(),
-                    message: "`remote_enabled` is not supported yet: remote assets are never fetched".into(),
-                });
-            }
-        }
+        o.remote = parse_remote(&map)?;
         if let Some(v) = non_null(&map, "title") {
             o.title = Some(string_opt("title", v)?.to_string());
         }
@@ -219,6 +221,62 @@ impl Options {
             None => false,
         };
         Ok(o)
+    }
+}
+
+/// `remote_enabled` and the settings that only matter when it is on (they are validated either way).
+fn parse_remote(map: &serde_json::Map<String, Value>) -> Result<RemoteConfig, CliError> {
+    let mut r = RemoteConfig::default();
+    if let Some(v) = non_null(map, "remote_enabled") {
+        r.enabled = bool_opt("remote_enabled", v)?;
+    }
+    if let Some(v) = non_null(map, "allowed_remote_hosts") {
+        let entries = match v {
+            Value::String(s) => s.split(',').map(str::trim).filter(|e| !e.is_empty()).map(str::to_string).collect(),
+            Value::Array(_) => string_list("allowed_remote_hosts", v)?,
+            _ => return Err(CliError::invalid_option("allowed_remote_hosts", "allowed_remote_hosts must be a list of host names")),
+        };
+        for e in entries {
+            let n = normalize_allowed_host(&e).map_err(|m| CliError::invalid_option("allowed_remote_hosts", format!("allowed_remote_hosts: {m}")))?;
+            if !r.allowed_hosts.contains(&n) {
+                r.allowed_hosts.push(n);
+            }
+        }
+    }
+    if let Some(v) = non_null(map, "remote_timeout") {
+        r.timeout = seconds("remote_timeout", v)?;
+    }
+    if let Some(v) = non_null(map, "remote_total_timeout") {
+        r.total_timeout = seconds("remote_total_timeout", v)?;
+    }
+    if let Some(v) = non_null(map, "remote_max_bytes") {
+        r.max_bytes = whole("remote_max_bytes", v, 1, 256 * 1024 * 1024)?;
+    }
+    if let Some(v) = non_null(map, "remote_max_assets") {
+        r.max_assets = whole("remote_max_assets", v, 1, 1000)? as usize;
+    }
+    if let Some(v) = non_null(map, "remote_max_redirects") {
+        r.max_redirects = whole("remote_max_redirects", v, 0, 10)? as u32;
+    }
+    if let Some(v) = non_null(map, "remote_concurrency") {
+        r.concurrency = whole("remote_concurrency", v, 1, 16)? as usize;
+    }
+    Ok(r)
+}
+
+/// A positive number of seconds, at most an hour (fractions allowed).
+fn seconds(key: &str, v: &Value) -> Result<std::time::Duration, CliError> {
+    match v.as_f64().filter(|d| d.is_finite() && *d > 0.0 && *d <= 3600.0) {
+        Some(d) => Ok(std::time::Duration::from_secs_f64(d)),
+        None => Err(CliError::invalid_option(key, format!("{key} must be a number of seconds greater than 0 and at most 3600"))),
+    }
+}
+
+/// A whole number in `min..=max`.
+fn whole(key: &str, v: &Value, min: u64, max: u64) -> Result<u64, CliError> {
+    match v.as_u64().filter(|n| (min..=max).contains(n)) {
+        Some(n) => Ok(n),
+        None => Err(CliError::invalid_option(key, format!("{key} must be a whole number between {min} and {max}"))),
     }
 }
 
@@ -462,11 +520,46 @@ mod tests {
     }
 
     #[test]
-    fn remote_enabled() {
-        assert!(ok(r#"{"remote_enabled":false}"#).warnings.is_empty());
+    fn remote_enabled_has_no_warning_and_sane_defaults() {
+        assert!(!ok("{}").remote.enabled);
+        assert!(!ok(r#"{"remote_enabled":false}"#).remote.enabled);
         let o = ok(r#"{"remote_enabled":true}"#);
-        assert_eq!(o.warnings[0].code, "unsupported_option");
+        assert!(o.remote.enabled && o.warnings.is_empty());
+        assert_eq!(o.remote, RemoteConfig { enabled: true, ..RemoteConfig::default() });
         assert_eq!(bad(r#"{"remote_enabled":"1"}"#).exit, 2);
+    }
+
+    #[test]
+    fn remote_limits_are_parsed_and_validated() {
+        let o = ok(r#"{"remote_enabled":true,"allowed_remote_hosts":["Example.com","*.CDN.example.com","example.com"],"remote_timeout":2.5,
+            "remote_total_timeout":8,"remote_max_bytes":1000,"remote_max_assets":3,"remote_max_redirects":0,"remote_concurrency":16}"#);
+        assert_eq!(o.remote.allowed_hosts, vec!["example.com", "*.cdn.example.com"]);
+        assert_eq!(o.remote.timeout, std::time::Duration::from_millis(2500));
+        assert_eq!(o.remote.total_timeout, std::time::Duration::from_secs(8));
+        assert_eq!((o.remote.max_bytes, o.remote.max_assets, o.remote.max_redirects, o.remote.concurrency), (1000, 3, 0, 16));
+        // Without remote_enabled the keys are accepted and inert.
+        let o = ok(r#"{"allowed_remote_hosts":"a.com, b.com","remote_max_assets":2}"#);
+        assert!(!o.remote.enabled && o.warnings.is_empty());
+        assert_eq!(o.remote.allowed_hosts, vec!["a.com", "b.com"]);
+        for j in [
+            r#"{"remote_timeout":0}"#,
+            r#"{"remote_timeout":-1}"#,
+            r#"{"remote_timeout":"5"}"#,
+            r#"{"remote_total_timeout":99999}"#,
+            r#"{"remote_max_bytes":0}"#,
+            r#"{"remote_max_bytes":1.5}"#,
+            r#"{"remote_max_assets":0}"#,
+            r#"{"remote_max_redirects":-1}"#,
+            r#"{"remote_max_redirects":11}"#,
+            r#"{"remote_concurrency":0}"#,
+            r#"{"remote_concurrency":17}"#,
+            r#"{"allowed_remote_hosts":5}"#,
+            r#"{"allowed_remote_hosts":["https://example.com"]}"#,
+            r#"{"allowed_remote_hosts":[""]}"#,
+        ] {
+            let e = bad(j);
+            assert_eq!((e.exit, e.code), (2, "invalid_option"), "{j}");
+        }
     }
 
     #[test]

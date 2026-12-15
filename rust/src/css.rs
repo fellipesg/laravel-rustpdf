@@ -1,7 +1,8 @@
 //! A small CSS tokenizer: just enough to find `url(...)` references, to know which of them sit
 //! inside `@font-face`, and to rewrite them. It is not a CSS parser. It understands comments,
 //! strings (with escapes), `url(...)` with and without quotes, `@font-face { ... }` blocks and
-//! `@import ...;` statements (whose URLs are skipped: fulgur resolves `@import` itself).
+//! `@import ...;` statements (reported separately in [`Scan::imports`]: a local one is left to fulgur,
+//! a remote one is inlined by [`crate::assets`]).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UrlRef {
@@ -20,10 +21,49 @@ pub struct FontFace {
     pub family: Option<String>,
 }
 
+/// An `@import "x";` / `@import url(x) media;` statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportRef {
+    /// Byte span of the whole statement, including the closing `;`.
+    pub start: usize,
+    pub end: usize,
+    pub value: String,
+    /// The media query list after the URL, if any.
+    pub media: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Scan {
     pub urls: Vec<UrlRef>,
     pub font_faces: Vec<FontFace>,
+    pub imports: Vec<ImportRef>,
+}
+
+/// Parse the rest of an `@import` statement whose keyword ends at `i`. `None` for forms we do not
+/// handle (`layer(...)`, `supports(...)`, no URL).
+fn read_import(src: &str, at: usize, mut i: usize) -> Option<ImportRef> {
+    let b = src.as_bytes();
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let (value, mut j) = if starts_with_ci(b, i, "url(") {
+        read_url(src, i)?
+    } else if i < b.len() && (b[i] == b'"' || b[i] == b'\'') {
+        read_string(src, i)
+    } else {
+        return None;
+    };
+    let rest_start = j;
+    while j < b.len() && b[j] != b';' && b[j] != b'{' && b[j] != b'}' {
+        j += 1;
+    }
+    let rest = src[rest_start..j].trim();
+    let lower = rest.to_ascii_lowercase();
+    if lower.contains("layer") || lower.contains("supports(") {
+        return None;
+    }
+    let end = if j < b.len() && b[j] == b';' { j + 1 } else { j };
+    Some(ImportRef { start: at, end, value, media: (!rest.is_empty()).then(|| rest.to_string()) })
 }
 
 fn is_ident_byte(b: u8) -> bool {
@@ -132,7 +172,6 @@ pub fn scan(src: &str) -> Scan {
     let mut i = 0;
     let mut depth = 0usize;
     let mut pending_font_face = false;
-    let mut in_import = false;
     // (block depth, font-face index) of the innermost @font-face block we are inside.
     let mut font_face: Option<(usize, usize)> = None;
 
@@ -161,20 +200,21 @@ pub fn scan(src: &str) -> Scan {
                     }
                 }
                 depth = depth.saturating_sub(1);
-                in_import = false;
                 i += 1;
             }
-            b';' => {
-                in_import = false;
-                i += 1;
-            }
+            b';' => i += 1,
             b'@' => {
                 if starts_with_ci(b, i, "@font-face") && !b.get(i + 10).is_some_and(|c| is_ident_byte(*c)) {
                     pending_font_face = true;
                     i += 10;
                 } else if starts_with_ci(b, i, "@import") && !b.get(i + 7).is_some_and(|c| is_ident_byte(*c)) {
-                    in_import = true;
-                    i += 7;
+                    match read_import(src, i, i + 7) {
+                        Some(imp) => {
+                            i = imp.end.max(i + 7);
+                            out.imports.push(imp);
+                        }
+                        None => i += 7,
+                    }
                 } else {
                     i += 1;
                 }
@@ -185,14 +225,7 @@ pub fn scan(src: &str) -> Scan {
             {
                 match read_url(src, i) {
                     Some((value, end)) => {
-                        if !in_import {
-                            out.urls.push(UrlRef {
-                                start: i,
-                                end,
-                                value,
-                                font_face: font_face.map(|(_, idx)| idx),
-                            });
-                        }
+                        out.urls.push(UrlRef { start: i, end, value, font_face: font_face.map(|(_, idx)| idx) });
                         i = end;
                     }
                     None => i += 4,
