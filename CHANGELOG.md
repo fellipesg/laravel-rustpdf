@@ -2,7 +2,11 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.6.1 — 2026-12-16
+
+Fixes: the remote_asset_skipped text, rustpdf:try with a file and laravel-dompdf, the macOS quarantine docs. `htmlpdf` 0.6.1 (the binary changed: image tag `0.6`).
+
+Install: `COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf`, or `php artisan rustpdf:install-binary`.
 
 ### Fixed
 
