@@ -1534,7 +1534,7 @@ mod tests {
 
     #[test]
     fn missing_files_and_missing_base() {
-        let (_d, base, _) = setup();
+        let (_d, base, outside) = setup();
         let p = Policy::new(Some(&base), &[]);
         assert_eq!(
             p.locate("nope.png", p.base.as_deref()).unwrap_err().code,
@@ -1551,7 +1551,9 @@ mod tests {
             "asset_not_found"
         );
         assert_eq!(
-            none.locate("/etc/hostname", None).unwrap_err().code,
+            none.locate(outside.join("secret.png").to_str().unwrap(), None)
+                .unwrap_err()
+                .code,
             "asset_outside_chroot"
         );
     }

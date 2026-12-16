@@ -10,6 +10,7 @@ The engine is fulgur 0.41 on Blitz 0.3 (a pre-release). It is not a browser: res
 - **Image formats.** PNG, JPEG, GIF and SVG. WebP and BMP are reported as a warning and not drawn. `srcset`, `<picture>` and `<base href>` are not handled.
 - **`dpi`** is validated and ignored (the output is vector PDF).
 - **Encryption** (`setEncryption()`) and dompdf's `getDomPDF()` are not available.
+- **Windows** is not supported yet: there is no Windows binary, and `rustpdf:install-binary` stops on it. Use Docker or WSL.
 - **Memory** grows with page count (about 1.4 MB per page), in the `htmlpdf` process.
 
 The engine patches that the binary carries, and what each one fixes, are in [`rust/patches/README.md`](../rust/patches/README.md); the binary's own notes are in [`rust/README.md`](../rust/README.md).

@@ -25,6 +25,32 @@ The image tag matches the `htmlpdf --version` line (`0.5` follows every 0.5.x re
 
 Keep the binary inside the image rather than on a bind mount: on Docker Desktop a binary run from a bind mount is paged in through virtiofs and starts much slower.
 
+### macOS and Linux without Docker
+
+For local development (Herd, Valet, a plain PHP install), the package can download the binary itself:
+
+```bash
+php artisan rustpdf:install-binary             # writes bin/htmlpdf
+php artisan rustpdf:install-binary --path=/usr/local/bin/htmlpdf --force
+```
+
+It picks the asset for your OS and architecture (`htmlpdf-<version>-linux-x86_64`, `-linux-aarch64`, `-macos-aarch64` or `-macos-x86_64`) from the GitHub Release `htmlpdf-v<version>`, downloads `SHA256SUMS` from the same release, and installs the binary only if its SHA-256 matches. It then prints the line to add to `.env`:
+
+```
+RUSTPDF_BINARY=/path/to/your/app/bin/htmlpdf
+```
+
+The command never runs by itself (there is no Composer hook); installing a binary is an explicit step. `<version>` is the htmlpdf version the package expects (`RustPdf\Binary\Release::VERSION`, kept equal to `rust/Cargo.toml` by a test).
+
+**Availability.** Binaries are attached to a Release by `.github/workflows/release-binaries.yml` when a `htmlpdf-v*` tag is pushed. The `htmlpdf-v0.5.1` release has none, so the command works only with a package version whose expected htmlpdf release carries them; until then, use Docker or build it yourself. Windows is not supported yet.
+
+**macOS: unsigned binaries.** The binaries are not signed or notarized. A file downloaded by the command is not quarantined by macOS, so it runs. A binary you download in a browser (for example from the Release page) gets the quarantine attribute and Gatekeeper refuses to run it; remove it with:
+
+```bash
+xattr -d com.apple.quarantine /path/to/htmlpdf
+chmod +x /path/to/htmlpdf
+```
+
 ### Building it yourself
 
 Rust is not needed on the host; builds run in Docker.
@@ -45,6 +71,10 @@ htmlpdf --version
 ```
 
 Use the same major.minor for the package and the binary: they talk through the contract in [`rust/README.md`](../rust/README.md).
+
+## How the binaries are published
+
+`.github/workflows/release-binaries.yml` builds the four binaries on GitHub runners (Linux: the static musl build of `rust/Dockerfile.build` on `ubuntu-24.04` and `ubuntu-24.04-arm`; macOS: `macos-15` for arm64 and the Intel image `macos-15-intel` for x86_64), runs `cargo test` on macOS arm64, smoke-tests each binary (`--version` and a render that starts with `%PDF-`) and writes `SHA256SUMS`. Pushing a `htmlpdf-v<version>` tag attaches them to the Release of that tag. Pull requests that change `rust/**` or the workflow, and manual runs, are dry runs that only upload workflow artifacts.
 
 ## How the image is published
 
