@@ -13,8 +13,8 @@ Open an issue with the package and `htmlpdf` versions, the smallest HTML that sh
 | `src/`, `config/` | The Laravel package (namespace `RustPdf`) |
 | `tests/` | Package tests: `Feature/` (against a stand-in binary), `Integration/` (against the real `htmlpdf`) |
 | `rust/` | `htmlpdf`, the binary the package runs, and its contract ([`rust/README.md`](rust/README.md)) |
-| `rust/patches/` | Vendored, patched copies of `blitz-dom` and `fulgur-blitz`, and the `.diff` of each ([`rust/patches/README.md`](rust/patches/README.md)) |
-| `scripts/` | `rust.sh` (cargo in Docker), `php-test.sh` (PHP tests in Linux) |
+| `rust/patches/` | Vendored, patched copies of `blitz-dom` and `fulgur-blitz`, and the patch series of each ([`rust/patches/README.md`](rust/patches/README.md)) |
+| `scripts/` | `rust.sh` (cargo in Docker), `php-test.sh` (PHP tests in Linux), `update-engine.sh` (try a new fulgur / Blitz release against the patches) |
 | `benchmarks/` | The harness that compares htmlpdf with dompdf, wkhtmltopdf, Chrome and the other Laravel PDF packages |
 | `docs/` | User documentation |
 | `.github/workflows/` | `tests.yml` (PHP tests), `rust.yml` (renderer tests and the real-binary suite), `htmlpdf-image.yml` (publishes the binary image), `release-binaries.yml` (standalone binaries and `SHA256SUMS`) |
@@ -52,12 +52,12 @@ Build the binary with `scripts/rust.sh build` before `scripts/php-test.sh`. Argu
 
 ## The vendored patches
 
-htmlpdf renders with fulgur 0.41, whose Blitz backend (`fulgur-blitz`) is ported here to Blitz 0.3, and a few layout fixes live in `blitz-dom`. Both crates are vendored under `rust/patches/<crate>/` and selected in `rust/Cargo.toml` through `[patch.crates-io]`. Each has a `.diff` against the pristine crates.io release:
+htmlpdf renders with fulgur 0.41, whose Blitz backend (`fulgur-blitz`) is ported here to Blitz 0.3, and a few layout fixes live in `blitz-dom`. Both crates are vendored under `rust/patches/<crate>/` and selected in `rust/Cargo.toml` through `[patch.crates-io]`. Each has an ordered patch series against the pristine crates.io release:
 
-- `rust/patches/blitz-dom.diff` (`src/` only)
-- `rust/patches/fulgur-blitz.diff` (`Cargo.toml` and `src/`)
+- `rust/patches/series/blitz-dom/` (`src/` only)
+- `rust/patches/series/fulgur-blitz/` (`Cargo.toml` and `src/`)
 
-Edit the vendored tree, then regenerate the diff: put the pristine crate next to the edited one and run `diff -ruN pristine/src patched/src` (and `Cargo.toml` for fulgur-blitz). The diff must apply to the pristine crate with `patch -p1`. Describe what the change does in `rust/patches/README.md`, and add a golden test (`rust/tests/golden.rs`) that compares against Chrome's output. Prefer a fix upstream when there is one; the README lists how to re-port the patches to a newer Blitz release.
+Edit the vendored tree, then cut or update a patch of the series ("Changing a patch" in `rust/patches/README.md`) and check with `scripts/update-engine.sh current current` that applying the series to the pristine crates gives back the vendored trees. Describe what the change does in `rust/patches/README.md`, and add a golden test (`rust/tests/golden.rs`) that compares against Chrome's output. Prefer a fix upstream when there is one; the README lists how to re-port the patches to a newer Blitz release.
 
 ## Benchmarks
 

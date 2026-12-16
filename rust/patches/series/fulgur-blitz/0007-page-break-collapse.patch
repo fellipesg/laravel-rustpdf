@@ -1,0 +1,138 @@
+# collapse_adjacent_breaks marker and !important after a break value.
+
+diff -ruN a/src/column_css.rs b/src/column_css.rs
+--- a/src/column_css.rs
++++ b/src/column_css.rs
+@@ -135,6 +135,10 @@
+     /// resolution happens later in `compute_used_page_names`, this field
+     /// stores only the author's declared value.
+     pub page: Option<PageName>,
++    /// htmlpdf marker (`-htmlpdf-collapse-adjacent-breaks: 1` on the root element): a forced
++    /// `break-after` of an empty block does not start another page when nothing was placed on the
++    /// current one since the previous forced break (wkhtmltopdf's behaviour). Off when absent.
++    pub collapse_adjacent_breaks: Option<bool>,
+ }
+ 
+ impl ColumnStyleProps {
+@@ -159,6 +163,9 @@
+         if other.page.is_some() {
+             self.page = other.page;
+         }
++        if other.collapse_adjacent_breaks.is_some() {
++            self.collapse_adjacent_breaks = other.collapse_adjacent_breaks;
++        }
+     }
+ 
+     fn is_empty(&self) -> bool {
+@@ -168,6 +175,7 @@
+             && self.break_after.is_none()
+             && self.break_before.is_none()
+             && self.page.is_none()
++            && self.collapse_adjacent_breaks.is_none()
+     }
+ }
+ 
+@@ -661,6 +669,13 @@
+             if let Ok(v) = parse_entirely_with_important(input, parse_page_value) {
+                 self.props.page = Some(v);
+             }
++        } else if name.eq_ignore_ascii_case("-htmlpdf-collapse-adjacent-breaks") {
++            if let Ok(v) = input.parse_entirely(|input| {
++                let n = input.expect_integer()?;
++                Ok::<_, ParseError<()>>(n != 0)
++            }) {
++                self.props.collapse_adjacent_breaks = Some(v);
++            }
+         } else {
+             // Unknown property — discard its value tokens silently.
+             while input.next().is_ok() {}
+@@ -1225,6 +1240,24 @@
+     }
+ 
+     // -------- break-inside (fulgur-ftp) --------
++
++    #[test]
++    fn important_after_a_break_value_does_not_drop_the_declaration() {
++        let p = parse_declaration_block("page-break-inside: avoid !important; page-break-after: always ! important; break-before: page!important");
++        assert_eq!(p.break_inside, Some(BreakInside::Avoid));
++        assert_eq!(p.break_after, Some(BreakAfter::Page));
++        assert_eq!(p.break_before, Some(BreakBefore::Page));
++    }
++
++    #[test]
++    fn htmlpdf_collapse_marker_is_parsed() {
++        let on = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 1");
++        assert_eq!(on.collapse_adjacent_breaks, Some(true));
++        let off = parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: 0");
++        assert_eq!(off.collapse_adjacent_breaks, Some(false));
++        assert_eq!(parse_declaration_block("color: red").collapse_adjacent_breaks, None);
++        assert_eq!(parse_declaration_block("-htmlpdf-collapse-adjacent-breaks: yes").collapse_adjacent_breaks, None);
++    }
+ 
+     #[test]
+     fn parse_break_inside_avoid_inline() {
+diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs
++++ b/src/pagination_layout.rs
+@@ -672,10 +672,15 @@
+                 if !zero_is_float {
+                     prev_used_page = Some(zero_used_end);
+                 }
++                // htmlpdf `collapse_adjacent_breaks`: on a fresh page (nothing placed since
++                // the previous forced break) this break-after would only add a blank page.
+                 if matches!(
+                     zero_break_props.break_after,
+                     Some(crate::draw_primitives::BreakAfter::Page)
+-                ) {
++                ) && !(cursor_y <= 0.0
++                    && page_index > 0
++                    && collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles))
++                {
+                     page_index += 1;
+                     cursor_y = 0.0;
+                 }
+@@ -1196,6 +1201,12 @@
+             }
+         }
+ 
++        // htmlpdf `collapse_adjacent_breaks`: wkhtmltopdf does not print the page a trailing forced break
++        // opens when only zero-height boxes were placed on it (Chrome does print it).
++        if collapse_adjacent_breaks_enabled(&*self.doc, self.column_styles) {
++            drop_trailing_empty_page(&mut self.geometry);
++        }
++
+         emitted
+     }
+ }
+@@ -1482,6 +1493,18 @@
+ /// `column_styles`. Walks the entire DOM subtree, bails at
+ /// [`crate::MAX_DOM_DEPTH`].
+ ///
++/// Whether htmlpdf's `collapse_adjacent_breaks` marker (`-htmlpdf-collapse-adjacent-breaks: 1`
++/// on the root element, injected by the CLI) is set.
++fn collapse_adjacent_breaks_enabled(
++    doc: &BaseDocument,
++    column_styles: Option<&crate::column_css::ColumnStyleTable>,
++) -> bool {
++    column_styles
++        .and_then(|t| t.get(&doc.root_element().id))
++        .and_then(|p| p.collapse_adjacent_breaks)
++        .unwrap_or(false)
++}
++
+ /// Detects forced page breaks anywhere below `node_id`, working on
+ /// Blitz nodes via the column-style side-table. Used by
+ /// `fragment_pagination_root` and `fragment_block_subtree` to decide
+@@ -2946,7 +2969,11 @@
+             // Honour `break-after: page` for zero-height elements
+             // too — same fulgur-p3uf (Phase 3.1.5a) fix as
+             // `fragment_pagination_root`'s zero-height branch.
+-            if break_after_page {
++            if break_after_page
++                && !(cursor_y <= page_start_y
++                    && page_index > 0
++                    && collapse_adjacent_breaks_enabled(doc, column_styles))
++            {
+                 geometry
+                     .entry(parent_id)
+                     .or_default()

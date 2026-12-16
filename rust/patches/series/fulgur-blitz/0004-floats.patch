@@ -1,0 +1,387 @@
+# float: left | right boxes are converted and drawn; containers holding only floats; page breaks inside a float range.
+
+diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
+--- a/src/blitz_adapter.rs
++++ b/src/blitz_adapter.rs
+@@ -1791,6 +1791,44 @@
+         .is_some_and(|text| text.content.chars().all(char::is_whitespace))
+ }
+ 
++/// The `float: left | right` descendants of an inline root that take part in its line breaking: found
++/// through inline-level elements, not through floats, inline-blocks or other formatting contexts.
++pub fn floated_inline_children(doc: &blitz_dom::BaseDocument, root: &blitz_dom::Node) -> Vec<NodeId> {
++    use ::style::properties::longhands::position::computed_value::T as Pos;
++    use ::style::values::specified::box_::{DisplayInside, DisplayOutside};
++    let mut out = Vec::new();
++    let mut stack: Vec<(NodeId, usize)> = root.children.iter().rev().map(|&c| (c, 0)).collect();
++    while let Some((id, depth)) = stack.pop() {
++        if depth > 64 {
++            continue;
++        }
++        let Some(node) = doc.get_node(id) else { continue };
++        if node.element_data().is_none() {
++            continue;
++        }
++        let Some(styles) = node.primary_styles() else { continue };
++        if matches!(styles.get_box().slow_clone_position(), Pos::Absolute | Pos::Fixed) {
++            continue;
++        }
++        let display = styles.slow_clone_display();
++        if display.outside() == DisplayOutside::None && display.inside() == DisplayInside::None {
++            continue;
++        }
++        if styles.get_box().slow_clone_float().is_floating() {
++            out.push(id);
++            continue;
++        }
++        let inline_flow = matches!(
++            (display.outside(), display.inside()),
++            (DisplayOutside::Inline, DisplayInside::Flow) | (DisplayOutside::None, DisplayInside::Contents)
++        );
++        if inline_flow {
++            stack.extend(node.children.iter().rev().map(|&c| (c, depth + 1)));
++        }
++    }
++    out
++}
++
+ /// True when `node` is taken out of normal flow (absolutely positioned, fixed,
+ /// or floated) and so does not contribute to its parent's in-flow height.
+ pub fn is_out_of_flow_node(node: &Node) -> bool {
+diff -ruN a/src/convert/inline_root.rs b/src/convert/inline_root.rs
+--- a/src/convert/inline_root.rs
++++ b/src/convert/inline_root.rs
+@@ -613,6 +613,67 @@
+         return None;
+     }
+ 
++    // Floated boxes: Blitz places them during line breaking and lays them out as regular children
++    // (their `final_layout().location` is relative to the container's border box); Parley's lines
++    // do not hold them. Draw each one like an inline-block, at its own position, on the line it
++    // starts at.
++    let floats = crate::blitz_adapter::floated_inline_children(doc, node);
++    if !floats.is_empty() {
++        let container = node.final_layout();
++        let (pad_left, pad_top) = (
++            container.padding.left + container.border.left,
++            container.padding.top + container.border.top,
++        );
++        let line_tops: Vec<crate::units::Pt> = {
++            let mut top = crate::units::Pt::ZERO;
++            shaped_lines
++                .iter()
++                .map(|l| {
++                    let t = top;
++                    top += l.height;
++                    t
++                })
++                .collect()
++        };
++        for float_id in floats {
++            let Some(float_node) = doc.get_node(float_id) else {
++                continue;
++            };
++            let lay = float_node.final_layout();
++            let x = (lay.location.x - pad_left).as_px().in_pt();
++            let y = (lay.location.y - pad_top).as_px().in_pt();
++            let mark = out.draw_mark();
++            let Some(content) = convert_inline_box_node(doc, float_id, ctx, depth, out) else {
++                continue;
++            };
++            let descendants: Vec<crate::drawables::NodeId> = out
++                .drawn_since(mark)
++                .into_iter()
++                .filter(|id| *id != float_id)
++                .filter(|id| !out.inline_box_subtree_skip.contains(id))
++                .collect();
++            out.inline_box_subtree_skip.insert(float_id);
++            out.inline_box_subtree_skip.extend(descendants.iter().copied());
++            out.inline_box_subtree_descendants.insert(float_id, descendants);
++            let visible = super::style::extract_opacity_visible(float_node).1;
++            let line = line_tops
++                .iter()
++                .rposition(|top| *top <= y)
++                .unwrap_or(0);
++            let link = ctx.link_cache.lookup(doc, float_id);
++            shaped_lines[line].items.push(LineItem::InlineBox(InlineBoxItem {
++                node_id: Some(content),
++                width: lay.size.width.as_px().in_pt(),
++                height: lay.size.height.as_px().in_pt(),
++                x_offset: x,
++                computed_y: y - line_tops[line],
++                link,
++                opacity: 1.0,
++                visible,
++            }));
++        }
++    }
++
+     Some(ParagraphRender::new(shaped_lines).with_id(extract_block_id(node)))
+ }
+ 
+diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs
++++ b/src/pagination_layout.rs
+@@ -652,6 +652,22 @@
+                             height: 0.0_f32.as_px(),
+                         });
+                     emitted += 1;
++                    // A box with no height of its own that holds floats: they are drawn all the same.
++                    if child
++                        .children
++                        .iter()
++                        .any(|&c| self.doc.get_node(c).is_some_and(crate::blitz_adapter::node_is_floating))
++                    {
++                        record_subtree_descendants(
++                            &mut self.geometry,
++                            &self.doc,
++                            child_id,
++                            page_index,
++                            cursor_y,
++                            body_x + layout.location.x,
++                            1,
++                        );
++                    }
+                 }
+                 if !zero_is_float {
+                     prev_used_page = Some(zero_used_end);
+@@ -758,6 +774,7 @@
+                     cursor_y = 0.0;
+                 }
+                 let para_x = layout.location.x;
++                let float_groups = paragraph_float_groups(&self.doc, child_id, &line_metrics);
+                 let (new_page_index, new_cursor_y, frag_count) = fragment_inline_root(
+                     &mut self.geometry,
+                     child_id,
+@@ -767,6 +784,7 @@
+                     page_index,
+                     self.page_height_px,
+                     &line_metrics,
++                    &float_groups,
+                 );
+                 page_index = new_page_index;
+                 cursor_y = new_cursor_y;
+@@ -2856,6 +2874,23 @@
+                         width: child_w.as_px(),
+                         height: 0.0_f32.as_px(),
+                     });
++                // A box with no height of its own that holds floats (floats take no part in
++                // their container's height): the floats still have to be drawn.
++                if child
++                    .children
++                    .iter()
++                    .any(|&c| doc.get_node(c).is_some_and(crate::blitz_adapter::node_is_floating))
++                {
++                    record_subtree_descendants(
++                        geometry,
++                        doc,
++                        child_id,
++                        page_index,
++                        cursor_y,
++                        (parent_x_in_body + layout.location.x),
++                        depth + 1,
++                    );
++                }
+             }
+             // Honour `break-after: page` for zero-height elements
+             // too — same fulgur-p3uf (Phase 3.1.5a) fix as
+@@ -3100,16 +3135,33 @@
+             // previous sibling's row bottom while `child_page_y` is
+             // this cell's row-local start (fulgur-u0p0, mirrored from
+             // the recursion branch below).
+-            let (new_page_index, new_cursor_y, _emitted) = fragment_inline_root(
+-                geometry,
+-                child_id,
+-                child_x_in_body,
+-                child_w,
+-                child_page_y,
+-                page_index,
+-                page_height_px,
+-                &line_metrics,
+-            );
++            let (new_page_index, new_cursor_y, _emitted) = if cell_box_split {
++                fragment_cell_box(
++                    geometry,
++                    child_id,
++                    child_x_in_body,
++                    child_w,
++                    child_page_y,
++                    child_h,
++                    page_index,
++                    page_height_px,
++                )
++            } else {
++                fragment_inline_root(
++                    geometry,
++                    child_id,
++                    child_x_in_body,
++                    child_w,
++                    child_page_y,
++                    page_index,
++                    page_height_px,
++                    &line_metrics,
++                    &paragraph_float_groups(doc, child_id, &line_metrics),
++                )
++            };
++            if !cell_box_split {
++                record_paragraph_inline_boxes(geometry, doc, child_id);
++            }
+             // Same shape as the recursion branch's fulgur-oc51 fix
+             // below: without a parent fragment per page the split
+             // crossed, the parent's own background / border would
+@@ -3763,6 +3815,80 @@
+         .collect()
+ }
+ 
++/// Line ranges `(first, last)` (inclusive, indices into `line_metrics`) that a float of the paragraph
++/// spans: the line the float is anchored to and every line that starts above its bottom margin edge.
++/// A float stays with its lines: a page break is not taken inside such a range when the range fits a page
++/// (Chrome moves a float that does not fit to the next page; the lines beside it, laid out in one pass
++/// here, go with it).
++fn paragraph_float_groups(doc: &BaseDocument, para_id: NodeId, line_metrics: &[(f32, f32)]) -> Vec<(usize, usize)> {
++    let Some(para) = doc.get_node(para_id) else {
++        return Vec::new();
++    };
++    let floats = crate::blitz_adapter::floated_inline_children(doc, para);
++    if floats.is_empty() {
++        return Vec::new();
++    }
++    let container = para.final_layout();
++    let pad_top = container.padding.top + container.border.top;
++    let mut groups = Vec::new();
++    for id in floats {
++        let Some(f) = doc.get_node(id) else { continue };
++        let lay = f.final_layout();
++        let top = lay.location.y - pad_top - lay.margin.top;
++        let bottom = lay.location.y - pad_top + lay.size.height + lay.margin.bottom;
++        let start = line_metrics.iter().rposition(|l| l.0 <= top + 0.5).unwrap_or(0);
++        let end = line_metrics
++            .iter()
++            .rposition(|l| l.0 < bottom - 0.5)
++            .unwrap_or(start)
++            .max(start);
++        if end > start {
++            groups.push((start, end));
++        }
++    }
++    groups.sort_unstable();
++    groups
++}
++
++/// A multi-line paragraph is fragmented by `fragment_inline_root`, which records the paragraph's own
++/// fragments only. The boxes inside it that are drawn by the paragraph (inline-blocks, floats, replaced
++/// elements) need geometry too, on every page the paragraph occupies (the paragraph draws each one on the
++/// page of its line): without it a float image in a long paragraph was never drawn.
++fn record_paragraph_inline_boxes(
++    geometry: &mut PaginationGeometryTable,
++    doc: &BaseDocument,
++    para_id: NodeId,
++) {
++    let Some(para) = doc.get_node(para_id) else {
++        return;
++    };
++    let has_box = para.children.iter().any(|&c| {
++        doc.get_node(c).is_some_and(|n| {
++            n.element_data().is_some()
++                && (crate::blitz_adapter::node_is_floating(n)
++                    || n.final_layout().size.width > 0.0 && n.final_layout().size.height > 0.0)
++        })
++    });
++    if !has_box {
++        return;
++    }
++    let frags: Vec<Fragment> = geometry
++        .get(&para_id)
++        .map(|g| g.fragments.clone())
++        .unwrap_or_default();
++    for frag in frags {
++        record_subtree_descendants(
++            geometry,
++            doc,
++            para_id,
++            frag.page_index,
++            frag.y.to_f32(),
++            frag.x.to_f32(),
++            0,
++        );
++    }
++}
++
+ /// fulgur-p55h: split a multi-line inline root across page boundaries
+ /// at line edges, append one Fragment per page span to the geometry
+ /// table, and return the updated `(page_index, cursor_y, fragments_emitted)`.
+@@ -3811,6 +3937,7 @@
+     initial_page_index: u32,
+     page_height_px: f32,
+     line_metrics: &[(f32, f32)],
++    float_groups: &[(usize, usize)],
+ ) -> (u32, f32, usize) {
+     /// CSS 3 Fragmentation default for `orphans`.
+     const ORPHANS_MIN: usize = 2;
+@@ -3827,11 +3954,65 @@
+     let mut emitted = 0usize;
+     let total_lines = line_metrics.len();
+ 
+-    for (i, &(_line_top_local, line_bottom_local)) in line_metrics.iter().enumerate() {
++    // A paragraph too short to be split without breaking widows / orphans (2 + 2 lines) is not split
++    // at all (CSS Fragmentation 4.4: Chrome moves it whole to the next page). Emitting it in place
++    // would draw its last lines below the page end, where nothing is painted: the text was lost
++    // (`<div><br>Prices may change.<br>Thank you.</div>` at the end of a page).
++    if total_lines < ORPHANS_MIN + WIDOWS_MIN && paragraph_top_in_body > 0.0 {
++        let total_h = line_metrics[total_lines - 1].1 - line_metrics[0].0;
++        if paragraph_top_in_body + total_h > page_height_px && total_h <= page_height_px {
++            page_index += 1;
++            paragraph_top_in_body = 0.0;
++        }
++    }
++
++    // A float anchored to the first line, with the lines beside it, that does not fit under the page's
++    // remaining space moves to the next page whole (when it fits a page).
++    if paragraph_top_in_body > 0.0
++        && let Some(&(_, ge)) = float_groups.iter().find(|g| g.0 == 0)
++    {
++        let gh = line_metrics[ge].1 - line_metrics[0].0;
++        if paragraph_top_in_body + gh > page_height_px && gh <= page_height_px {
++            page_index += 1;
++            paragraph_top_in_body = 0.0;
++        }
++    }
++
++    let mut i = 0usize;
++    while i < total_lines {
++        let line_bottom_local = line_metrics[i].1;
+         let frag_top_local = line_metrics[fragment_start_idx].0;
+         let projected_bottom_in_body = paragraph_top_in_body + (line_bottom_local - frag_top_local);
+ 
+         if projected_bottom_in_body > page_height_px && i > fragment_start_idx {
++            // A page break inside a float's line range moves back to the range's first line (the float
++            // and the lines beside it go to the next page together) when the range fits a page.
++            let moved = float_groups
++                .iter()
++                .filter(|g| {
++                    g.0 > fragment_start_idx
++                        && g.0 < i
++                        && i <= g.1
++                        && line_metrics[g.1].1 - line_metrics[g.0].0 <= page_height_px
++                })
++                .map(|g| g.0)
++                .min();
++            if let Some(split) = moved {
++                let frag_h = line_metrics[split - 1].1 - frag_top_local;
++                geometry.entry(child_id).or_default().fragments.push(Fragment {
++                    page_index,
++                    x: paragraph_x.as_px(),
++                    y: paragraph_top_in_body.as_px(),
++                    width: width.as_px(),
++                    height: frag_h.as_px(),
++                });
++                emitted += 1;
++                page_index += 1;
++                paragraph_top_in_body = 0.0;
++                fragment_start_idx = split;
++                i = split;
++                continue;
++            }
+             // fulgur-s67g Phase 2.1: honour widow / orphan minimums.
+             let first_size = i - fragment_start_idx;
+             let remaining_size = total_lines - i;

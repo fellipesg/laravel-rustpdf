@@ -18,6 +18,8 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 ### Changed
 
 - Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
+- Engine patches: `rust/patches/*.diff` are now ordered per-fix patch series (`rust/patches/series/`), each documented in `rust/patches/README.md` with its test and upstream status; drafts of upstream issue / PR texts are in `rust/patches/upstream/`. The vendored trees are unchanged (byte-identical), so the binary is too.
+- `scripts/update-engine.sh <fulgur-version> <blitz-version>` fetches the pristine crates, applies the patch series in order, reports which patches fail and can run the golden tests in Docker (never commits). A weekly `engine-updates` workflow opens an issue when crates.io has a newer fulgur, fulgur-blitz or blitz-dom.
 - New `rust` workflow: `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test --locked` (unit, integration and golden tests) on every pull request and push to `main`, and a job that builds the static musl binary and runs `tests/Integration` (the package against the real `htmlpdf`, with poppler) on PHP 8.4 and Laravel 12.
 - `tests/Integration` still skips when no `htmlpdf` or poppler is available, but with `RUSTPDF_REQUIRE_BINARY=1` (set in CI) that is a failure instead.
 - The Rust sources are now `rustfmt`-formatted and clippy-clean (formatting and three small clippy fixes, no behaviour change).

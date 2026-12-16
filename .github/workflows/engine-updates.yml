@@ -1,0 +1,83 @@
+name: engine-updates
+
+# Weekly check for a newer fulgur / fulgur-blitz / blitz-dom on crates.io than the one in
+# rust/Cargo.lock. It only opens an issue in this repository (one per crate and version, never twice);
+# it does not update anything. Next step is `scripts/update-engine.sh <fulgur> <blitz>`.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # No checkout: the token has only `issues: write`, so the lock file is read through the
+      # public contents API.
+      - name: Read the vendored versions from rust/Cargo.lock
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GH_REPO}/contents/rust/Cargo.lock" > Cargo.lock
+          for crate in fulgur fulgur-blitz blitz-dom; do
+            awk -v c="$crate" '$0 == "name = \"" c "\"" { getline; gsub(/version = |"/, ""); print c " " $0; exit }' Cargo.lock
+          done | tee current.txt
+
+      - name: Compare with crates.io and open issues
+        run: |
+          set -euo pipefail
+          cat > compare.py <<'EOF'
+          import json, re, sys, urllib.request
+
+          def key(v):
+              m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?', v)
+              major, minor, patch, pre = m.groups()
+              ident = []
+              for part in (pre.split('.') if pre else []):
+                  ident.append((0, int(part), '') if part.isdigit() else (1, 0, part))
+              # a release sorts after any of its pre-releases
+              return (int(major), int(minor), int(patch), 0 if pre else 1, ident)
+
+          def latest(crate):
+              req = urllib.request.Request(
+                  f'https://crates.io/api/v1/crates/{crate}/versions',
+                  headers={'User-Agent': 'laravel-rustpdf engine-updates (github.com/fellipesg/laravel-rustpdf)'})
+              data = json.load(urllib.request.urlopen(req, timeout=30))
+              versions = [v['num'] for v in data['versions'] if not v['yanked']]
+              return max(versions, key=key)
+
+          for line in open('current.txt'):
+              crate, current = line.split()
+              newest = latest(crate)
+              if key(newest) > key(current):
+                  print(f'{crate} {current} {newest}')
+          EOF
+          python3 compare.py > newer.txt
+          cat newer.txt
+          while read -r crate current newest; do
+            [ -n "$crate" ] || continue
+            title="Engine update: ${crate} ${newest} is out (vendored: ${current})"
+            existing="$(gh issue list --state open --limit 200 --json title --jq "[.[] | select(.title == \"${title}\")] | length")"
+            if [ "$existing" != "0" ]; then
+              echo "issue already open: ${title}"
+              continue
+            fi
+            body="crates.io has \`${crate}\` ${newest}; \`rust/Cargo.lock\` has ${current}.
+
+          Try it with one command (nothing is committed):
+
+          \`\`\`
+          scripts/update-engine.sh --test <fulgur-version> <blitz-version>
+          \`\`\`
+
+          It fetches the pristine crates, re-applies the patch series of \`rust/patches/series/\` in order, reports which patches no longer apply and runs the golden tests in Docker. See \`rust/patches/README.md\` (Moving to a new engine release) and drop any patch that \`rust/patches/upstream/\` shows was fixed upstream.
+
+          Opened by the \`engine-updates\` workflow."
+            gh issue create --title "$title" --body "$body"
+          done < newer.txt

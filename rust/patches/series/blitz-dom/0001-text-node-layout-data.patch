@@ -1,0 +1,15 @@
+# Node::layout_data() returns the shared default for text and comment nodes instead of panicking (fulgur-blitz reads final_layout() of text nodes).
+
+diff -ruN a/src/node/node.rs b/src/node/node.rs
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -214,7 +214,8 @@
+         match &self.data {
+             NodeData::Element(data) | NodeData::AnonymousBlock(data) => data.layout_data(),
+             NodeData::Document(data) => data.layout_data(),
+-            _ => panic!("`layout_data` is not available on this node kind"),
++            // htmlpdf patch: fulgur-blitz reads `final_layout()` of text nodes; they read as the default.
++            _ => &super::element::DEFAULT_LAYOUT_DATA,
+         }
+     }
+ 

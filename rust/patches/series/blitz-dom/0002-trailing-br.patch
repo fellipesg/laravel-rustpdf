@@ -1,0 +1,115 @@
+# A trailing <br> does not start a line (layout/inline/build.rs).
+
+diff -ruN a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -24,6 +24,85 @@
+ 
+ type Builder<'a> = InlineBuilder<'a, TextBrush, NodeId>;
+ 
++thread_local! {
++    /// Node id of the `<br>` that ends the inline context being built, which must not break a line
++    /// (htmlpdf patch, see rust/patches/README.md).
++    static SKIP_TRAILING_BR: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
++}
++
++/// The `<br>` that is the last content of the inline context rooted at `root_id`, when something
++/// else (text, an inline box or another `<br>`) comes before it. White space after it does not count.
++fn trailing_br_id(nodes: &crate::NodeTree, root_id: NodeId) -> Option<NodeId> {
++    #[derive(Clone, Copy)]
++    enum Item {
++        Content,
++        Br(NodeId),
++    }
++    fn walk(nodes: &crate::NodeTree, id: NodeId, out: &mut Vec<Item>, depth: usize) {
++        if depth > 64 {
++            return;
++        }
++        let node = &nodes[id];
++        match &node.data {
++            NodeData::Text(t) => {
++                if !t.content.chars().all(|c| c.is_ascii_whitespace()) {
++                    out.push(Item::Content);
++                }
++            }
++            NodeData::Element(el) | NodeData::AnonymousBlock(el) => {
++                let display = node.display_style().unwrap_or(Display::inline());
++                match (display.outside(), display.inside()) {
++                    (DisplayOutside::None, DisplayInside::None) => {}
++                    (DisplayOutside::None, DisplayInside::Contents) => {
++                        for &c in node.children.iter() {
++                            walk(nodes, c, out, depth + 1);
++                        }
++                    }
++                    (DisplayOutside::Inline, DisplayInside::Flow) => {
++                        if el.name.local == local_name!("br") {
++                            out.push(Item::Br(id));
++                        } else if el.name.local == local_name!("img")
++                            || el.name.local == local_name!("svg")
++                            || el.name.local == local_name!("input")
++                            || el.name.local == local_name!("textarea")
++                            || el.name.local == local_name!("button")
++                        {
++                            out.push(Item::Content);
++                        } else {
++                            if let Some(b) = node.before() {
++                                walk(nodes, b, out, depth + 1);
++                            }
++                            for &c in node.children.iter() {
++                                walk(nodes, c, out, depth + 1);
++                            }
++                            if let Some(a) = node.after() {
++                                walk(nodes, a, out, depth + 1);
++                            }
++                        }
++                    }
++                    _ => out.push(Item::Content),
++                }
++            }
++            _ => {}
++        }
++    }
++    let root = &nodes[root_id];
++    let mut items = Vec::new();
++    if let Some(b) = root.before() {
++        walk(nodes, b, &mut items, 0);
++    }
++    for &c in root.children.iter() {
++        walk(nodes, c, &mut items, 0);
++    }
++    if let Some(a) = root.after() {
++        walk(nodes, a, &mut items, 0);
++    }
++    match items.as_slice() {
++        [.., _, Item::Br(id)] => Some(*id),
++        _ => None,
++    }
++}
++
+ pub(crate) fn build_inline_layout_into(
+     nodes: &crate::NodeTree,
+     layout_ctx: &mut LayoutContext<TextBrush>,
+@@ -99,7 +178,9 @@
+     let boxes = &mut text_layout.boxes;
+     boxes.clear();
+ 
++    SKIP_TRAILING_BR.with(|c| c.set(trailing_br_id(nodes, inline_context_root_node_id)));
+     build_inline_children(&mut builder, boxes, nodes, root_node);
++    SKIP_TRAILING_BR.with(|c| c.set(None));
+ 
+     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
+     text_layout.text = text;
+@@ -176,8 +257,11 @@
+                         if !is_inline_box_element(tag_name) =>
+                     {
+                         if *tag_name == local_name!("br") {
+-                            // TODO: update span id for br spans
+-                            builder.push_line_break(node_id);
++                            // A `<br>` that ends the inline context does not start a line.
++                            if SKIP_TRAILING_BR.with(|c| c.get()) != Some(node_id) {
++                                // TODO: update span id for br spans
++                                builder.push_line_break(node_id);
++                            }
+                         } else if node.before().is_some()
+                             || !node.children.is_empty()
+                             || node.after().is_some()

@@ -1,0 +1,62 @@
+# Parse: font bytes shared with the bundle (Blob::new(Arc)), StyleThreading::Parallel for HTML of 400 KB or more.
+
+diff -ruN a/src/blitz_adapter.rs b/src/blitz_adapter.rs
+--- a/src/blitz_adapter.rs
++++ b/src/blitz_adapter.rs
+@@ -353,6 +353,38 @@
+     (doc, gcpm, column_css_texts, link_gcpm_by_node)
+ }
+ 
++/// `(node id, href)` of every `<link rel=stylesheet href=...>` in document order.
++fn collect_stylesheet_links(doc: &HtmlDocument) -> Vec<(NodeId, String)> {
++    let mut out = Vec::new();
++    for (id, node) in doc.tree().iter() {
++        let Some(el) = node.element_data() else {
++            continue;
++        };
++        if &*el.name.local != "link" {
++            continue;
++        }
++        let rel_ok = get_attr(el, "rel").is_some_and(|rel| {
++            rel.split_ascii_whitespace()
++                .any(|t| t.eq_ignore_ascii_case("stylesheet"))
++        });
++        let href = get_attr(el, "href").unwrap_or("").trim();
++        if rel_ok && !href.is_empty() {
++            out.push((id, href.to_string()));
++        }
++    }
++    out
++}
++
++/// Stylo's parallel traversal pays for its thread pool only on big documents.
++fn style_threading_for(html_len: usize) -> blitz_dom::StyleThreading {
++    // 400 KB: a Bootstrap invoice is ~130 KB, a 30-estimate document 440 KB.
++    if html_len >= 400_000 {
++        blitz_dom::StyleThreading::Parallel
++    } else {
++        blitz_dom::StyleThreading::Sequential
++    }
++}
++
+ /// The single primitive that actually constructs an `HtmlDocument`.
+ /// All other `parse*` functions in this module funnel through here.
+ fn parse_inner(
+@@ -385,7 +417,8 @@
+             source_cache: parley::fontique::SourceCache::new(Default::default()),
+         };
+         for data in font_data {
+-            let blob: parley::fontique::Blob<u8> = (**data).clone().into();
++            // Share the bytes with the bundle instead of copying them (the faces are 0.6-0.7 MB each).
++            let blob = parley::fontique::Blob::new(Arc::clone(data) as Arc<dyn AsRef<[u8]> + Send + Sync>);
+             ctx.collection.register_fonts(blob, None);
+         }
+         // Parley shapes text, and so places inline boxes (images), only with a font: when none of the
+@@ -405,6 +438,7 @@
+         font_ctx,
+         base_url: Some(base_url.unwrap_or_else(|| "file:///".to_string())),
+         net_provider,
++        style_threading: style_threading_for(html.len()),
+         ..DocumentConfig::default()
+     };
+ 
