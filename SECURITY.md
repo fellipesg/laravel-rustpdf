@@ -19,7 +19,7 @@ Include the affected versions, the smallest HTML or code that reproduces it, and
 
 What to keep in mind when you render HTML that you did not write:
 
-- `htmlpdf` does not run JavaScript or PHP in the document, and it never fetches remote URLs: `http:`, `https:` and `//` URLs are skipped with a warning, whatever `remote_enabled` says. The binary has no HTTP client.
+- `htmlpdf` does not run JavaScript or PHP in the document, and it does not fetch remote URLs unless you set `remote_enabled`: with it off (the default), `http:`, `https:` and `//` URLs are skipped with a `remote_asset_skipped` warning. With it on, fetches go to public hosts only, within the `remote_*` limits, and `allowed_remote_hosts` narrows them further (see [docs/limitations.md](docs/limitations.md)).
 - It does read local files that the document refers to (images, stylesheets, fonts). Reads are confined to the base directory (`public_path`, default `public_path()`) and the `chroot` list (default `[base_path()]`); a path outside them, including through `..` or a symlink, is refused with an `asset_outside_chroot` warning, and `setStrict()` turns that into a failed render. If you render untrusted HTML, narrow `chroot` to the directories the document needs, because the default allows reading under the whole application directory.
 - Paths you pass to the `fonts` option and to `loadFile()` are trusted and not subject to the chroot: do not build them from user input.
 - Blade views and HTML strings are rendered by PHP before they reach the binary; escape user data in your views as usual.

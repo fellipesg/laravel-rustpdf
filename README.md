@@ -40,7 +40,7 @@ The method and the full tables are in [Benchmarks](#benchmarks).
 
 - PHP 8.2 or newer
 - Laravel 12 or 13 (Laravel 11 is still allowed by `composer.json` but no longer tested, as it is past its security support)
-- The `htmlpdf` binary (Linux, amd64 or arm64; macOS binaries come with the next htmlpdf release, Windows is not supported yet; see below). It has no runtime dependencies, and there is no Node, Chrome or wkhtmltopdf to install.
+- The `htmlpdf` binary (Linux or macOS, x86_64 or arm64; Windows is not supported yet; see below). It has no runtime dependencies, and there is no Node, Chrome or wkhtmltopdf to install.
 
 ## Installation
 
