@@ -540,7 +540,9 @@ impl Preparer<'_> {
         self.report(
             "remote_asset_skipped",
             url,
-            &format!("{url}: remote assets are not supported yet and are never fetched"),
+            &format!(
+                "{url}: not fetched, remote assets are off (set remote_enabled to fetch them)"
+            ),
             None,
         );
     }

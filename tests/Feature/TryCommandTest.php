@@ -43,6 +43,23 @@ class TryCommandTest extends TestCase
         $this->assertContains('--input', $this->lastCall()['args']);
     }
 
+    public function test_a_relative_file_input_reports_an_absolute_output_path(): void
+    {
+        copy(__DIR__.'/../fixtures/page.html', $this->dir.'/rel.html');
+        $cwd = getcwd();
+        chdir($this->dir);
+
+        try {
+            $this->artisan('rustpdf:try', ['input' => 'rel.html', '--no-dompdf' => true])
+                ->expectsOutputToContain(realpath($this->dir).'/rel.html.rustpdf.pdf')
+                ->assertSuccessful();
+        } finally {
+            chdir($cwd);
+        }
+
+        $this->assertFileExists(realpath($this->dir).'/rel.html.rustpdf.pdf');
+    }
+
     public function test_it_passes_paper_and_orientation(): void
     {
         $file = $this->dir.'/doc.html';
