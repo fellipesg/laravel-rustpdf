@@ -7,9 +7,11 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 ### Fixed
 
 - The `remote_asset_skipped` warning said remote assets were "not supported yet and are never fetched", which has been wrong since 0.6.0. It now reads `<url>: not fetched, remote assets are off (set remote_enabled to fetch them)`. The code is unchanged. `SECURITY.md` no longer claims the binary never fetches remote URLs.
+- `rustpdf:try` with a file input and laravel-dompdf installed no longer fails on the dompdf side with "The communication protocol is not supported": dompdf gets the file's HTML and its directory as base path. The "Written to" path of a file input is now absolute.
 
 ### Docs
 
+- The macOS quarantine note in `docs/installation.md` now describes what happens: a quarantined, not notarized binary hangs silently from Terminal, and `xattr -d com.apple.quarantine` works only before the first launch.
 - The README requirements no longer say macOS binaries "come with the next release": 0.6.0 ships them.
 
 ## 0.6.0 — 2026-12-16

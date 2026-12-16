@@ -45,6 +45,9 @@ class TryCommand extends Command
         }
 
         $isFile = is_file($input);
+        if ($isFile) {
+            $input = realpath($input) ?: $input;
+        }
         if (! $isFile && ! view()->exists($input)) {
             $this->components->error("`{$input}` is neither an existing file nor a Blade view.");
 
@@ -90,7 +93,13 @@ class TryCommand extends Command
             try {
                 $dompdf = $this->measure(function () use ($input, $isFile, $data, $paper, $orientation, $dompdfTarget) {
                     $pdf = app('dompdf.wrapper');
-                    $isFile ? $pdf->loadFile($input) : $pdf->loadView($input, $data);
+                    if ($isFile) {
+                        // dompdf refuses a plain path ("communication protocol is not supported"): hand it the
+                        // HTML and the file's directory as base path, so relative assets still resolve.
+                        $pdf->setBasePath(dirname($input))->loadHTML((string) file_get_contents($input));
+                    } else {
+                        $pdf->loadView($input, $data);
+                    }
                     $pdf->setPaper($paper, $orientation);
                     file_put_contents($dompdfTarget, $pdf->output());
 

@@ -44,12 +44,14 @@ The command never runs by itself (there is no Composer hook); installing a binar
 
 **Availability.** Binaries are attached to a Release by `.github/workflows/release-binaries.yml` when a `htmlpdf-v*` tag is pushed. Releases up to `htmlpdf-v0.5.1` have none; from `htmlpdf-v0.6.0` on they do. If the release your package version expects has no binaries, use Docker or build it yourself. Windows is not supported yet.
 
-**macOS: unsigned binaries.** The binaries are not signed or notarized. A file downloaded by the command is not quarantined by macOS, so it runs. A binary you download in a browser (for example from the Release page) gets the quarantine attribute and Gatekeeper refuses to run it; remove it with:
+**macOS: unsigned binaries.** The binaries are ad-hoc signed, not notarized. A file installed by `rustpdf:install-binary` gets no quarantine attribute, so it runs. A binary you download in a browser (for example from the Release page) is quarantined, and Gatekeeper rejects it (`spctl --assess --type execute -v` says `rejected`). Started from Terminal, it silently hangs with no output and no error, because Gatekeeper waits on a dialog the terminal does not show; a double-click shows "cannot be opened / Apple could not verify". Remove the attribute **before the first launch**:
 
 ```bash
 xattr -d com.apple.quarantine /path/to/htmlpdf
 chmod +x /path/to/htmlpdf
 ```
+
+After a launch attempt the same file keeps hanging even without the attribute. Download it again, copy it to a new name, or allow it in System Settings > Privacy & Security > Open Anyway.
 
 ### Building it yourself
 

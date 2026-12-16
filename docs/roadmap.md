@@ -23,5 +23,5 @@ The engine (fulgur on Blitz 0.3, a pre-release) sets most of the limits; the cur
 - **JavaScript.** Scripts in the HTML are not run, and neither is inline PHP.
 - **`setEncryption()`** and **`getDomPDF()`** from dompdf.
 - **Windows binaries.** Use Docker or WSL.
-- **Signed or notarized macOS binaries.** A binary downloaded by `rustpdf:install-binary` is not quarantined; one downloaded through a browser is, see [installation.md](installation.md).
+- **Signed or notarized macOS binaries.** A binary installed by `rustpdf:install-binary` is not quarantined; one downloaded through a browser is, and Gatekeeper rejects it (a launch from Terminal hangs silently), see [installation.md](installation.md).
 - **Matching Chrome exactly.** The aim is close output for typical documents (invoices, reports, labels), not a browser.
