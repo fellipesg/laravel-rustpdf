@@ -45,6 +45,29 @@ jobs:
       - name: Unit, integration and golden tests
         run: cargo test --locked
 
+  macos:
+    # macOS is tested after the merge, not on every pull request: macOS runners are often
+    # unavailable and would block PRs. A macOS-only break shows up on main, and the tag workflow
+    # (release-binaries.yml) builds and smoke-tests all four binaries before any release.
+    name: htmlpdf tests (macOS arm64)
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Unit, integration and golden tests
+        run: cargo test --locked
+
   integration:
     name: PHP package against the real htmlpdf
     runs-on: ubuntu-24.04

@@ -9,17 +9,14 @@
 # Each binary gets the same smoke test as htmlpdf-image.yml (`--version` and one render that starts
 # with %PDF-). The binaries and SHA256SUMS are always uploaded as workflow artifacts. They are
 # attached to the GitHub Release htmlpdf-v<version> only when a `htmlpdf-v*` tag is pushed.
-# Pull requests that touch this file or rust/** and manual runs are dry runs: nothing is uploaded
-# to a Release. The binaries are not signed or notarized.
+# This workflow does not run on pull requests (macOS runners are scarce and would block them). Before
+# tagging, run it manually from the Actions tab (workflow_dispatch) to get dry-run artifacts: nothing
+# is uploaded to a Release. The binaries are not signed or notarized.
 name: release binaries
 
 on:
   push:
     tags: ['htmlpdf-v*']
-  pull_request:
-    paths:
-      - '.github/workflows/release-binaries.yml'
-      - 'rust/**'
   workflow_dispatch:
 
 permissions:
@@ -35,15 +32,19 @@ jobs:
         include:
           - platform: linux-x86_64
             runner: ubuntu-24.04
+            run: ''
           - platform: linux-aarch64
             runner: ubuntu-24.04-arm
+            run: ''
           - platform: macos-aarch64
             runner: macos-15
             target: aarch64-apple-darwin
             test: true
+            run: ''
           - platform: macos-x86_64
             runner: macos-15-intel
             target: x86_64-apple-darwin
+            run: ''
     steps:
       - uses: actions/checkout@v4
 
@@ -131,7 +132,8 @@ jobs:
       - name: SHA256SUMS
         working-directory: dist
         run: |
-          [ "$(ls htmlpdf-* | wc -l)" = 4 ] || { echo "expected four binaries" >&2; ls -l; exit 1; }
+          files=(htmlpdf-*)
+          [ "${#files[@]}" = 4 ] ||{ echo "expected four binaries" >&2; ls -l; exit 1; }
           sha256sum htmlpdf-* > SHA256SUMS
           cat SHA256SUMS
           sha256sum --check SHA256SUMS
@@ -142,7 +144,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Only a pushed htmlpdf-v* tag reaches this job; PRs and manual runs stop at the artifacts.
+  # Only a pushed htmlpdf-v* tag reaches this job; manual runs stop at the artifacts.
   release:
     needs: checksums
     if: startsWith(github.ref, 'refs/tags/htmlpdf-v')
