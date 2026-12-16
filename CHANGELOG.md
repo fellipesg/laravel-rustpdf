@@ -2,7 +2,11 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.6.0 — 2026-12-16
+
+Remote assets, `rustpdf:try` and downloadable binaries. `htmlpdf` 0.6.0 (the binary changed: image tag `0.6`).
+
+Install: `COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf`, or `php artisan rustpdf:install-binary`.
 
 ### Added
 
@@ -13,7 +17,7 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 - `php artisan rustpdf:try {file-or-view}` renders one of your own documents and prints time, pages, warnings and peak PHP memory, side by side with laravel-dompdf when it is installed. See `docs/usage.md`.
 - A manually dispatched benchmark workflow (`.github/workflows/benchmark.yml`) runs the Laravel package benchmark on a GitHub Linux x86_64 runner and uploads the results as an artifact.
 
-`rustpdf:install-binary` works once a `htmlpdf` release made after this change exists: the 0.5.1 release has no binaries attached. The macOS binaries are not signed or notarized.
+`rustpdf:install-binary` needs the binaries of the `htmlpdf-v0.6.0` release (the 0.5.1 release has none). The macOS binaries are not signed or notarized.
 
 ### Changed
 
@@ -32,7 +36,7 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 Versions 0.3.0, 0.4.0, 0.5.0 and 0.5.1 were removed from Packagist on 2026-12-15 after the repository history was rewritten: their tags now point to different commits, which Packagist does not accept for an existing stable version. The git tags still exist.
 
-0.5.2 ships the same `htmlpdf` binary as 0.5.1 (image tag `0.5`), so `^0.5` resolves to it; use it instead.
+0.5.2 ships the same `htmlpdf` binary as 0.5.1 (image tag `0.5`); `^0.5` resolves to it. 0.6.0 is the first release since the Packagist cleanup that changes the binary.
 
 ## 0.5.2 — 2026-12-15
 

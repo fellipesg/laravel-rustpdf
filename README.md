@@ -52,7 +52,7 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. Add the binary to your application's image:
 
 ```dockerfile
-COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
 For local development on macOS or Linux without Docker, the package can download the binary for your machine, check it against the release's `SHA256SUMS` and put it in `bin/htmlpdf`:
@@ -62,7 +62,7 @@ php artisan rustpdf:install-binary
 # then set RUSTPDF_BINARY=/path/to/bin/htmlpdf in .env (the command prints the line)
 ```
 
-This needs a GitHub Release with binaries for the version the package expects, which exists for htmlpdf releases made after this command was added (not for 0.5.1). Docker `COPY` stays the recommended way for production. Nothing is downloaded unless you run the command.
+This needs a GitHub Release with binaries for the version the package expects, which exists from htmlpdf 0.6.0 on (not for 0.5.1 and earlier). Docker `COPY` stays the recommended way for production. Nothing is downloaded unless you run the command.
 
 The package finds `htmlpdf` on the `PATH`, or at the path in `RUSTPDF_BINARY`. More ways to get the binary (building it yourself, image tags) are in [docs/installation.md](docs/installation.md).
 
