@@ -68,7 +68,7 @@ Point `RUSTPDF_BINARY` at the result.
 
 ```bash
 htmlpdf --version
-# htmlpdf 0.6.0
+# htmlpdf 0.6.1
 # fulgur 0.41.0
 ```
 
