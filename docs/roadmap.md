@@ -8,7 +8,7 @@ The engine (fulgur on Blitz 0.3, a pre-release) sets most of the limits; the cur
 
 - **First release with standalone binaries.** `php artisan rustpdf:install-binary` downloads from a GitHub Release, and no release has them attached yet. The workflow that builds them (Linux and macOS, x86_64 and arm64) is in place.
 - **Track the engine.** Move to newer fulgur and Blitz releases as they appear, and drop the local engine patches that upstream has taken. The patches and their status are in [`rust/patches/README.md`](../rust/patches/README.md).
-- **Floats across page breaks.** Today a float at a page end moves to the next page with its line, and a paragraph that holds a float is not split. Chrome splits the paragraph.
+- **Floats across page breaks.** A paragraph that holds a float splits at a page end, but the float and the lines after it move to the next page together, where Chrome keeps those lines on the previous page.
 - **Tables.** A `rowspan` cell cut by a page break is not drawn on the following pages, and `<col>` / `<colgroup>` borders are ignored with `border-collapse: collapse`.
 
 ## Later
