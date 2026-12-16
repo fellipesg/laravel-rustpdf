@@ -2,6 +2,12 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Changed
+
+- CI: `release-binaries.yml` no longer runs on pull requests (macOS runners are often unavailable and blocked them); it runs on `htmlpdf-v*` tags and manually (dry run, artifacts only). `cargo test` on macOS arm64 now runs in `rust.yml` on push to `main` instead.
+
 ## 0.6.0 — 2026-12-16
 
 Remote assets, `rustpdf:try` and downloadable binaries. `htmlpdf` 0.6.0 (the binary changed: image tag `0.6`).

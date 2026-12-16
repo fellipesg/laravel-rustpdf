@@ -74,7 +74,7 @@ Use the same major.minor for the package and the binary: they talk through the c
 
 ## How the binaries are published
 
-`.github/workflows/release-binaries.yml` builds the four binaries on GitHub runners (Linux: the static musl build of `rust/Dockerfile.build` on `ubuntu-24.04` and `ubuntu-24.04-arm`; macOS: `macos-15` for arm64 and the Intel image `macos-15-intel` for x86_64), runs `cargo test` on macOS arm64, smoke-tests each binary (`--version` and a render that starts with `%PDF-`) and writes `SHA256SUMS`. Pushing a `htmlpdf-v<version>` tag attaches them to the Release of that tag. Pull requests that change `rust/**` or the workflow, and manual runs, are dry runs that only upload workflow artifacts.
+`.github/workflows/release-binaries.yml` builds the four binaries on GitHub runners (Linux: the static musl build of `rust/Dockerfile.build` on `ubuntu-24.04` and `ubuntu-24.04-arm`; macOS: `macos-15` for arm64 and the Intel image `macos-15-intel` for x86_64), runs `cargo test` on macOS arm64, smoke-tests each binary (`--version` and a render that starts with `%PDF-`) and writes `SHA256SUMS`. Pushing a `htmlpdf-v<version>` tag attaches them to the Release of that tag. It does not run on pull requests. Before tagging, run "release binaries" manually from the Actions tab (`workflow_dispatch`) and check the artifacts: a manual run is a dry run that only uploads workflow artifacts.
 
 ## How the image is published
 

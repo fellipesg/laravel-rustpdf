@@ -48,7 +48,10 @@ Build the binary with `scripts/rust.sh build` before `scripts/php-test.sh`. Argu
 `.github/workflows/rust.yml` runs on every pull request and push to `main`, and a red run blocks the merge:
 
 - `cargo fmt --check`, `cargo clippy --locked -p htmlpdf --no-deps --all-targets -- -D warnings` and `cargo test --locked` in `rust/`. They cover the `htmlpdf` crate only, not the vendored crates in `rust/patches/`, which stay as close to upstream as possible. The dev image has no rustfmt or clippy; to run them locally, open `scripts/rust.sh shell` and `rustup component add rustfmt clippy` first.
+- On push to `main` only, the `macos` job runs `cargo test --locked` on `macos-15` (arm64). macOS runners are often unavailable, so it does not run on pull requests; a macOS-only break shows up on `main` after the merge.
 - The `integration` job builds the static musl binary, puts it on the `PATH` with poppler-utils installed and runs `vendor/bin/phpunit --testsuite Integration` on PHP 8.4 and Laravel 12. It sets `RUSTPDF_REQUIRE_BINARY=1`: when it is set, `tests/Integration` fails instead of skipping if `htmlpdf` or `pdftotext` cannot run, so the real-binary suite can never be green by being skipped. Leave the variable unset locally to keep the skip.
+
+`release-binaries.yml` does not run on pull requests. It runs when a `htmlpdf-v*` tag is pushed (and attaches the binaries to the Release) and on demand. Before tagging a release, run "release binaries" manually from the Actions tab (`workflow_dispatch`) and check the artifacts: it builds and smoke-tests all four binaries and uploads nothing to a Release.
 
 ## The vendored patches
 
