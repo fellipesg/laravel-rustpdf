@@ -1,6 +1,6 @@
 [package]
 name = "htmlpdf"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "HTML to PDF command line wrapper around the fulgur engine"
 license = "MIT"

@@ -4,7 +4,7 @@ return [
 
     /*
     | Path to the htmlpdf binary. Null finds `htmlpdf` on the PATH; in Docker:
-    | COPY --from=fellipesg/htmlpdf:0.5 /htmlpdf /usr/local/bin/htmlpdf
+    | COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf
     */
     'binary' => env('RUSTPDF_BINARY'),
 

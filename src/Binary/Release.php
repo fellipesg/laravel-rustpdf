@@ -9,7 +9,7 @@ namespace RustPdf\Binary;
 final class Release
 {
     /** The htmlpdf version the package expects. Keep in step with rust/Cargo.toml and the image tag in the docs. */
-    public const VERSION = '0.5.1';
+    public const VERSION = '0.6.0';
 
     public const REPOSITORY = 'fellipesg/laravel-rustpdf';
 
@@ -49,7 +49,7 @@ final class Release
         return 'https://github.com/'.self::REPOSITORY.'/releases/download/htmlpdf-v'.self::VERSION.'/'.$file;
     }
 
-    /** The Docker image tag that follows every release of this version (0.5.1 -> 0.5). */
+    /** The Docker image tag that follows every release of this version (0.6.0 -> 0.6). */
     public static function imageTag(): string
     {
         return implode('.', array_slice(explode('.', self::VERSION), 0, 2));
