@@ -28,6 +28,10 @@ Install: `COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf`, or
 - `tests/Integration` still skips when no `htmlpdf` or poppler is available, but with `RUSTPDF_REQUIRE_BINARY=1` (set in CI) that is a failure instead.
 - The Rust sources are now `rustfmt`-formatted and clippy-clean (formatting and three small clippy fixes, no behaviour change).
 
+### Docs
+
+- `docs/roadmap.md` lists what is still open (Next, Later, Not planned), linked from the README. The bug report template now asks for the install method, OS and architecture, the options used and the warnings output.
+
 ### Notes
 
 Versions 0.3.0, 0.4.0, 0.5.0 and 0.5.1 were removed from Packagist on 2026-12-15 after the repository history was rewritten: their tags now point to different commits, which Packagist does not accept for an existing stable version. The git tags still exist.

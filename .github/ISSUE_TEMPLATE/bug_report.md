@@ -8,10 +8,12 @@ assignees: ''
 
 **Versions**
 
-- laravel-rustpdf: <!-- composer show rustpdf/laravel-rustpdf -->
+- Package: <!-- composer show rustpdf/laravel-rustpdf -->
 - htmlpdf: <!-- htmlpdf --version (both lines) -->
-- PHP / Laravel:
-- Where it runs: <!-- Docker image, OS, amd64 or arm64 -->
+- PHP:
+- Laravel:
+- OS and architecture: <!-- e.g. Debian 12 amd64, macOS 15 arm64 -->
+- How the binary was installed: <!-- Docker image (give the tag), `php artisan rustpdf:install-binary`, or built from source -->
 
 **Minimal HTML**
 
@@ -21,9 +23,9 @@ assignees: ''
 
 ```
 
-**Code**
+**Options and code**
 
-<!-- The Pdf::... calls and options you use. -->
+<!-- The Pdf::... calls, and the options you set (setPaper, setOption(s), config/rustpdf.php values). -->
 
 ```php
 
@@ -35,4 +37,12 @@ assignees: ''
 
 **Actual**
 
-<!-- What you got: attach the PDF or a screenshot, and the output of $pdf->getWarnings() or the exception message. -->
+<!-- What you got: attach the PDF or a screenshot. -->
+
+**Warnings and errors**
+
+<!-- Output of $pdf->getWarnings(), or the exception message. Write "none" if there were none. -->
+
+```
+
+```

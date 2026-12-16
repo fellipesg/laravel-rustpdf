@@ -126,6 +126,8 @@ Change the import from `Barryvdh\DomPDF\Facade\Pdf` to `RustPdf\Facades\Pdf`: `l
 
 The full list is in [docs/limitations.md](docs/limitations.md); fonts are in [docs/fonts.md](docs/fonts.md).
 
+What is planned, and what is not, is in [docs/roadmap.md](docs/roadmap.md).
+
 ## Benchmarks
 
 Rendering an invoice and 100 invoices to 100 files, through each package's own Laravel API (median of 3 rounds, seconds; lower is better):
