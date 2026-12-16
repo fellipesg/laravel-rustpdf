@@ -18,7 +18,6 @@ The engine (fulgur on Blitz 0.3, a pre-release) sets most of the limits; the cur
 - **Remote assets from private networks.** An explicit opt-in for hosts that are refused today (loopback, private and link-local ranges), for asset servers inside a VPC or a Docker network.
 - **`background-clip: text`** and `border-area`, which are drawn as `border-box`.
 - **Large tables.** Distribute a `height` on the table over its rows in tables of more than 10,000 rows.
-- **Package-level test coverage** for the remaining engine areas that are checked only on small documents (see the open gaps in [`rust/patches/README.md`](../rust/patches/README.md)).
 
 ## Not planned
 
