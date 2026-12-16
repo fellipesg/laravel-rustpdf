@@ -4,6 +4,7 @@ namespace RustPdf\Tests\Integration;
 
 use RustPdf\Exceptions\RenderException;
 use RustPdf\Facades\Pdf;
+use PHPUnit\Framework\Attributes\Group;
 use RustPdf\Tests\TestCase;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -11,7 +12,8 @@ use Symfony\Component\Process\Process;
 /**
  * The package against the real htmlpdf: RUSTPDF_BINARY, else `htmlpdf` on
  * the PATH. Skipped when there is none (scripts/php-test.sh runs it in Linux
- * against bin/htmlpdf-linux-<arch>).
+ * against bin/htmlpdf-linux-<arch>). With RUSTPDF_REQUIRE_BINARY=1 (set in CI)
+ * a missing binary or poppler fails the suite instead of skipping it.
  */
 class RealBinaryTest extends TestCase
 {
@@ -28,16 +30,28 @@ class RealBinaryTest extends TestCase
 
         $binary = static::binary();
         if (! is_executable($binary) || (new Process([$binary, '--version']))->run() !== 0) {
-            $this->markTestSkipped("no runnable htmlpdf at {$binary}");
+            $this->skipOrFail("no runnable htmlpdf at {$binary}");
         }
         if (! $this->hasPoppler()) {
-            $this->markTestSkipped('pdftotext (poppler-utils) is not installed');
+            $this->skipOrFail('pdftotext (poppler-utils) is not installed');
         }
 
         $this->dir = sys_get_temp_dir().'/rustpdf-it-'.uniqid();
         mkdir($this->dir.'/img', 0777, true);
         copy(__DIR__.'/../fixtures/dot.png', $this->dir.'/img/dot.png');
         config(['rustpdf.public_path' => $this->dir]);
+    }
+
+    /**
+     * Skips, unless RUSTPDF_REQUIRE_BINARY is set: CI must never pass because the real renderer was missing.
+     */
+    private function skipOrFail(string $reason): void
+    {
+        if (filter_var(getenv('RUSTPDF_REQUIRE_BINARY'), FILTER_VALIDATE_BOOLEAN)) {
+            $this->fail("RUSTPDF_REQUIRE_BINARY is set but the real-binary suite cannot run: {$reason}");
+        }
+
+        $this->markTestSkipped($reason);
     }
 
     protected function tearDown(): void
@@ -82,6 +96,103 @@ class RealBinaryTest extends TestCase
         file_put_contents($path, $bytes);
         $list = array_filter(explode("\n", trim($this->exec(['pdfimages', '-list', $path]))));
         $this->assertCount(3, $list, 'pdfimages: two header lines and one image');
+    }
+
+    public function test_app_urls_become_local_files_without_any_network(): void
+    {
+        config(['app.url' => 'https://app.example']);
+
+        $pdf = Pdf::loadHTML('<img src="'.asset('img/dot.png').'" style="width:50px"><p>ok</p>');
+        $bytes = $pdf->output();
+
+        $this->assertSame([], array_filter($pdf->getWarnings(), fn ($d) => str_starts_with($d->code, 'asset_') || $d->code === 'remote_asset_skipped'));
+        $this->assertSame(1, $this->imageCount($bytes));
+    }
+
+    public function test_a_local_server_is_refused_by_the_release_binary_and_never_contacted(): void
+    {
+        [$server, $port, $log] = $this->startAssetServer();
+
+        try {
+            $pdf = Pdf::loadHTML('<img src="http://127.0.0.1:'.$port.'/img/dot.png"><p>ok</p>')->setOption('remote_enabled', true);
+            $bytes = $pdf->output();
+
+            $blocked = array_values(array_filter($pdf->getWarnings(), fn ($d) => $d->code === 'asset_remote_blocked'));
+            $this->assertCount(1, $blocked, 'loopback must be refused: '.json_encode($pdf->getWarnings()));
+            $this->assertSame(0, $this->imageCount($bytes));
+            $this->assertSame('', @file_get_contents($log) ?: '', 'the server must not see a request');
+        } finally {
+            $server->stop();
+        }
+    }
+
+    /**
+     * Needs a debug build of htmlpdf (RUSTPDF_DEBUG_BINARY): only debug builds have the hook that lets a
+     * test exempt its own loopback server from the address check. The release binary has no such hook.
+     */
+    #[Group('debug-binary')]
+    public function test_a_remote_image_is_fetched_from_a_local_server_with_the_debug_binary(): void
+    {
+        $debug = getenv('RUSTPDF_DEBUG_BINARY');
+        if (! $debug || ! is_executable($debug)) {
+            $this->markTestSkipped('RUSTPDF_DEBUG_BINARY is not set');
+        }
+
+        [$server, $port, $log] = $this->startAssetServer();
+        config(['rustpdf.binary' => $debug]);
+        putenv("HTMLPDF_TEST_ALLOW_ADDR=127.0.0.1:{$port}");
+        $_SERVER['HTMLPDF_TEST_ALLOW_ADDR'] = "127.0.0.1:{$port}";
+
+        try {
+            $pdf = Pdf::loadHTML('<img src="http://127.0.0.1:'.$port.'/img/dot.png?sig=secret" style="width:50px"><p>ok</p>')
+                ->setOption('remote_enabled', true);
+            $bytes = $pdf->output();
+
+            $this->assertSame([], $pdf->getWarnings());
+            $this->assertSame(1, $this->imageCount($bytes));
+            $this->assertStringContainsString('/img/dot.png', (string) file_get_contents($log));
+        } finally {
+            $server->stop();
+            putenv('HTMLPDF_TEST_ALLOW_ADDR');
+            unset($_SERVER['HTMLPDF_TEST_ALLOW_ADDR']);
+        }
+    }
+
+    /**
+     * @return array{0: Process, 1: int, 2: string} the server, its port and the file that logs request paths
+     */
+    private function startAssetServer(): array
+    {
+        $probe = stream_socket_server('tcp://127.0.0.1:0');
+        $port = (int) substr(strrchr((string) stream_socket_get_name($probe, false), ':'), 1);
+        fclose($probe);
+
+        $log = $this->dir.'/requests.log';
+        file_put_contents($log, '');
+        file_put_contents($this->dir.'/router.php', '<?php file_put_contents('.var_export($log, true).', $_SERVER["REQUEST_URI"]."\n", FILE_APPEND); return false;');
+
+        $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", '-t', $this->dir, $this->dir.'/router.php']);
+        $server->start();
+        for ($i = 0; $i < 50; $i++) {
+            if (($c = @fsockopen('127.0.0.1', $port)) !== false) {
+                fclose($c);
+                // The readiness probe is not a request for the test.
+                usleep(50000);
+                file_put_contents($log, '');
+
+                return [$server, $port, $log];
+            }
+            usleep(100000);
+        }
+        $this->fail('the local asset server did not start');
+    }
+
+    private function imageCount(string $pdf): int
+    {
+        $path = $this->dir.'/count.pdf';
+        file_put_contents($path, $pdf);
+
+        return max(0, count(array_filter(explode("\n", trim($this->exec(['pdfimages', '-list', $path]))))) - 2);
     }
 
     public function test_missing_image_is_a_warning_and_strict_makes_it_fail(): void

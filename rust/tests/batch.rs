@@ -26,18 +26,35 @@ fn batch(jobs: &[Value], extra: &[&str]) -> (Out, Vec<Value>) {
     let o = run(&args, Some(input.as_bytes()));
     let results = String::from_utf8_lossy(&o.stdout)
         .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap_or_else(|e| panic!("stdout line is not JSON ({e}): {l:?}")))
+        .map(|l| {
+            serde_json::from_str::<Value>(l)
+                .unwrap_or_else(|e| panic!("stdout line is not JSON ({e}): {l:?}"))
+        })
         .collect();
     (o, results)
 }
 
 fn by_id<'a>(results: &'a [Value], id: &Value) -> &'a Value {
-    results.iter().find(|r| &r["id"] == id).unwrap_or_else(|| panic!("no result for {id}: {results:?}"))
+    results
+        .iter()
+        .find(|r| &r["id"] == id)
+        .unwrap_or_else(|| panic!("no result for {id}: {results:?}"))
 }
 
 fn render_alone(input: &Path, output: &Path, options: &Value) {
     let opts = options.to_string();
-    let o = run(&["render", "--input", input.to_str().unwrap(), "--output", output.to_str().unwrap(), "--options", &opts], None);
+    let o = run(
+        &[
+            "render",
+            "--input",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        None,
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
 }
 
@@ -51,9 +68,15 @@ fn batch_output_is_byte_identical_to_a_single_render() {
     for (n, name) in HTML_FIXTURES.iter().enumerate() {
         for (collapse, variant) in [(false, 0), (true, 0), (false, 1), (true, 1)] {
             // Variant 0: Pacifico only. Variant 1: the embedded DejaVu / Liberation set and a paper size.
-            let mut options = if variant == 0 { base_options() } else { json!({"paper": "letter", "margin": 12, "base_path": fixtures()}) };
+            let mut options = if variant == 0 {
+                base_options()
+            } else {
+                json!({"paper": "letter", "margin": 12, "base_path": fixtures()})
+            };
             options["collapse_adjacent_breaks"] = json!(collapse);
-            let single = d.path().join(format!("single-{n}-{collapse}-{variant}.pdf"));
+            let single = d
+                .path()
+                .join(format!("single-{n}-{collapse}-{variant}.pdf"));
             render_alone(&fixture(name), &single, &options);
             let id = format!("{name}:{collapse}:{variant}");
             let out = d.path().join(format!("batch-{n}-{collapse}-{variant}.pdf"));
@@ -68,7 +91,16 @@ fn batch_output_is_byte_identical_to_a_single_render() {
     let mut options = base_options();
     options["base_path"] = json!(fixtures());
     let opts = options.to_string();
-    let o = run(&["render", "--options", &opts, "--output", single.to_str().unwrap()], Some(html.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--options",
+            &opts,
+            "--output",
+            single.to_str().unwrap(),
+        ],
+        Some(html.as_bytes()),
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
     let out = d.path().join("batch-inline.pdf");
     jobs.push(json!({"id": "inline", "html": html, "output": out, "options": options}));
@@ -79,13 +111,22 @@ fn batch_output_is_byte_identical_to_a_single_render() {
             let _ = fs::remove_file(out);
         }
         let (o, results) = batch(&jobs, &["--jobs", workers]);
-        assert_eq!(o.code, 0, "jobs {workers}: {}", String::from_utf8_lossy(&o.stdout));
+        assert_eq!(
+            o.code,
+            0,
+            "jobs {workers}: {}",
+            String::from_utf8_lossy(&o.stdout)
+        );
         assert_eq!(o.stderr, "");
         assert_eq!(results.len(), jobs.len());
         for (id, single, out) in &expected {
             let r = by_id(&results, &json!(id));
             assert_eq!(r["ok"], json!(true), "{id}: {r}");
-            assert_eq!(fs::read(single).unwrap(), fs::read(out).unwrap(), "{id} differs from its single render (jobs {workers})");
+            assert_eq!(
+                fs::read(single).unwrap(),
+                fs::read(out).unwrap(),
+                "{id} differs from its single render (jobs {workers})"
+            );
             assert_eq!(r["bytes"], json!(fs::metadata(out).unwrap().len()));
         }
     }
@@ -134,7 +175,11 @@ fn a_failing_job_does_not_stop_the_others_and_sets_exit_6() {
             assert_eq!(by_id(&results, &id)["ok"], json!(true));
         }
         assert!(Path::new(&out("1.pdf")).is_file() && Path::new(&out("5.pdf")).is_file());
-        for (id, code, exit) in [(json!(2), "input_unreadable", 3), (json!("three"), "output_unwritable", 5), (json!(4), "invalid_option", 2)] {
+        for (id, code, exit) in [
+            (json!(2), "input_unreadable", 3),
+            (json!("three"), "output_unwritable", 5),
+            (json!(4), "invalid_option", 2),
+        ] {
             let r = by_id(&results, &id);
             assert_eq!(r["ok"], json!(false), "{r}");
             assert_eq!(r["error"]["code"], json!(code), "{r}");
@@ -142,7 +187,10 @@ fn a_failing_job_does_not_stop_the_others_and_sets_exit_6() {
             assert!(r["error"]["message"].is_string());
         }
         assert!(!out("2.pdf").exists() && !out("4.pdf").exists());
-        assert_eq!(by_id(&results, &json!(4))["error"]["option"], json!("orientation"));
+        assert_eq!(
+            by_id(&results, &json!(4))["error"]["option"],
+            json!("orientation")
+        );
     }
 }
 
@@ -160,12 +208,22 @@ fn warnings_belong_to_their_own_job_and_strict_is_per_job() {
         &["--jobs", "1"],
     );
     assert_eq!(o.code, 6);
-    let codes = |id: &str| by_id(&results, &json!(id))["warnings"].as_array().unwrap().iter().map(|w| w["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let codes = |id: &str| {
+        by_id(&results, &json!(id))["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["code"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(codes("warns"), vec!["asset_not_found"]);
     assert!(codes("clean").is_empty(), "{:?}", codes("clean"));
     // The same missing image is reported once per document, not once per process.
     assert_eq!(codes("again"), vec!["asset_not_found"]);
-    assert_eq!(by_id(&results, &json!("warns"))["warnings"][0]["url"], json!("nope.png"));
+    assert_eq!(
+        by_id(&results, &json!("warns"))["warnings"][0]["url"],
+        json!("nope.png")
+    );
     let s = by_id(&results, &json!("strict"));
     assert_eq!(s["ok"], json!(false));
     assert_eq!(s["error"]["code"], json!("strict_violation"));
@@ -177,14 +235,29 @@ fn warnings_belong_to_their_own_job_and_strict_is_per_job() {
 fn bad_job_lines_fail_that_line_only() {
     let d = tempfile::tempdir().unwrap();
     let ok = json!({"id": "ok", "html": "<p>x</p>", "output": d.path().join("ok.pdf")}).to_string();
-    let input = format!("not json\n\n[1]\n{ok}\n{}\n", json!({"id": "both", "html": "x", "input": "y", "output": "o.pdf", "extra": 1}));
+    let input = format!(
+        "not json\n\n[1]\n{ok}\n{}\n",
+        json!({"id": "both", "html": "x", "input": "y", "output": "o.pdf", "extra": 1})
+    );
     let o = run(&["batch", "--jobs", "2"], Some(input.as_bytes()));
     assert_eq!(o.code, 6);
-    let results: Vec<Value> = String::from_utf8_lossy(&o.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let results: Vec<Value> = String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
     assert_eq!(results.len(), 4, "blank lines are skipped");
     assert_eq!(by_id(&results, &json!("ok"))["ok"], json!(true));
-    assert_eq!(by_id(&results, &json!("both"))["error"]["code"], json!("invalid_job"));
-    assert_eq!(results.iter().filter(|r| r["id"].is_null() && r["error"]["code"] == "invalid_job").count(), 2);
+    assert_eq!(
+        by_id(&results, &json!("both"))["error"]["code"],
+        json!("invalid_job")
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|r| r["id"].is_null() && r["error"]["code"] == "invalid_job")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -207,7 +280,9 @@ fn more_workers_than_jobs_and_default_jobs_work() {
         assert_eq!(o.code, 0);
         assert_eq!(results.len(), 3);
         for i in 0..3 {
-            assert!(fs::read(d.path().join(format!("{i}.pdf"))).unwrap().starts_with(b"%PDF-"));
+            assert!(fs::read(d.path().join(format!("{i}.pdf")))
+                .unwrap()
+                .starts_with(b"%PDF-"));
         }
     }
 }
@@ -224,6 +299,10 @@ fn a_long_run_in_one_process_keeps_rendering() {
     assert_eq!(results.len(), 60);
     for i in [0, 31, 59] {
         let pdf = fs::read(d.path().join(format!("{i}.pdf"))).unwrap();
-        assert!(page_texts(&pdf)[0].contains(&format!("Fatura {i}")), "{:?}", page_texts(&pdf));
+        assert!(
+            page_texts(&pdf)[0].contains(&format!("Fatura {i}")),
+            "{:?}",
+            page_texts(&pdf)
+        );
     }
 }

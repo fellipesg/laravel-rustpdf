@@ -1,6 +1,7 @@
 //! The options JSON: parsing and validation. Key names follow laravel-dompdf's options.
 
 use crate::errors::CliError;
+use crate::remote::{normalize_allowed_host, RemoteConfig};
 use fulgur::Margin;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -31,6 +32,8 @@ pub struct Options {
     pub lang: Option<String>,
     /// Collapse adjacent forced page breaks like wkhtmltopdf (default false).
     pub collapse_adjacent_breaks: bool,
+    /// `remote_enabled` and its limits (see [`crate::remote`]).
+    pub remote: RemoteConfig,
     pub warnings: Vec<OptionWarning>,
 }
 
@@ -97,7 +100,10 @@ const PAPER_SIZES: &[(&str, f32, f32)] = &[
 
 pub fn paper_size(keyword: &str) -> Option<(f32, f32)> {
     let k = keyword.trim().to_ascii_lowercase();
-    PAPER_SIZES.iter().find(|(n, _, _)| *n == k).map(|&(_, w, h)| (w, h))
+    PAPER_SIZES
+        .iter()
+        .find(|(n, _, _)| *n == k)
+        .map(|&(_, w, h)| (w, h))
 }
 
 const KNOWN_KEYS: &[&str] = &[
@@ -112,6 +118,13 @@ const KNOWN_KEYS: &[&str] = &[
     "default_fonts",
     "dpi",
     "remote_enabled",
+    "allowed_remote_hosts",
+    "remote_timeout",
+    "remote_total_timeout",
+    "remote_max_bytes",
+    "remote_max_assets",
+    "remote_max_redirects",
+    "remote_concurrency",
     "title",
     "author",
     "lang",
@@ -121,10 +134,13 @@ const KNOWN_KEYS: &[&str] = &[
 impl Options {
     pub fn parse(json: &str) -> Result<Options, CliError> {
         let json = if json.trim().is_empty() { "{}" } else { json };
-        let value: Value = serde_json::from_str(json)
-            .map_err(|e| CliError::invalid_options_json(format!("options are not valid JSON: {e}")))?;
+        let value: Value = serde_json::from_str(json).map_err(|e| {
+            CliError::invalid_options_json(format!("options are not valid JSON: {e}"))
+        })?;
         let Value::Object(map) = value else {
-            return Err(CliError::invalid_options_json("options must be a JSON object"));
+            return Err(CliError::invalid_options_json(
+                "options must be a JSON object",
+            ));
         };
 
         let mut o = Options::default();
@@ -143,11 +159,18 @@ impl Options {
             o.paper = Some(parse_paper(v)?);
         }
         if let Some(v) = non_null(&map, "orientation") {
-            o.landscape = Some(match v.as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
-                Some("portrait") => false,
-                Some("landscape") => true,
-                _ => return Err(CliError::invalid_option("orientation", "orientation must be \"portrait\" or \"landscape\"")),
-            });
+            o.landscape = Some(
+                match v.as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
+                    Some("portrait") => false,
+                    Some("landscape") => true,
+                    _ => {
+                        return Err(CliError::invalid_option(
+                            "orientation",
+                            "orientation must be \"portrait\" or \"landscape\"",
+                        ))
+                    }
+                },
+            );
         }
         if let Some(v) = non_null(&map, "margin") {
             o.margin = Some(parse_margin(v)?);
@@ -156,20 +179,32 @@ impl Options {
             let p = string_opt("base_path", v)?;
             let path = PathBuf::from(p);
             if !path.is_dir() {
-                return Err(CliError::invalid_option("base_path", format!("base_path `{p}` is not a directory")));
+                return Err(CliError::invalid_option(
+                    "base_path",
+                    format!("base_path `{p}` is not a directory"),
+                ));
             }
             o.base_path = Some(path);
         }
         if let Some(v) = non_null(&map, "chroot") {
-            o.chroot = string_list("chroot", v)?.into_iter().map(PathBuf::from).collect();
+            o.chroot = string_list("chroot", v)?
+                .into_iter()
+                .map(PathBuf::from)
+                .collect();
         }
         if let Some(v) = non_null(&map, "fonts") {
-            o.fonts = string_list("fonts", v)?.into_iter().map(PathBuf::from).collect();
+            o.fonts = string_list("fonts", v)?
+                .into_iter()
+                .map(PathBuf::from)
+                .collect();
         }
         if let Some(v) = non_null(&map, "default_font") {
             let s = string_opt("default_font", v)?;
             if s.chars().any(|c| c.is_control()) {
-                return Err(CliError::invalid_option("default_font", "default_font contains control characters"));
+                return Err(CliError::invalid_option(
+                    "default_font",
+                    "default_font contains control characters",
+                ));
             }
             o.default_font = Some(s.to_string());
         }
@@ -182,9 +217,14 @@ impl Options {
             None => true,
         };
         if let Some(v) = non_null(&map, "dpi") {
-            let dpi = v.as_f64().filter(|d| d.is_finite() && *d > 0.0 && *d <= 4800.0);
+            let dpi = v
+                .as_f64()
+                .filter(|d| d.is_finite() && *d > 0.0 && *d <= 4800.0);
             if dpi.is_none() {
-                return Err(CliError::invalid_option("dpi", "dpi must be a number greater than 0 and at most 4800"));
+                return Err(CliError::invalid_option(
+                    "dpi",
+                    "dpi must be a number greater than 0 and at most 4800",
+                ));
             }
             o.warnings.push(OptionWarning {
                 code: "unsupported_option",
@@ -192,15 +232,7 @@ impl Options {
                 message: "`dpi` is accepted but ignored: the engine lays out in CSS pixels and writes vector PDF".into(),
             });
         }
-        if let Some(v) = non_null(&map, "remote_enabled") {
-            if bool_opt("remote_enabled", v)? {
-                o.warnings.push(OptionWarning {
-                    code: "unsupported_option",
-                    option: "remote_enabled".into(),
-                    message: "`remote_enabled` is not supported yet: remote assets are never fetched".into(),
-                });
-            }
-        }
+        o.remote = parse_remote(&map)?;
         if let Some(v) = non_null(&map, "title") {
             o.title = Some(string_opt("title", v)?.to_string());
         }
@@ -208,7 +240,12 @@ impl Options {
             o.authors = match v {
                 Value::String(s) => vec![s.clone()],
                 Value::Array(_) => string_list("author", v)?,
-                _ => return Err(CliError::invalid_option("author", "author must be a string or a list of strings")),
+                _ => {
+                    return Err(CliError::invalid_option(
+                        "author",
+                        "author must be a string or a list of strings",
+                    ))
+                }
             };
         }
         if let Some(v) = non_null(&map, "lang") {
@@ -222,6 +259,86 @@ impl Options {
     }
 }
 
+/// `remote_enabled` and the settings that only matter when it is on (they are validated either way).
+fn parse_remote(map: &serde_json::Map<String, Value>) -> Result<RemoteConfig, CliError> {
+    let mut r = RemoteConfig::default();
+    if let Some(v) = non_null(map, "remote_enabled") {
+        r.enabled = bool_opt("remote_enabled", v)?;
+    }
+    if let Some(v) = non_null(map, "allowed_remote_hosts") {
+        let entries = match v {
+            Value::String(s) => s
+                .split(',')
+                .map(str::trim)
+                .filter(|e| !e.is_empty())
+                .map(str::to_string)
+                .collect(),
+            Value::Array(_) => string_list("allowed_remote_hosts", v)?,
+            _ => {
+                return Err(CliError::invalid_option(
+                    "allowed_remote_hosts",
+                    "allowed_remote_hosts must be a list of host names",
+                ))
+            }
+        };
+        for e in entries {
+            let n = normalize_allowed_host(&e).map_err(|m| {
+                CliError::invalid_option(
+                    "allowed_remote_hosts",
+                    format!("allowed_remote_hosts: {m}"),
+                )
+            })?;
+            if !r.allowed_hosts.contains(&n) {
+                r.allowed_hosts.push(n);
+            }
+        }
+    }
+    if let Some(v) = non_null(map, "remote_timeout") {
+        r.timeout = seconds("remote_timeout", v)?;
+    }
+    if let Some(v) = non_null(map, "remote_total_timeout") {
+        r.total_timeout = seconds("remote_total_timeout", v)?;
+    }
+    if let Some(v) = non_null(map, "remote_max_bytes") {
+        r.max_bytes = whole("remote_max_bytes", v, 1, 256 * 1024 * 1024)?;
+    }
+    if let Some(v) = non_null(map, "remote_max_assets") {
+        r.max_assets = whole("remote_max_assets", v, 1, 1000)? as usize;
+    }
+    if let Some(v) = non_null(map, "remote_max_redirects") {
+        r.max_redirects = whole("remote_max_redirects", v, 0, 10)? as u32;
+    }
+    if let Some(v) = non_null(map, "remote_concurrency") {
+        r.concurrency = whole("remote_concurrency", v, 1, 16)? as usize;
+    }
+    Ok(r)
+}
+
+/// A positive number of seconds, at most an hour (fractions allowed).
+fn seconds(key: &str, v: &Value) -> Result<std::time::Duration, CliError> {
+    match v
+        .as_f64()
+        .filter(|d| d.is_finite() && *d > 0.0 && *d <= 3600.0)
+    {
+        Some(d) => Ok(std::time::Duration::from_secs_f64(d)),
+        None => Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a number of seconds greater than 0 and at most 3600"),
+        )),
+    }
+}
+
+/// A whole number in `min..=max`.
+fn whole(key: &str, v: &Value, min: u64, max: u64) -> Result<u64, CliError> {
+    match v.as_u64().filter(|n| (min..=max).contains(n)) {
+        Some(n) => Ok(n),
+        None => Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a whole number between {min} and {max}"),
+        )),
+    }
+}
+
 fn non_null<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a Value> {
     map.get(key).filter(|v| !v.is_null())
 }
@@ -229,23 +346,33 @@ fn non_null<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'
 fn string_opt<'a>(key: &str, v: &'a Value) -> Result<&'a str, CliError> {
     match v.as_str() {
         Some(s) if !s.is_empty() => Ok(s),
-        _ => Err(CliError::invalid_option(key, format!("{key} must be a non-empty string"))),
+        _ => Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a non-empty string"),
+        )),
     }
 }
 
 fn bool_opt(key: &str, v: &Value) -> Result<bool, CliError> {
-    v.as_bool().ok_or_else(|| CliError::invalid_option(key, format!("{key} must be true or false")))
+    v.as_bool()
+        .ok_or_else(|| CliError::invalid_option(key, format!("{key} must be true or false")))
 }
 
 fn string_list(key: &str, v: &Value) -> Result<Vec<String>, CliError> {
     let Value::Array(items) = v else {
-        return Err(CliError::invalid_option(key, format!("{key} must be a list of strings")));
+        return Err(CliError::invalid_option(
+            key,
+            format!("{key} must be a list of strings"),
+        ));
     };
     items
         .iter()
         .map(|i| match i.as_str() {
             Some(s) if !s.is_empty() => Ok(s.to_string()),
-            _ => Err(CliError::invalid_option(key, format!("{key} must be a list of non-empty strings"))),
+            _ => Err(CliError::invalid_option(
+                key,
+                format!("{key} must be a list of non-empty strings"),
+            )),
         })
         .collect()
 }
@@ -270,11 +397,16 @@ fn parse_margin(v: &Value) -> Result<Margin, CliError> {
     let bad = |m: &str| CliError::invalid_option("margin", m.to_string());
     match v {
         Value::Number(n) => {
-            let mm = n.as_f64().filter(|d| d.is_finite() && *d >= 0.0).ok_or_else(|| bad("margin must not be negative"))?;
+            let mm = n
+                .as_f64()
+                .filter(|d| d.is_finite() && *d >= 0.0)
+                .ok_or_else(|| bad("margin must not be negative"))?;
             Ok(Margin::uniform_mm(mm as f32))
         }
         Value::String(s) => parse_margin_css(s).map_err(|m| bad(&m)),
-        _ => Err(bad("margin must be a number (mm) or a CSS-like string such as \"10mm 15mm\"")),
+        _ => Err(bad(
+            "margin must be a number (mm) or a CSS-like string such as \"10mm 15mm\"",
+        )),
     }
 }
 
@@ -295,12 +427,19 @@ pub fn parse_margin_css(s: &str) -> Result<Margin, String> {
         [t, r, b, l] => (*t, *r, *b, *l),
         _ => unreachable!(),
     };
-    Ok(Margin { top: t, right: r, bottom: b, left: l })
+    Ok(Margin {
+        top: t,
+        right: r,
+        bottom: b,
+        left: l,
+    })
 }
 
 fn length_to_pt(s: &str) -> Result<f32, String> {
     let lower = s.to_ascii_lowercase();
-    let split = lower.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(lower.len());
+    let split = lower
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(lower.len());
     let (num, unit) = lower.split_at(split);
     let n: f32 = num.parse().map_err(|_| format!("invalid length `{s}`"))?;
     let factor = match unit {
@@ -310,7 +449,11 @@ fn length_to_pt(s: &str) -> Result<f32, String> {
         "pt" => 1.0,
         "px" => 0.75,
         "pc" => 12.0,
-        _ => return Err(format!("unsupported unit in `{s}` (use mm, cm, in, pt, px or pc)")),
+        _ => {
+            return Err(format!(
+                "unsupported unit in `{s}` (use mm, cm, in, pt, px or pc)"
+            ))
+        }
     };
     if !n.is_finite() {
         return Err(format!("invalid length `{s}`"));
@@ -424,7 +567,10 @@ mod tests {
     #[test]
     fn base_path_must_be_a_directory() {
         let d = tempfile::tempdir().unwrap();
-        let o = ok(&format!(r#"{{"base_path":{}}}"#, serde_json::to_string(d.path().to_str().unwrap()).unwrap()));
+        let o = ok(&format!(
+            r#"{{"base_path":{}}}"#,
+            serde_json::to_string(d.path().to_str().unwrap()).unwrap()
+        ));
         assert_eq!(o.base_path.as_deref(), Some(d.path()));
         assert_eq!(bad(r#"{"base_path":"/definitely/not/here"}"#).exit, 2);
         assert_eq!(bad(r#"{"base_path":""}"#).exit, 2);
@@ -436,7 +582,12 @@ mod tests {
         let o = ok(r#"{"chroot":["/a","/b"],"fonts":["/f.ttf","/dir"]}"#);
         assert_eq!(o.chroot.len(), 2);
         assert_eq!(o.fonts.len(), 2);
-        for j in [r#"{"chroot":"/a"}"#, r#"{"fonts":[1]}"#, r#"{"fonts":[""]}"#, r#"{"chroot":{}}"#] {
+        for j in [
+            r#"{"chroot":"/a"}"#,
+            r#"{"fonts":[1]}"#,
+            r#"{"fonts":[""]}"#,
+            r#"{"chroot":{}}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
@@ -455,27 +606,97 @@ mod tests {
     fn dpi_is_validated_then_ignored_with_a_warning() {
         let o = ok(r#"{"dpi":96}"#);
         assert_eq!(o.warnings.len(), 1);
-        assert_eq!((o.warnings[0].code, o.warnings[0].option.as_str()), ("unsupported_option", "dpi"));
-        for j in [r#"{"dpi":0}"#, r#"{"dpi":-96}"#, r#"{"dpi":"96"}"#, r#"{"dpi":100000}"#] {
+        assert_eq!(
+            (o.warnings[0].code, o.warnings[0].option.as_str()),
+            ("unsupported_option", "dpi")
+        );
+        for j in [
+            r#"{"dpi":0}"#,
+            r#"{"dpi":-96}"#,
+            r#"{"dpi":"96"}"#,
+            r#"{"dpi":100000}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
 
     #[test]
-    fn remote_enabled() {
-        assert!(ok(r#"{"remote_enabled":false}"#).warnings.is_empty());
+    fn remote_enabled_has_no_warning_and_sane_defaults() {
+        assert!(!ok("{}").remote.enabled);
+        assert!(!ok(r#"{"remote_enabled":false}"#).remote.enabled);
         let o = ok(r#"{"remote_enabled":true}"#);
-        assert_eq!(o.warnings[0].code, "unsupported_option");
+        assert!(o.remote.enabled && o.warnings.is_empty());
+        assert_eq!(
+            o.remote,
+            RemoteConfig {
+                enabled: true,
+                ..RemoteConfig::default()
+            }
+        );
         assert_eq!(bad(r#"{"remote_enabled":"1"}"#).exit, 2);
+    }
+
+    #[test]
+    fn remote_limits_are_parsed_and_validated() {
+        let o = ok(
+            r#"{"remote_enabled":true,"allowed_remote_hosts":["Example.com","*.CDN.example.com","example.com"],"remote_timeout":2.5,
+            "remote_total_timeout":8,"remote_max_bytes":1000,"remote_max_assets":3,"remote_max_redirects":0,"remote_concurrency":16}"#,
+        );
+        assert_eq!(
+            o.remote.allowed_hosts,
+            vec!["example.com", "*.cdn.example.com"]
+        );
+        assert_eq!(o.remote.timeout, std::time::Duration::from_millis(2500));
+        assert_eq!(o.remote.total_timeout, std::time::Duration::from_secs(8));
+        assert_eq!(
+            (
+                o.remote.max_bytes,
+                o.remote.max_assets,
+                o.remote.max_redirects,
+                o.remote.concurrency
+            ),
+            (1000, 3, 0, 16)
+        );
+        // Without remote_enabled the keys are accepted and inert.
+        let o = ok(r#"{"allowed_remote_hosts":"a.com, b.com","remote_max_assets":2}"#);
+        assert!(!o.remote.enabled && o.warnings.is_empty());
+        assert_eq!(o.remote.allowed_hosts, vec!["a.com", "b.com"]);
+        for j in [
+            r#"{"remote_timeout":0}"#,
+            r#"{"remote_timeout":-1}"#,
+            r#"{"remote_timeout":"5"}"#,
+            r#"{"remote_total_timeout":99999}"#,
+            r#"{"remote_max_bytes":0}"#,
+            r#"{"remote_max_bytes":1.5}"#,
+            r#"{"remote_max_assets":0}"#,
+            r#"{"remote_max_redirects":-1}"#,
+            r#"{"remote_max_redirects":11}"#,
+            r#"{"remote_concurrency":0}"#,
+            r#"{"remote_concurrency":17}"#,
+            r#"{"allowed_remote_hosts":5}"#,
+            r#"{"allowed_remote_hosts":["https://example.com"]}"#,
+            r#"{"allowed_remote_hosts":[""]}"#,
+        ] {
+            let e = bad(j);
+            assert_eq!((e.exit, e.code), (2, "invalid_option"), "{j}");
+        }
     }
 
     #[test]
     fn metadata() {
         let o = ok(r#"{"title":"T","author":"A","lang":"pt-BR"}"#);
-        assert_eq!((o.title.as_deref(), o.lang.as_deref()), (Some("T"), Some("pt-BR")));
+        assert_eq!(
+            (o.title.as_deref(), o.lang.as_deref()),
+            (Some("T"), Some("pt-BR"))
+        );
         assert_eq!(o.authors, vec!["A"]);
         assert_eq!(ok(r#"{"author":["A","B"]}"#).authors, vec!["A", "B"]);
-        for j in [r#"{"title":1}"#, r#"{"title":""}"#, r#"{"author":1}"#, r#"{"lang":[]}"#] {
+        for j in [
+            r#"{"title":1}"#,
+            r#"{"title":""}"#,
+            r#"{"author":1}"#,
+            r#"{"lang":[]}"#,
+        ] {
             assert_eq!(bad(j).exit, 2, "{j}");
         }
     }
@@ -485,15 +706,24 @@ mod tests {
         assert!(!ok("{}").collapse_adjacent_breaks);
         assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).collapse_adjacent_breaks);
         assert!(!ok(r#"{"collapse_adjacent_breaks":null}"#).collapse_adjacent_breaks);
-        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#).warnings.is_empty());
+        assert!(ok(r#"{"collapse_adjacent_breaks":true}"#)
+            .warnings
+            .is_empty());
         assert_eq!(bad(r#"{"collapse_adjacent_breaks":"yes"}"#).exit, 2);
     }
 
     #[test]
     fn unknown_keys_warn() {
         let o = ok(r#"{"foo":1,"paper":"a4","bar":null}"#);
-        let names: Vec<_> = o.warnings.iter().map(|w| (w.code, w.option.as_str())).collect();
-        assert_eq!(names, vec![("unknown_option", "bar"), ("unknown_option", "foo")]);
+        let names: Vec<_> = o
+            .warnings
+            .iter()
+            .map(|w| (w.code, w.option.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![("unknown_option", "bar"), ("unknown_option", "foo")]
+        );
     }
 
     #[test]

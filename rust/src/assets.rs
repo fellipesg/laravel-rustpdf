@@ -10,9 +10,12 @@
 
 use crate::css::{self, UrlRef};
 use crate::errors;
+use crate::remote::{self, redact_url, Fetched, Fetcher, RemoteConfig};
 use fulgur::AssetBundle;
 use html5ever::tendril::TendrilSink;
-use html5ever::{local_name, ns, parse_document, serialize, Attribute, LocalName, ParseOpts, QualName};
+use html5ever::{
+    local_name, ns, parse_document, serialize, Attribute, LocalName, ParseOpts, QualName,
+};
 use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use serde_json::json;
@@ -25,6 +28,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use url::Url as WebUrl;
 
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CSS_BYTES: u64 = 16 * 1024 * 1024;
@@ -75,7 +79,10 @@ impl Policy {
                 }
                 _ => errors::warn_with(
                     "chroot_not_found",
-                    &format!("chroot entry `{}` is not a directory and was ignored", extra.display()),
+                    &format!(
+                        "chroot entry `{}` is not a directory and was ignored",
+                        extra.display()
+                    ),
                     json!({ "path": extra.display().to_string() }),
                 ),
             }
@@ -104,7 +111,10 @@ pub struct Problem {
 }
 
 fn problem(code: &'static str, message: impl Into<String>) -> Problem {
-    Problem { code, message: message.into() }
+    Problem {
+        code,
+        message: message.into(),
+    }
 }
 
 /// fulgur 0.41 draws PNG, JPEG and GIF (sniffed by their first bytes) and SVG. Anything else, or a
@@ -112,9 +122,10 @@ fn problem(code: &'static str, message: impl Into<String>) -> Problem {
 fn image_problem(bytes: &[u8]) -> Option<Problem> {
     use fulgur::image::AssetKind;
     match AssetKind::detect(bytes) {
-        AssetKind::Raster(_) if imagesize::blob_size(bytes).is_err() => {
-            Some(problem("asset_unsupported_format", "image data is corrupt; the image is not drawn"))
-        }
+        AssetKind::Raster(_) if imagesize::blob_size(bytes).is_err() => Some(problem(
+            "asset_unsupported_format",
+            "image data is corrupt; the image is not drawn",
+        )),
         AssetKind::Unknown => {
             let found = match imagesize::image_type(bytes) {
                 Ok(t) => format!(" (found {})", format!("{t:?}").to_lowercase()),
@@ -182,7 +193,10 @@ impl Policy {
     /// The URL string to use for `lexical` in rewritten CSS: relative to the base when inside it,
     /// otherwise absolute. Percent-encoded so that it round-trips through [`classify`].
     fn key_for(&self, lexical: &Path) -> String {
-        let rel = self.base.as_ref().and_then(|b| lexical.strip_prefix(b).ok());
+        let rel = self
+            .base
+            .as_ref()
+            .and_then(|b| lexical.strip_prefix(b).ok());
         let s = match rel {
             Some(r) => r.to_string_lossy().replace('\\', "/"),
             None => lexical.to_string_lossy().into_owned(),
@@ -193,9 +207,16 @@ impl Policy {
     /// The name fulgur's CSS image lookup ends up with: Stylo resolves the URL against the base
     /// and fulgur strips the `file:///<base>/` prefix (or just `file:///` outside the base).
     fn engine_name(&self, lexical: &Path) -> String {
-        let s = match self.base.as_ref().and_then(|b| lexical.strip_prefix(b).ok()) {
+        let s = match self
+            .base
+            .as_ref()
+            .and_then(|b| lexical.strip_prefix(b).ok())
+        {
             Some(r) => r.to_string_lossy().replace('\\', "/"),
-            None => lexical.to_string_lossy().trim_start_matches('/').to_string(),
+            None => lexical
+                .to_string_lossy()
+                .trim_start_matches('/')
+                .to_string(),
         };
         utf8_percent_encode(&s, PATH_ESCAPE).to_string()
     }
@@ -231,7 +252,9 @@ pub fn classify(raw: &str) -> Url {
         if t.as_bytes()[pos] == b':' && pos >= 2 {
             let scheme = &t[..pos];
             if scheme.as_bytes()[0].is_ascii_alphabetic()
-                && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+                && scheme
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
             {
                 if scheme.eq_ignore_ascii_case("file") {
                     let rest = &t[pos + 1..];
@@ -285,10 +308,15 @@ pub fn decode_data_uri(uri: &str) -> Option<(String, Vec<u8>)> {
 /// (a 20,000-row table) that only have text.
 fn may_reference_assets(html: &str, families: bool) -> bool {
     fn has(hay: &[u8], needle: &[u8]) -> bool {
-        hay.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+        hay.windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle))
     }
     let b = html.as_bytes();
-    has(b, b"<img") || has(b, b"url(") || has(b, b"<link") || (families && has(b, b"font"))
+    has(b, b"<img")
+        || has(b, b"url(")
+        || has(b, b"<link")
+        || has(b, b"@import")
+        || (families && has(b, b"font"))
 }
 
 struct Preparer<'a> {
@@ -304,17 +332,27 @@ struct Preparer<'a> {
     data_keys: HashMap<u64, String>,
     /// Rewrite generic font families into the embedded DejaVu set (`default_fonts`).
     families: bool,
+    /// Present only when `remote_enabled` is on.
+    fetcher: Option<Fetcher>,
     dirty: bool,
 }
 
 /// Find local assets in `html`, register them in `bundle`, and return the HTML to render
 /// (unchanged unless a `<link>` was inlined, a `data:` URI was swapped for a registered name, or
 /// a JPEG needed the zero-height workaround).
-pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families: bool) -> String {
+pub fn prepare(
+    html: String,
+    policy: &Policy,
+    bundle: &mut AssetBundle,
+    families: bool,
+    remote: &RemoteConfig,
+) -> String {
     if !may_reference_assets(&html, families) {
         return html;
     }
-    let dom = parse_document(RcDom::default(), ParseOpts::default()).from_utf8().one(html.as_bytes());
+    let dom = parse_document(RcDom::default(), ParseOpts::default())
+        .from_utf8()
+        .one(html.as_bytes());
     let mut p = Preparer {
         policy,
         bundle,
@@ -324,11 +362,15 @@ pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families
         reported: HashSet::new(),
         data_keys: HashMap::new(),
         families,
+        fetcher: remote.enabled.then(|| Fetcher::new(remote.clone())),
         dirty: false,
     };
+    p.prefetch_first_level(&dom.document);
 
     for node in preorder(&dom.document) {
-        let NodeData::Element { name, .. } = &node.data else { continue };
+        let NodeData::Element { name, .. } = &node.data else {
+            continue;
+        };
         let tag = name.local.as_ref();
         let is_html = name.ns == ns!(html);
         if is_html && tag == "img" {
@@ -352,7 +394,10 @@ pub fn prepare(html: String, policy: &Policy, bundle: &mut AssetBundle, families
     let mut out = Vec::with_capacity(html.len() + 1024);
     let handle: SerializableHandle = dom.document.clone().into();
     if serialize(&mut out, &handle, Default::default()).is_err() {
-        errors::warn("asset_rewrite_failed", "could not re-serialize the document after processing assets; using the original HTML");
+        errors::warn(
+            "asset_rewrite_failed",
+            "could not re-serialize the document after processing assets; using the original HTML",
+        );
         return html;
     }
     String::from_utf8(out).unwrap_or(html)
@@ -372,18 +417,28 @@ fn preorder(root: &Handle) -> Vec<Handle> {
 }
 
 fn attr(node: &Handle, name: &str) -> Option<String> {
-    let NodeData::Element { attrs, .. } = &node.data else { return None };
+    let NodeData::Element { attrs, .. } = &node.data else {
+        return None;
+    };
     let attrs = attrs.borrow();
-    attrs.iter().find(|a| a.name.local.as_ref() == name).map(|a| a.value.to_string())
+    attrs
+        .iter()
+        .find(|a| a.name.local.as_ref() == name)
+        .map(|a| a.value.to_string())
 }
 
 fn set_attr(node: &Handle, name: &str, value: String) {
-    let NodeData::Element { attrs, .. } = &node.data else { return };
+    let NodeData::Element { attrs, .. } = &node.data else {
+        return;
+    };
     let mut attrs = attrs.borrow_mut();
     if let Some(a) = attrs.iter_mut().find(|a| a.name.local.as_ref() == name) {
         a.value = value.into();
     } else {
-        attrs.push(Attribute { name: QualName::new(None, ns!(), LocalName::from(name)), value: value.into() });
+        attrs.push(Attribute {
+            name: QualName::new(None, ns!(), LocalName::from(name)),
+            value: value.into(),
+        });
     }
 }
 
@@ -407,7 +462,9 @@ fn text_of(node: &Handle) -> String {
 fn set_text(node: &Handle, text: &str) {
     let mut children = node.children.borrow_mut();
     children.clear();
-    let t = Node::new(NodeData::Text { contents: RefCell::new(text.into()) });
+    let t = Node::new(NodeData::Text {
+        contents: RefCell::new(text.into()),
+    });
     t.parent.set(Some(Rc::downgrade(node)));
     children.push(t);
 }
@@ -428,6 +485,57 @@ impl Preparer<'_> {
         self.report(p.code, url, &format!("{url}: {}", p.message), None);
     }
 
+    /// Download every remote URL the document names directly, concurrently, so the walk below only reads the cache.
+    fn prefetch_first_level(&self, root: &Handle) {
+        let Some(fetcher) = &self.fetcher else { return };
+        let mut urls = Vec::new();
+        for node in preorder(root) {
+            let NodeData::Element { name, .. } = &node.data else {
+                continue;
+            };
+            if name.ns != ns!(html) {
+                continue;
+            }
+            match name.local.as_ref() {
+                "img" => {
+                    if let Some(src) =
+                        attr(&node, "src").filter(|s| matches!(classify(s), Url::Remote))
+                    {
+                        urls.push(src);
+                    }
+                }
+                "link" => {
+                    let rel = attr(&node, "rel").unwrap_or_default().to_ascii_lowercase();
+                    if rel.split_whitespace().any(|t| t == "stylesheet") {
+                        if let Some(href) =
+                            attr(&node, "href").filter(|s| matches!(classify(s), Url::Remote))
+                        {
+                            urls.push(href);
+                        }
+                    }
+                }
+                "style" => urls.extend(remote_urls_in_css(&text_of(&node))),
+                _ => {}
+            }
+            if let Some(style) = attr(&node, "style") {
+                urls.extend(remote_urls_in_css(&style));
+            }
+        }
+        fetcher.prefetch(&urls, None);
+    }
+
+    /// The bytes of a remote URL (relative to `base` inside a stylesheet), or `None` after a warning.
+    /// With `remote_enabled` off this is the old `remote_asset_skipped` notice.
+    fn fetch_remote(&mut self, raw: &str, base: Option<&WebUrl>) -> Option<Fetched> {
+        match &self.fetcher {
+            Some(f) => f.get(raw, base),
+            None => {
+                self.report_remote(raw);
+                None
+            }
+        }
+    }
+
     fn report_remote(&mut self, url: &str) {
         self.report(
             "remote_asset_skipped",
@@ -442,13 +550,17 @@ impl Preparer<'_> {
         if let Some(b) = self.files.get(&loc.canonical) {
             return Ok(b.clone());
         }
-        let file = std::fs::File::open(&loc.canonical).map_err(|e| problem("asset_not_found", format!("cannot read file: {e}")))?;
+        let file = std::fs::File::open(&loc.canonical)
+            .map_err(|e| problem("asset_not_found", format!("cannot read file: {e}")))?;
         let mut buf = Vec::new();
         file.take(limit + 1)
             .read_to_end(&mut buf)
             .map_err(|e| problem("asset_not_found", format!("cannot read file: {e}")))?;
         if buf.len() as u64 > limit {
-            return Err(problem("asset_too_large", format!("file is larger than {} MiB", limit / (1024 * 1024))));
+            return Err(problem(
+                "asset_too_large",
+                format!("file is larger than {} MiB", limit / (1024 * 1024)),
+            ));
         }
         let arc = Arc::new(buf);
         self.files.insert(loc.canonical.clone(), arc.clone());
@@ -469,13 +581,22 @@ impl Preparer<'_> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         bytes.hash(&mut h);
         let id = h.finish();
-        let key = self.data_keys.entry(id).or_insert_with(|| format!("htmlpdf-data-{id:016x}")).clone();
-        self.register_image(&[key.clone()], bytes);
+        let key = self
+            .data_keys
+            .entry(id)
+            .or_insert_with(|| format!("htmlpdf-data-{id:016x}"))
+            .clone();
+        self.register_image(std::slice::from_ref(&key), bytes);
         key
     }
 
     /// Load a local image referenced as `raw` relative to `rel_to`. Returns the bytes on success.
-    fn load_local_image(&mut self, raw: &str, path: &str, rel_to: Option<&Path>) -> Option<Arc<Vec<u8>>> {
+    fn load_local_image(
+        &mut self,
+        raw: &str,
+        path: &str,
+        rel_to: Option<&Path>,
+    ) -> Option<Arc<Vec<u8>>> {
         let loc = match self.policy.locate(path, rel_to) {
             Ok(l) => l,
             Err(p) => {
@@ -509,16 +630,32 @@ impl Preparer<'_> {
     fn handle_img(&mut self, node: &Handle) {
         let Some(src) = attr(node, "src") else { return };
         // Only the bundle knows a `data:` image: the engine reads a file's size itself.
-        let from_data = matches!(classify(&src), Url::Data);
+        let mut from_data = matches!(classify(&src), Url::Data);
         let bytes = match classify(&src) {
             Url::Skip => return,
             Url::Remote => {
-                self.report_remote(&src);
-                return;
+                let Some(fetched) = self.fetch_remote(&src, None) else {
+                    return;
+                };
+                if let Some(p) = image_problem(&fetched.bytes) {
+                    self.report_problem(&redact_url(&src), p);
+                    return;
+                }
+                // Like a `data:` image, it only exists in the bundle: register it under a stable name.
+                let key = self.data_key(&fetched.bytes);
+                set_attr(node, "src", key);
+                self.dirty = true;
+                from_data = true;
+                fetched.bytes
             }
             Url::Data => {
                 let Some((_, bytes)) = decode_data_uri(&src) else {
-                    self.report("asset_not_found", &truncate(&src), "data: URI could not be decoded", None);
+                    self.report(
+                        "asset_not_found",
+                        &truncate(&src),
+                        "data: URI could not be decoded",
+                        None,
+                    );
                     return;
                 };
                 if let Some(p) = image_problem(&bytes) {
@@ -531,10 +668,12 @@ impl Preparer<'_> {
                 self.dirty = true;
                 bytes
             }
-            Url::Local(path) => match self.load_local_image(&src, &path, self.policy.base.clone().as_deref()) {
-                Some(b) => b,
-                None => return,
-            },
+            Url::Local(path) => {
+                match self.load_local_image(&src, &path, self.policy.base.clone().as_deref()) {
+                    Some(b) => b,
+                    None => return,
+                }
+            }
         };
         self.fix_intrinsic_size(node, &bytes, from_data);
     }
@@ -563,14 +702,29 @@ impl Preparer<'_> {
         ) {
             return;
         }
-        let Ok(size) = imagesize::blob_size(bytes) else { return };
+        let Ok(size) = imagesize::blob_size(bytes) else {
+            return;
+        };
         if size.width == 0 || size.height == 0 {
             return;
         }
         let style = attr(node, "style").unwrap_or_default();
         if !style.to_ascii_lowercase().contains("aspect-ratio") {
-            let sep = if style.trim().is_empty() || style.trim_end().ends_with(';') { "" } else { ";" };
-            set_attr(node, "style", format!("{}{sep}aspect-ratio:{}/{}", style.trim_end(), size.width, size.height));
+            let sep = if style.trim().is_empty() || style.trim_end().ends_with(';') {
+                ""
+            } else {
+                ";"
+            };
+            set_attr(
+                node,
+                "style",
+                format!(
+                    "{}{sep}aspect-ratio:{}/{}",
+                    style.trim_end(),
+                    size.width,
+                    size.height
+                ),
+            );
             self.dirty = true;
         }
         if attr(node, "width").is_none() && attr(node, "height").is_none() {
@@ -590,6 +744,10 @@ impl Preparer<'_> {
                 changed = true;
             }
         }
+        if let Some(new) = self.expand_remote_imports(&css, None, 0) {
+            css = new;
+            changed = true;
+        }
         if css.to_ascii_lowercase().contains("url(") {
             if let Some(new) = self.process_css(&css) {
                 css = new;
@@ -603,7 +761,9 @@ impl Preparer<'_> {
     }
 
     fn handle_style_attr(&mut self, node: &Handle) {
-        let Some(mut css) = attr(node, "style") else { return };
+        let Some(mut css) = attr(node, "style") else {
+            return;
+        };
         let mut changed = false;
         if self.families {
             if let Some(new) = css::rewrite_font_families(&css) {
@@ -628,6 +788,15 @@ impl Preparer<'_> {
         if scan.urls.is_empty() {
             return None;
         }
+        if let Some(fetcher) = &self.fetcher {
+            let remote_urls: Vec<String> = scan
+                .urls
+                .iter()
+                .filter(|u| matches!(classify(&u.value), Url::Remote))
+                .map(|u| u.value.clone())
+                .collect();
+            fetcher.prefetch(&remote_urls, None);
+        }
         let base = self.policy.base.clone();
         let mut font_loaded: HashSet<usize> = HashSet::new();
         let mut changed = false;
@@ -641,15 +810,21 @@ impl Preparer<'_> {
                 let family = scan.font_faces[ff].family.clone();
                 let ok = match class {
                     Url::Skip => false,
-                    Url::Remote => {
-                        self.report_remote(value);
-                        false
-                    }
-                    Url::Data => match decode_data_uri(value) {
-                        Some((_, bytes)) => self.add_font(Arc::new(bytes), value, family.as_deref(), None),
+                    Url::Remote => match self.fetch_remote(value, None) {
+                        Some(f) => {
+                            self.add_font(f.bytes, &redact_url(value), family.as_deref(), None)
+                        }
                         None => false,
                     },
-                    Url::Local(path) => self.load_font_file(value, &path, base.as_deref(), family.as_deref()),
+                    Url::Data => match decode_data_uri(value) {
+                        Some((_, bytes)) => {
+                            self.add_font(Arc::new(bytes), value, family.as_deref(), None)
+                        }
+                        None => false,
+                    },
+                    Url::Local(path) => {
+                        self.load_font_file(value, &path, base.as_deref(), family.as_deref())
+                    }
                 };
                 if ok {
                     font_loaded.insert(ff);
@@ -658,10 +833,20 @@ impl Preparer<'_> {
             }
             match class {
                 Url::Skip => None,
-                Url::Remote => {
-                    self.report_remote(value);
-                    None
-                }
+                Url::Remote => match self.fetch_remote(value, None) {
+                    Some(f) => match image_problem(&f.bytes) {
+                        Some(p) => {
+                            self.report_problem(&redact_url(value), p);
+                            None
+                        }
+                        None => {
+                            let key = self.data_key(&f.bytes);
+                            changed = true;
+                            Some(key)
+                        }
+                    },
+                    None => None,
+                },
                 Url::Data => match decode_data_uri(value) {
                     Some((_, bytes)) => match image_problem(&bytes) {
                         Some(p) => {
@@ -675,7 +860,12 @@ impl Preparer<'_> {
                         }
                     },
                     None => {
-                        self.report("asset_not_found", &truncate(value), "data: URI could not be decoded", None);
+                        self.report(
+                            "asset_not_found",
+                            &truncate(value),
+                            "data: URI could not be decoded",
+                            None,
+                        );
                         None
                     }
                 },
@@ -695,52 +885,27 @@ impl Preparer<'_> {
         if !rel.split_whitespace().any(|t| t == "stylesheet") || attr(node, "disabled").is_some() {
             return;
         }
-        let Some(href) = attr(node, "href") else { return };
-        let path = match classify(&href) {
-            Url::Skip | Url::Data => return,
-            Url::Remote => {
-                self.report_remote(&href);
-                return;
-            }
-            Url::Local(p) => p,
-        };
-        let loc = match self.policy.locate(&path, self.policy.base.clone().as_deref()) {
-            Ok(l) => l,
-            Err(p) => {
-                self.report_problem(&href, p);
-                return;
-            }
-        };
-        let bytes = match self.read(&loc, MAX_CSS_BYTES) {
-            Ok(b) => b,
-            Err(p) => {
-                self.report_problem(&href, p);
-                return;
-            }
-        };
-        let Ok(css) = String::from_utf8(bytes.as_ref().clone()) else {
-            self.report("asset_not_found", &href, &format!("{href}: stylesheet is not valid UTF-8"), None);
+        let Some(href) = attr(node, "href") else {
             return;
         };
-        let css = if self.families { css::rewrite_font_families(&css).unwrap_or(css) } else { css };
-
-        // Make the stylesheet's own relative URLs relative to the document base, so that they keep
-        // pointing at the right files once the CSS lives inside the document.
-        let sheet_dir = loc.lexical.parent().map(Path::to_path_buf).unwrap_or_default();
-        let scan = css::scan(&css);
-        let policy = self.policy;
-        let rewritten = css::rewrite(&css, &scan.urls, |u| match classify(&u.value) {
-            Url::Local(p) => {
-                let raw = PathBuf::from(&p);
-                let abs = if raw.is_absolute() { raw } else { sheet_dir.join(raw) };
-                Some(policy.key_for(&lexical_normalize(&abs)))
-            }
-            _ => None,
-        });
+        let rewritten = match classify(&href) {
+            Url::Skip | Url::Data => return,
+            Url::Remote => match self.remote_sheet(&href) {
+                Some(css) => css,
+                None => return,
+            },
+            Url::Local(path) => match self.local_sheet(&href, &path) {
+                Some(css) => css,
+                None => return,
+            },
+        };
 
         let mut attrs = Vec::new();
         if let Some(media) = attr(node, "media") {
-            attrs.push(Attribute { name: QualName::new(None, ns!(), local_name!("media")), value: media.into() });
+            attrs.push(Attribute {
+                name: QualName::new(None, ns!(), local_name!("media")),
+                value: media.into(),
+            });
         }
         let style = Node::new(NodeData::Element {
             name: QualName::new(None, ns!(html), local_name!("style")),
@@ -749,10 +914,14 @@ impl Preparer<'_> {
             mathml_annotation_xml_integration_point: false,
         });
         set_text(&style, &rewritten);
-        let Some(parent) = parent_of(node) else { return };
+        let Some(parent) = parent_of(node) else {
+            return;
+        };
         {
             let mut siblings = parent.children.borrow_mut();
-            let Some(idx) = siblings.iter().position(|c| Rc::ptr_eq(c, node)) else { return };
+            let Some(idx) = siblings.iter().position(|c| Rc::ptr_eq(c, node)) else {
+                return;
+            };
             siblings[idx] = style.clone();
         }
         style.parent.set(Some(Rc::downgrade(&parent)));
@@ -765,9 +934,172 @@ impl Preparer<'_> {
         }
     }
 
+    /// A local stylesheet read for inlining, with its own relative URLs made relative to the document base so that
+    /// they keep pointing at the right files once the CSS lives inside the document.
+    fn local_sheet(&mut self, href: &str, path: &str) -> Option<String> {
+        let loc = match self
+            .policy
+            .locate(path, self.policy.base.clone().as_deref())
+        {
+            Ok(l) => l,
+            Err(p) => {
+                self.report_problem(href, p);
+                return None;
+            }
+        };
+        let bytes = match self.read(&loc, MAX_CSS_BYTES) {
+            Ok(b) => b,
+            Err(p) => {
+                self.report_problem(href, p);
+                return None;
+            }
+        };
+        let Ok(css) = String::from_utf8(bytes.as_ref().clone()) else {
+            self.report(
+                "asset_not_found",
+                href,
+                &format!("{href}: stylesheet is not valid UTF-8"),
+                None,
+            );
+            return None;
+        };
+        let css = if self.families {
+            css::rewrite_font_families(&css).unwrap_or(css)
+        } else {
+            css
+        };
+        let css = self.expand_remote_imports(&css, None, 0).unwrap_or(css);
+
+        let sheet_dir = loc
+            .lexical
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let scan = css::scan(&css);
+        let policy = self.policy;
+        Some(css::rewrite(&css, &scan.urls, |u| {
+            match classify(&u.value) {
+                Url::Local(p) => {
+                    let raw = PathBuf::from(&p);
+                    let abs = if raw.is_absolute() {
+                        raw
+                    } else {
+                        sheet_dir.join(raw)
+                    };
+                    Some(policy.key_for(&lexical_normalize(&abs)))
+                }
+                _ => None,
+            }
+        }))
+    }
+
+    /// A remote stylesheet, ready to be inlined: `@import`s expanded, every URL absolute.
+    fn remote_sheet(&mut self, href: &str) -> Option<String> {
+        let fetched = self.fetch_remote(href, None)?;
+        self.remote_sheet_text(href, &fetched, 0)
+    }
+
+    fn remote_sheet_text(&mut self, shown: &str, fetched: &Fetched, depth: u8) -> Option<String> {
+        let Ok(css) = String::from_utf8(fetched.bytes.as_ref().clone()) else {
+            let url = redact_url(shown);
+            self.report(
+                "asset_unsupported_format",
+                &url,
+                &format!("{url}: stylesheet is not valid UTF-8"),
+                None,
+            );
+            return None;
+        };
+        let css = if self.families {
+            css::rewrite_font_families(&css).unwrap_or(css)
+        } else {
+            css
+        };
+        let css = self
+            .expand_remote_imports(&css, Some(&fetched.url), depth)
+            .unwrap_or(css);
+        let scan = css::scan(&css);
+        let sheet_url = fetched.url.clone();
+        Some(css::rewrite(&css, &scan.urls, |u| {
+            match classify(&u.value) {
+                Url::Skip | Url::Data => None,
+                // Relative and protocol-relative URLs resolve against the stylesheet. A `file:` URL or any other
+                // scheme must not turn into a local read: it is dropped (and reported).
+                _ => match Fetcher::absolutize_in(&u.value, &sheet_url) {
+                    Ok(abs) => Some(abs),
+                    Err(f) => {
+                        remote::report(&u.value, &f);
+                        Some(String::new())
+                    }
+                },
+            }
+        }))
+    }
+
+    /// Inline the remote `@import`s of `css` (all of them when `css` is itself a remote stylesheet at `sheet`;
+    /// only the absolute ones otherwise, because the engine resolves local imports by itself). A failed or
+    /// too deeply nested import is removed from the CSS after a warning. `None` when nothing changed.
+    fn expand_remote_imports(
+        &mut self,
+        css: &str,
+        sheet: Option<&WebUrl>,
+        depth: u8,
+    ) -> Option<String> {
+        self.fetcher.as_ref()?;
+        let scan = css::scan(css);
+        let wanted: Vec<&css::ImportRef> = scan
+            .imports
+            .iter()
+            .filter(|i| match classify(&i.value) {
+                Url::Remote => true,
+                Url::Local(_) => sheet.is_some(),
+                Url::Skip | Url::Data => false,
+            })
+            .collect();
+        if wanted.is_empty() {
+            return None;
+        }
+        if depth < remote::MAX_IMPORT_DEPTH {
+            let raws: Vec<String> = wanted.iter().map(|i| i.value.clone()).collect();
+            if let Some(f) = &self.fetcher {
+                f.prefetch(&raws, sheet);
+            }
+        }
+        let mut out = String::with_capacity(css.len());
+        let mut last = 0;
+        for imp in wanted {
+            out.push_str(&css[last..imp.start]);
+            last = imp.end;
+            let inlined = if depth >= remote::MAX_IMPORT_DEPTH {
+                remote::report(&imp.value, &remote::Failure::Limit("import_depth"));
+                None
+            } else {
+                self.fetch_remote(&imp.value, sheet)
+                    .and_then(|f| self.remote_sheet_text(&imp.value, &f, depth + 1))
+            };
+            if let Some(text) = inlined {
+                match &imp.media {
+                    Some(m) => out.push_str(&format!("@media {m} {{\n{text}\n}}\n")),
+                    None => {
+                        out.push_str(&text);
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out.push_str(&css[last..]);
+        Some(out)
+    }
+
     // -- fonts ---------------------------------------------------------------------------------
 
-    fn load_font_file(&mut self, raw: &str, path: &str, rel_to: Option<&Path>, family: Option<&str>) -> bool {
+    fn load_font_file(
+        &mut self,
+        raw: &str,
+        path: &str,
+        rel_to: Option<&Path>,
+        family: Option<&str>,
+    ) -> bool {
         let loc = match self.policy.locate(path, rel_to) {
             Ok(l) => l,
             Err(p) => {
@@ -787,7 +1119,13 @@ impl Preparer<'_> {
         }
     }
 
-    fn add_font(&mut self, bytes: Arc<Vec<u8>>, raw: &str, declared_family: Option<&str>, key: Option<PathBuf>) -> bool {
+    fn add_font(
+        &mut self,
+        bytes: Arc<Vec<u8>>,
+        raw: &str,
+        declared_family: Option<&str>,
+        key: Option<PathBuf>,
+    ) -> bool {
         match self.bundle.add_font_bytes(bytes.as_ref().clone()) {
             Ok(()) => {
                 if let Some(k) = key {
@@ -799,11 +1137,30 @@ impl Preparer<'_> {
                 true
             }
             Err(e) => {
-                self.report("asset_unsupported_format", &truncate(raw), &format!("{}: font not usable: {e}", truncate(raw)), None);
+                self.report(
+                    "asset_unsupported_format",
+                    &truncate(raw),
+                    &format!("{}: font not usable: {e}", truncate(raw)),
+                    None,
+                );
                 false
             }
         }
     }
+}
+
+/// The remote URLs (images, fonts, `@import`s) that a piece of CSS names.
+fn remote_urls_in_css(css: &str) -> Vec<String> {
+    if !css.to_ascii_lowercase().contains("url(") && !css.to_ascii_lowercase().contains("@import") {
+        return Vec::new();
+    }
+    let scan = css::scan(css);
+    scan.urls
+        .iter()
+        .map(|u| u.value.clone())
+        .chain(scan.imports.iter().map(|i| i.value.clone()))
+        .filter(|v| matches!(classify(v), Url::Remote))
+        .collect()
 }
 
 fn truncate(s: &str) -> String {
@@ -821,7 +1178,9 @@ fn truncate(s: &str) -> String {
 /// fulgur ignores `@font-face` and matches `font-family` against the family names stored inside
 /// the font file. Warn when the CSS uses a different name, because the text would silently fall back.
 fn check_family(raw: &str, declared: &str, bytes: &[u8]) {
-    let Ok(font) = FontRef::new(bytes) else { return };
+    let Ok(font) = FontRef::new(bytes) else {
+        return;
+    };
     let mut names: Vec<String> = Vec::new();
     for id in [StringId::FAMILY_NAME, StringId::TYPOGRAPHIC_FAMILY_NAME] {
         for s in font.localized_strings(id) {
@@ -895,7 +1254,11 @@ fn collect_fonts(path: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         for e in entries {
             if e.is_dir() {
                 collect_fonts(&e, out, depth + 1);
-            } else if e.extension().and_then(|x| x.to_str()).is_some_and(|x| FONT_EXTENSIONS.contains(&x.to_ascii_lowercase().as_str())) {
+            } else if e
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| FONT_EXTENSIONS.contains(&x.to_ascii_lowercase().as_str()))
+            {
                 out.push(e);
             }
         }
@@ -920,7 +1283,11 @@ const SYSTEM_FONTS_BUDGET: u64 = 128 * 1024 * 1024;
 /// Directories scanned for `system_fonts`. `HTMLPDF_SYSTEM_FONT_DIRS` (colon separated) replaces them.
 fn system_font_dirs() -> Vec<PathBuf> {
     if let Ok(v) = std::env::var("HTMLPDF_SYSTEM_FONT_DIRS") {
-        return v.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect();
+        return v
+            .split(':')
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect();
     }
     let mut dirs: Vec<PathBuf> = [
         "/usr/share/fonts",
@@ -948,17 +1315,20 @@ pub fn register_system_fonts(bundle: &mut AssetBundle) -> usize {
         if depth > 8 {
             return;
         }
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
         entries.sort();
         for e in entries {
             if e.is_dir() {
                 walk(&e, out, depth + 1);
-            } else if e
-                .extension()
-                .and_then(|x| x.to_str())
-                .is_some_and(|x| matches!(x.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc" | "otc"))
-            {
+            } else if e.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                matches!(
+                    x.to_ascii_lowercase().as_str(),
+                    "ttf" | "otf" | "ttc" | "otc"
+                )
+            }) {
                 out.push(e);
             }
         }
@@ -971,11 +1341,15 @@ pub fn register_system_fonts(bundle: &mut AssetBundle) -> usize {
     let mut seen = HashSet::new();
     let (mut count, mut total) = (0usize, 0u64);
     for f in files {
-        let Ok(canon) = f.canonicalize() else { continue };
+        let Ok(canon) = f.canonicalize() else {
+            continue;
+        };
         if !seen.insert(canon.clone()) {
             continue;
         }
-        let Ok(meta) = std::fs::metadata(&canon) else { continue };
+        let Ok(meta) = std::fs::metadata(&canon) else {
+            continue;
+        };
         if meta.len() > MAX_ASSET_BYTES {
             continue;
         }
@@ -1014,12 +1388,25 @@ mod tests {
         assert_eq!(classify("//cdn.test/a.png"), Url::Remote);
         assert_eq!(classify("ftp://x/a"), Url::Remote);
         assert_eq!(classify("a/b.png"), Url::Local("a/b.png".into()));
-        assert_eq!(classify("./a b%20c.png?v=1#x"), Url::Local("./a b c.png".into()));
+        assert_eq!(
+            classify("./a b%20c.png?v=1#x"),
+            Url::Local("./a b c.png".into())
+        );
         assert_eq!(classify("/abs/x.png"), Url::Local("/abs/x.png".into()));
-        assert_eq!(classify("file:///abs/x.png"), Url::Local("/abs/x.png".into()));
-        assert_eq!(classify("file://localhost/abs/x.png"), Url::Local("/abs/x.png".into()));
+        assert_eq!(
+            classify("file:///abs/x.png"),
+            Url::Local("/abs/x.png".into())
+        );
+        assert_eq!(
+            classify("file://localhost/abs/x.png"),
+            Url::Local("/abs/x.png".into())
+        );
         assert_eq!(classify("../up.png"), Url::Local("../up.png".into()));
-        assert_eq!(classify("C:\\x.png"), Url::Local("C:\\x.png".into()), "a single letter is a drive, not a scheme");
+        assert_eq!(
+            classify("C:\\x.png"),
+            Url::Local("C:\\x.png".into()),
+            "a single letter is a drive, not a scheme"
+        );
     }
 
     #[test]
@@ -1035,15 +1422,23 @@ mod tests {
 
     #[test]
     fn lexical_normalize_removes_dots() {
-        assert_eq!(lexical_normalize(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
-        assert_eq!(lexical_normalize(Path::new("a/../../b")), PathBuf::from("../b"));
+        assert_eq!(
+            lexical_normalize(Path::new("/a/b/../c/./d")),
+            PathBuf::from("/a/c/d")
+        );
+        assert_eq!(
+            lexical_normalize(Path::new("a/../../b")),
+            PathBuf::from("../b")
+        );
     }
 
     /// A valid 1x1 PNG: image files must pass `image_problem`.
     const TINY_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWNgYGAAAAAEAAGjChXjAAAAAElFTkSuQmCC";
 
     fn tiny_png() -> Vec<u8> {
-        decode_data_uri(&format!("data:image/png;base64,{TINY_PNG_B64}")).unwrap().1
+        decode_data_uri(&format!("data:image/png;base64,{TINY_PNG_B64}"))
+            .unwrap()
+            .1
     }
 
     fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -1065,16 +1460,22 @@ mod tests {
         let loc = p.locate("img/a.png", p.base.as_deref()).unwrap();
         assert_eq!(loc.canonical, base.join("img/a.png"));
         assert!(p.locate("./img/../img/a.png", p.base.as_deref()).is_ok());
-        assert!(p.locate(base.join("img/a.png").to_str().unwrap(), p.base.as_deref()).is_ok());
+        assert!(p
+            .locate(base.join("img/a.png").to_str().unwrap(), p.base.as_deref())
+            .is_ok());
     }
 
     #[test]
     fn chroot_refuses_dotdot_traversal() {
         let (_d, base, _) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let e = p.locate("../outside/secret.png", p.base.as_deref()).unwrap_err();
+        let e = p
+            .locate("../outside/secret.png", p.base.as_deref())
+            .unwrap_err();
         assert_eq!(e.code, "asset_outside_chroot");
-        let e = p.locate("img/../../outside/secret.png", p.base.as_deref()).unwrap_err();
+        let e = p
+            .locate("img/../../outside/secret.png", p.base.as_deref())
+            .unwrap_err();
         assert_eq!(e.code, "asset_outside_chroot");
     }
 
@@ -1082,7 +1483,12 @@ mod tests {
     fn chroot_refuses_absolute_paths_outside() {
         let (_d, base, outside) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let e = p.locate(outside.join("secret.png").to_str().unwrap(), p.base.as_deref()).unwrap_err();
+        let e = p
+            .locate(
+                outside.join("secret.png").to_str().unwrap(),
+                p.base.as_deref(),
+            )
+            .unwrap_err();
         assert_eq!(e.code, "asset_outside_chroot");
     }
 
@@ -1093,8 +1499,18 @@ mod tests {
         std::os::unix::fs::symlink(outside.join("secret.png"), base.join("img/link.png")).unwrap();
         std::os::unix::fs::symlink(&outside, base.join("dirlink")).unwrap();
         let p = Policy::new(Some(&base), &[]);
-        assert_eq!(p.locate("img/link.png", p.base.as_deref()).unwrap_err().code, "asset_outside_chroot");
-        assert_eq!(p.locate("dirlink/secret.png", p.base.as_deref()).unwrap_err().code, "asset_outside_chroot");
+        assert_eq!(
+            p.locate("img/link.png", p.base.as_deref())
+                .unwrap_err()
+                .code,
+            "asset_outside_chroot"
+        );
+        assert_eq!(
+            p.locate("dirlink/secret.png", p.base.as_deref())
+                .unwrap_err()
+                .code,
+            "asset_outside_chroot"
+        );
     }
 
     #[cfg(unix)]
@@ -1103,30 +1519,48 @@ mod tests {
         let (_d, base, _) = setup();
         std::os::unix::fs::symlink(base.join("img/a.png"), base.join("alias.png")).unwrap();
         let p = Policy::new(Some(&base), &[]);
-        assert_eq!(p.locate("alias.png", p.base.as_deref()).unwrap().canonical, base.join("img/a.png"));
+        assert_eq!(
+            p.locate("alias.png", p.base.as_deref()).unwrap().canonical,
+            base.join("img/a.png")
+        );
     }
 
     #[test]
     fn extra_chroot_directories_extend_the_allowed_set() {
         let (_d, base, outside) = setup();
-        let p = Policy::new(Some(&base), &[outside.clone()]);
+        let p = Policy::new(Some(&base), std::slice::from_ref(&outside));
         assert!(p.locate("../outside/secret.png", p.base.as_deref()).is_ok());
     }
 
     #[test]
     fn missing_files_and_missing_base() {
-        let (_d, base, _) = setup();
+        let (_d, base, outside) = setup();
         let p = Policy::new(Some(&base), &[]);
-        assert_eq!(p.locate("nope.png", p.base.as_deref()).unwrap_err().code, "asset_not_found");
-        assert_eq!(p.locate("img", p.base.as_deref()).unwrap_err().code, "asset_not_found", "directories are not assets");
+        assert_eq!(
+            p.locate("nope.png", p.base.as_deref()).unwrap_err().code,
+            "asset_not_found"
+        );
+        assert_eq!(
+            p.locate("img", p.base.as_deref()).unwrap_err().code,
+            "asset_not_found",
+            "directories are not assets"
+        );
         let none = Policy::new(None, &[]);
-        assert_eq!(none.locate("a.png", None).unwrap_err().code, "asset_not_found");
-        assert_eq!(none.locate("/etc/hostname", None).unwrap_err().code, "asset_outside_chroot");
+        assert_eq!(
+            none.locate("a.png", None).unwrap_err().code,
+            "asset_not_found"
+        );
+        assert_eq!(
+            none.locate(outside.join("secret.png").to_str().unwrap(), None)
+                .unwrap_err()
+                .code,
+            "asset_outside_chroot"
+        );
     }
 
     fn run(html: &str, p: &Policy) -> (String, AssetBundle) {
         let mut b = AssetBundle::new();
-        let out = prepare(html.to_string(), p, &mut b, false);
+        let out = prepare(html.to_string(), p, &mut b, false, &RemoteConfig::default());
         (out, b)
     }
 
@@ -1145,7 +1579,10 @@ mod tests {
     fn missing_asset_is_skipped_not_fatal() {
         let (_d, base, _) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let (out, bundle) = run(r#"<img src="nope.png"><img src="../outside/secret.png">"#, &p);
+        let (out, bundle) = run(
+            r#"<img src="nope.png"><img src="../outside/secret.png">"#,
+            &p,
+        );
         assert!(bundle.get_image("nope.png").is_none());
         assert!(bundle.get_image("../outside/secret.png").is_none());
         assert!(out.contains("nope.png"));
@@ -1155,7 +1592,10 @@ mod tests {
     fn remote_urls_are_never_registered() {
         let (_d, base, _) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let (_, bundle) = run(r#"<img src="https://x.test/a.png"><div style="background:url(//x.test/b.png)"></div>"#, &p);
+        let (_, bundle) = run(
+            r#"<img src="https://x.test/a.png"><div style="background:url(//x.test/b.png)"></div>"#,
+            &p,
+        );
         assert!(bundle.images.is_empty());
     }
 
@@ -1163,14 +1603,21 @@ mod tests {
     fn link_stylesheet_is_inlined_and_its_urls_resolved_against_the_stylesheet() {
         let (_d, base, _) = setup();
         fs::create_dir_all(base.join("css")).unwrap();
-        fs::write(base.join("css/app.css"), "h1{color:red}\n.logo{background:url(../img/a.png)}\n").unwrap();
+        fs::write(
+            base.join("css/app.css"),
+            "h1{color:red}\n.logo{background:url(../img/a.png)}\n",
+        )
+        .unwrap();
         let p = Policy::new(Some(&base), &[]);
         let html = r#"<!doctype html><html><head><link rel="stylesheet" href="css/app.css" media="print"></head><body><h1>x</h1></body></html>"#;
         let (out, bundle) = run(html, &p);
         assert!(!out.contains("<link"), "{out}");
         assert!(out.contains("<style media=\"print\">"), "{out}");
         assert!(out.contains("h1{color:red}"));
-        assert!(out.contains("url(\"img/a.png\")"), "url must be rewritten relative to the base: {out}");
+        assert!(
+            out.contains("url(\"img/a.png\")"),
+            "url must be rewritten relative to the base: {out}"
+        );
         assert!(bundle.get_image("img/a.png").is_some());
     }
 
@@ -1199,7 +1646,9 @@ mod tests {
     fn data_uri_images_are_swapped_for_registered_names() {
         let (_d, base, _) = setup();
         let p = Policy::new(Some(&base), &[]);
-        let html = format!(r#"<html><body><img src="data:image/png;base64,{TINY_PNG_B64}"><div style="background:url('data:image/png;base64,{TINY_PNG_B64}')"></div></body></html>"#);
+        let html = format!(
+            r#"<html><body><img src="data:image/png;base64,{TINY_PNG_B64}"><div style="background:url('data:image/png;base64,{TINY_PNG_B64}')"></div></body></html>"#
+        );
         let html = html.as_str();
         let (out, bundle) = run(html, &p);
         assert!(!out.contains("data:image"), "{out}");
@@ -1210,9 +1659,15 @@ mod tests {
 
     #[test]
     fn document_without_assets_is_not_parsed() {
-        assert!(!may_reference_assets("<html><body><table><tr><td>x</td></tr></table></body></html>", false));
+        assert!(!may_reference_assets(
+            "<html><body><table><tr><td>x</td></tr></table></body></html>",
+            false
+        ));
         assert!(may_reference_assets("<IMG SRC=x>", false));
-        assert!(may_reference_assets("<style>a{background:URL(x)}</style>", false));
+        assert!(may_reference_assets(
+            "<style>a{background:URL(x)}</style>",
+            false
+        ));
         assert!(may_reference_assets("<link rel=stylesheet href=x>", false));
     }
 
@@ -1221,7 +1676,9 @@ mod tests {
         let mut v = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08];
         v.extend_from_slice(&h.to_be_bytes());
         v.extend_from_slice(&w.to_be_bytes());
-        v.extend_from_slice(&[0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9]);
+        v.extend_from_slice(&[
+            0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
+        ]);
         v
     }
 
@@ -1233,7 +1690,12 @@ mod tests {
 
         let (out, _) = run(r#"<img src="p.jpg">"#, &p);
         // Only the width is added (a hint, so `max-width` still scales the height in proportion).
-        assert!(out.contains("aspect-ratio:640/400") && out.contains(r#"width="640""#) && !out.contains(r#"height=""#), "{out}");
+        assert!(
+            out.contains("aspect-ratio:640/400")
+                && out.contains(r#"width="640""#)
+                && !out.contains(r#"height=""#),
+            "{out}"
+        );
 
         // CSS width only: aspect-ratio is the part that fixes it; the width attribute is added because both are missing.
         let (out, _) = run(r#"<img src="p.jpg" style="width:300px">"#, &p);
@@ -1241,9 +1703,17 @@ mod tests {
 
         // Author attributes are never replaced, and a lone attribute does not get its twin.
         let (out, _) = run(r#"<img src="p.jpg" width="100">"#, &p);
-        assert!(out.contains(r#"width="100""#) && !out.contains(r#"height=""#), "{out}");
+        assert!(
+            out.contains(r#"width="100""#) && !out.contains(r#"height=""#),
+            "{out}"
+        );
         let (out, _) = run(r#"<img src="p.jpg" width="100" height="50">"#, &p);
-        assert!(out.contains(r#"width="100""#) && out.contains(r#"height="50""#) && !out.contains(r#"width="640""#), "{out}");
+        assert!(
+            out.contains(r#"width="100""#)
+                && out.contains(r#"height="50""#)
+                && !out.contains(r#"width="640""#),
+            "{out}"
+        );
 
         // An author aspect-ratio is kept.
         let (out, _) = run(r#"<img src="p.jpg" style="aspect-ratio: 1 / 1">"#, &p);
@@ -1255,14 +1725,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let sub = d.path().join("truetype/pacifico");
         fs::create_dir_all(&sub).unwrap();
-        let font = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assets/Pacifico-Regular.ttf");
+        let font = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/assets/Pacifico-Regular.ttf");
         fs::copy(&font, sub.join("Pacifico-Regular.ttf")).unwrap();
         fs::write(sub.join("README.txt"), "not a font").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(sub.join("Pacifico-Regular.ttf"), d.path().join("alias.ttf")).unwrap();
+        std::os::unix::fs::symlink(sub.join("Pacifico-Regular.ttf"), d.path().join("alias.ttf"))
+            .unwrap();
         std::env::set_var("HTMLPDF_SYSTEM_FONT_DIRS", d.path());
         let mut b = AssetBundle::new();
-        assert_eq!(register_system_fonts(&mut b), 1, "one file, the symlink to it is not registered twice");
+        assert_eq!(
+            register_system_fonts(&mut b),
+            1,
+            "one file, the symlink to it is not registered twice"
+        );
         assert_eq!(b.fonts.len(), 1);
         std::env::remove_var("HTMLPDF_SYSTEM_FONT_DIRS");
     }

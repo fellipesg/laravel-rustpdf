@@ -67,8 +67,34 @@ return [
 
         'system_fonts' => false,
 
-        // Remote URLs are never fetched; true only produces a warning.
-        'remote_enabled' => false,
+        // Fetch http(s) images, stylesheets and fonts while rendering. Off by default.
+        // Only public hosts are contacted (loopback, private and link-local
+        // addresses are always refused, redirects included), with the limits
+        // below. Environment proxies are ignored. See rust/README.md.
+        'remote_enabled' => env('RUSTPDF_REMOTE_ENABLED', false),
+
+        // Hosts remote_enabled may contact: 'example.com' (exactly that host)
+        // or '*.example.com' (its subdomains). Empty means any public host.
+        // Also applied to every redirect target. dompdf's allowedRemoteHosts
+        // is accepted too.
+        'allowed_remote_hosts' => [],
+
+        // Seconds per remote asset (redirects included) and for all of one
+        // document; bytes per asset; assets per document; redirects per asset;
+        // parallel downloads.
+        'remote_timeout' => 10,
+        'remote_total_timeout' => 30,
+        'remote_max_bytes' => 10 * 1024 * 1024,
+        'remote_max_assets' => 50,
+        'remote_max_redirects' => 3,
+        'remote_concurrency' => 4,
+
+        // URLs of this application (config('app.url'), url(), asset()) in
+        // <img src>, <link href> and url() are replaced by the matching file
+        // in public_path() before rendering, so asset('logo.png') needs no
+        // network even with remote_enabled off. A file outside public_path()
+        // or a missing one leaves the URL as it is.
+        'local_app_urls' => true,
 
         // wkhtmltopdf-compatible page breaks: a forced break that would only add a
         // blank page (nothing placed since the previous forced break, e.g. an empty

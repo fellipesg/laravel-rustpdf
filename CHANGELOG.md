@@ -6,14 +6,29 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ### Added
 
+- Remote assets: with `remote_enabled` (still off by default) `htmlpdf` fetches `http(s)` images, stylesheets (`<link>` and `@import`), CSS `url()` images and `@font-face` fonts. Only public hosts: DNS answers are checked and the connection goes to the checked address, loopback, private, link-local and reserved ranges are refused (redirects included), `allowed_remote_hosts` (`example.com`, `*.example.com`) restricts hosts and redirect targets, with `remote_timeout`, `remote_total_timeout`, `remote_max_bytes`, `remote_max_assets`, `remote_max_redirects` and `remote_concurrency`. New warnings `asset_remote_blocked`, `asset_remote_failed`, `asset_remote_timeout`, `asset_remote_too_large`, `asset_remote_limit` (all count for `--strict`); warning URLs lose their query string. Environment proxies are ignored. The `unsupported_option` warning for `remote_enabled` is gone. Adds ureq, rustls (ring) and webpki-roots to the binary.
+- Laravel: URLs of the application (`asset()`, `url()`, `config('app.url')`) in `<img src>`, `<link href>` and `url()` are rewritten to the matching file under `public_path()` before rendering, so they need no network (`rustpdf.options.local_app_urls`, default `true`). `allowedRemoteHosts` / `allowed_remote_hosts` are now translated instead of dropped, and `config/rustpdf.php` gains the `allowed_remote_hosts` and `remote_*` keys (`RUSTPDF_REMOTE_ENABLED`).
+- `php artisan rustpdf:install-binary` downloads the `htmlpdf` binary for the current OS and architecture (Linux and macOS, x86_64 and arm64) from the GitHub Release `htmlpdf-v<version>`, verifies it against `SHA256SUMS` (it refuses to install on a mismatch), writes it to `bin/htmlpdf` (or `--path`) and prints the `RUSTPDF_BINARY=` line. It never runs on its own.
+- `.github/workflows/release-binaries.yml` builds the four binaries (static musl on Linux; macOS arm64 and x86_64) and `SHA256SUMS`, smoke-tests each, and attaches them to the Release when a `htmlpdf-v*` tag is pushed. Pull requests and manual runs only produce workflow artifacts.
 - `php artisan rustpdf:try {file-or-view}` renders one of your own documents and prints time, pages, warnings and peak PHP memory, side by side with laravel-dompdf when it is installed. See `docs/usage.md`.
 - A manually dispatched benchmark workflow (`.github/workflows/benchmark.yml`) runs the Laravel package benchmark on a GitHub Linux x86_64 runner and uploads the results as an artifact.
+
+`rustpdf:install-binary` works once a `htmlpdf` release made after this change exists: the 0.5.1 release has no binaries attached. The macOS binaries are not signed or notarized.
 
 ### Changed
 
 - Benchmark pages state that the `Pdf::batch()->jobs(4)` figure uses 4 workers while the other packages render one document at a time; the loop is the like-for-like comparison. No number changed.
 - Engine patches: `rust/patches/*.diff` are now ordered per-fix patch series (`rust/patches/series/`), each documented in `rust/patches/README.md` with its test and upstream status; drafts of upstream issue / PR texts are in `rust/patches/upstream/`. The vendored trees are unchanged (byte-identical), so the binary is too.
 - `scripts/update-engine.sh <fulgur-version> <blitz-version>` fetches the pristine crates, applies the patch series in order, reports which patches fail and can run the golden tests in Docker (never commits). A weekly `engine-updates` workflow opens an issue when crates.io has a newer fulgur, fulgur-blitz or blitz-dom.
+- New `rust` workflow: `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test --locked` (unit, integration and golden tests) on every pull request and push to `main`, and a job that builds the static musl binary and runs `tests/Integration` (the package against the real `htmlpdf`, with poppler) on PHP 8.4 and Laravel 12.
+- `tests/Integration` still skips when no `htmlpdf` or poppler is available, but with `RUSTPDF_REQUIRE_BINARY=1` (set in CI) that is a failure instead.
+- The Rust sources are now `rustfmt`-formatted and clippy-clean (formatting and three small clippy fixes, no behaviour change).
+
+### Notes
+
+Versions 0.3.0, 0.4.0, 0.5.0 and 0.5.1 were removed from Packagist on 2026-12-15 after the repository history was rewritten: their tags now point to different commits, which Packagist does not accept for an existing stable version. The git tags still exist.
+
+0.5.2 ships the same `htmlpdf` binary as 0.5.1 (image tag `0.5`), so `^0.5` resolves to it; use it instead.
 
 ## 0.5.2 — 2026-12-15
 

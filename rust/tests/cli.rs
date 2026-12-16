@@ -23,7 +23,10 @@ fn stdin_to_stdout_is_a_pdf_and_stdout_has_nothing_else() {
     let o = render_html(HELLO, &base_options());
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(o.is_pdf());
-    assert!(o.stdout.ends_with(b"%%EOF\n") || o.stdout.ends_with(b"%%EOF"), "PDF must end at its trailer, nothing appended");
+    assert!(
+        o.stdout.ends_with(b"%%EOF\n") || o.stdout.ends_with(b"%%EOF"),
+        "PDF must end at its trailer, nothing appended"
+    );
     assert_eq!(page_count(&o.stdout), 1);
     o.diagnostics();
     assert_eq!(o.stderr, "", "a clean render writes nothing to stderr");
@@ -36,7 +39,13 @@ fn no_options_at_all_works() {
     assert!(o.is_pdf());
     // The embedded DejaVu set is on by default, so there is a font to draw with and nothing to warn about.
     assert!(!o.has_code("no_fonts"), "{}", o.stderr);
-    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("DejaVuSans")), "{:?}", base_font_names(&o.stdout));
+    assert!(
+        base_font_names(&o.stdout)
+            .iter()
+            .any(|n| n.ends_with("DejaVuSans")),
+        "{:?}",
+        base_font_names(&o.stdout)
+    );
 }
 
 #[test]
@@ -45,7 +54,10 @@ fn no_fonts_warns_only_when_the_embedded_set_is_disabled_too() {
     assert_eq!(o.code, 0);
     assert!(o.has_code("no_fonts"), "{}", o.stderr);
     assert!(base_font_names(&o.stdout).is_empty(), "no font, no text");
-    assert!(o.find("no_fonts").unwrap()["message"].as_str().unwrap().contains("default_fonts"));
+    assert!(o.find("no_fonts").unwrap()["message"]
+        .as_str()
+        .unwrap()
+        .contains("default_fonts"));
 }
 
 #[test]
@@ -55,12 +67,33 @@ fn file_to_file_writes_atomically_and_prints_nothing() {
     let output = d.path().join("out.pdf");
     fs::write(&input, HELLO).unwrap();
     let opts = base_options().to_string();
-    let o = run(&["render", "--input", input.to_str().unwrap(), "--output", output.to_str().unwrap(), "--options", &opts], None);
+    let o = run(
+        &[
+            "render",
+            "--input",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        None,
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(o.stdout.is_empty(), "nothing but the PDF on stdout, and here the PDF went to the file");
+    assert!(
+        o.stdout.is_empty(),
+        "nothing but the PDF on stdout, and here the PDF went to the file"
+    );
     assert!(fs::read(&output).unwrap().starts_with(b"%PDF-"));
-    let leftovers: Vec<_> = fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(leftovers.len(), 2, "no temp files left behind: {leftovers:?}");
+    let leftovers: Vec<_> = fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        leftovers.len(),
+        2,
+        "no temp files left behind: {leftovers:?}"
+    );
 }
 
 #[test]
@@ -68,7 +101,10 @@ fn options_file_works() {
     let d = tempfile::tempdir().unwrap();
     let of = d.path().join("o.json");
     fs::write(&of, json!({"paper":"letter"}).to_string()).unwrap();
-    let o = run(&["render", "--options-file", of.to_str().unwrap()], Some(HELLO.as_bytes()));
+    let o = run(
+        &["render", "--options-file", of.to_str().unwrap()],
+        Some(HELLO.as_bytes()),
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(first_page_size(&o.stdout), (612.0, 792.0));
 }
@@ -78,8 +114,19 @@ fn a_file_input_resolves_relative_assets_against_its_own_directory() {
     let d = tempfile::tempdir().unwrap();
     fs::create_dir(d.path().join("assets")).unwrap();
     fs::copy(fixture("assets/logo.png"), d.path().join("assets/logo.png")).unwrap();
-    fs::write(d.path().join("in.html"), r#"<html><body><img src="assets/logo.png" width="100" height="30"></body></html>"#).unwrap();
-    let o = run(&["render", "--input", d.path().join("in.html").to_str().unwrap()], None);
+    fs::write(
+        d.path().join("in.html"),
+        r#"<html><body><img src="assets/logo.png" width="100" height="30"></body></html>"#,
+    )
+    .unwrap();
+    let o = run(
+        &[
+            "render",
+            "--input",
+            d.path().join("in.html").to_str().unwrap(),
+        ],
+        None,
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(image_count(&o.stdout), 1);
 }
@@ -98,14 +145,29 @@ fn exit_2_for_usage_errors() {
     assert_usage_error(&run(&[], None), "usage");
     assert_usage_error(&run(&["bogus"], None), "usage");
     assert_usage_error(&run(&["render", "--nope"], None), "usage");
-    assert_usage_error(&run(&["render", "--options", "{}", "--options-file", "x"], None), "usage");
-    assert_usage_error(&run(&["render", "--options-file", "/no/such/file.json"], Some(b"x")), "usage");
+    assert_usage_error(
+        &run(&["render", "--options", "{}", "--options-file", "x"], None),
+        "usage",
+    );
+    assert_usage_error(
+        &run(
+            &["render", "--options-file", "/no/such/file.json"],
+            Some(b"x"),
+        ),
+        "usage",
+    );
 }
 
 #[test]
 fn exit_2_for_invalid_options_json_and_values() {
-    assert_usage_error(&run(&["render", "--options", "{nope"], Some(HELLO.as_bytes())), "invalid_options_json");
-    assert_usage_error(&run(&["render", "--options", "[]"], Some(HELLO.as_bytes())), "invalid_options_json");
+    assert_usage_error(
+        &run(&["render", "--options", "{nope"], Some(HELLO.as_bytes())),
+        "invalid_options_json",
+    );
+    assert_usage_error(
+        &run(&["render", "--options", "[]"], Some(HELLO.as_bytes())),
+        "invalid_options_json",
+    );
     for bad in [
         json!({"paper":"a99"}),
         json!({"paper":[1,2,3]}),
@@ -153,16 +215,37 @@ fn exit_4_when_the_engine_refuses_and_nothing_is_written() {
     let opts = json!({"margin": 150}).to_string();
 
     // Fresh target: not created.
-    let o = run(&["render", "--output", out.to_str().unwrap(), "--options", &opts], Some(HELLO.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--output",
+            out.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(HELLO.as_bytes()),
+    );
     assert_eq!(o.code, 4);
     assert!(!out.exists(), "a failed render must not leave a PDF");
 
     // Existing target: untouched.
     fs::write(&out, b"previous good pdf").unwrap();
-    let o = run(&["render", "--output", out.to_str().unwrap(), "--options", &opts], Some(HELLO.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--output",
+            out.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(HELLO.as_bytes()),
+    );
     assert_eq!(o.code, 4);
     assert_eq!(fs::read(&out).unwrap(), b"previous good pdf");
-    let names: Vec<_> = fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let names: Vec<_> = fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     assert_eq!(names.len(), 1, "no temp file left behind: {names:?}");
 }
 
@@ -172,18 +255,43 @@ fn exit_5_when_the_output_cannot_be_written() {
     let opts = base_options().to_string();
 
     let missing = d.path().join("no/such/dir/out.pdf");
-    let o = run(&["render", "--output", missing.to_str().unwrap(), "--options", &opts], Some(HELLO.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--output",
+            missing.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(HELLO.as_bytes()),
+    );
     assert_eq!(o.code, 5, "{}", o.stderr);
     assert!(o.has_code("output_unwritable"));
 
     // The target is an existing directory: the final rename fails, and the temp file is cleaned up.
     let dir_target = d.path().join("target");
     fs::create_dir(&dir_target).unwrap();
-    let o = run(&["render", "--output", dir_target.to_str().unwrap(), "--options", &opts], Some(HELLO.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--output",
+            dir_target.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(HELLO.as_bytes()),
+    );
     assert_eq!(o.code, 5, "{}", o.stderr);
     o.diagnostics();
-    let names: Vec<_> = fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, vec!["target".to_string()], "no temp file left behind");
+    let names: Vec<_> = fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["target".to_string()],
+        "no temp file left behind"
+    );
 }
 
 // ---- diagnostics --------------------------------------------------------------------------------
@@ -193,14 +301,24 @@ fn unknown_and_unsupported_options_warn_and_do_not_fail() {
     let mut opts = base_options();
     opts["colour_mode"] = json!("cmyk");
     opts["dpi"] = json!(150);
-    opts["remote_enabled"] = json!(true);
+    opts["remote_enabled"] = json!(true); // no longer unsupported: it must not warn
     let o = render_html(HELLO, &opts);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(o.is_pdf());
     let diags = o.diagnostics();
-    assert!(diags.iter().any(|d| d["code"] == "unknown_option" && d["option"] == "colour_mode"));
-    let unsupported: Vec<_> = diags.iter().filter(|d| d["code"] == "unsupported_option").map(|d| d["option"].as_str().unwrap()).collect();
-    assert_eq!(unsupported, vec!["dpi", "remote_enabled"], "dpi is reported exactly once");
+    assert!(diags
+        .iter()
+        .any(|d| d["code"] == "unknown_option" && d["option"] == "colour_mode"));
+    let unsupported: Vec<_> = diags
+        .iter()
+        .filter(|d| d["code"] == "unsupported_option")
+        .map(|d| d["option"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        unsupported,
+        vec!["dpi"],
+        "dpi is reported exactly once, remote_enabled not at all"
+    );
 }
 
 #[test]
@@ -210,10 +328,14 @@ fn engine_messages_never_reach_stdout_and_become_engine_warnings() {
     // Blitz 0.3 no longer prints parse errors at all (like a browser), so misnested markup now produces
     // no message; what stays guaranteed is that nothing but the PDF reaches stdout and that any line the
     // engine does print would be reported as an `engine` warning (the capture is unchanged).
-    let html = "<!DOCTYPE html><html><body><p><b>unclosed <i>mixed</b> up</i></p></div></body></html>";
+    let html =
+        "<!DOCTYPE html><html><body><p><b>unclosed <i>mixed</b> up</i></p></div></body></html>";
     let o = render_html(html, &base_options());
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(o.is_pdf(), "stdout must start with the PDF, not engine text");
+    assert!(
+        o.is_pdf(),
+        "stdout must start with the PDF, not engine text"
+    );
     assert!(!String::from_utf8_lossy(&o.stdout).contains("ERROR:"));
     for engine in o.diagnostics().iter().filter(|d| d["code"] == "engine") {
         assert_eq!(engine["level"], "warn");
@@ -229,10 +351,17 @@ fn an_unreadable_linked_stylesheet_does_not_blank_the_page() {
     let html = r#"<html><head><link rel="stylesheet" href="css/app.css"></head><body><p>Texto visivel</p></body></html>"#;
     let o = render_html(html, &json!({}));
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert!(page_texts(&o.stdout)[0].contains("Texto visivel"), "{:?}", page_texts(&o.stdout));
+    assert!(
+        page_texts(&o.stdout)[0].contains("Texto visivel"),
+        "{:?}",
+        page_texts(&o.stdout)
+    );
     let o = render_html(html, &json!({"base_path": fixtures().to_str().unwrap()}));
     assert!(page_texts(&o.stdout)[0].contains("Texto visivel"));
-    let o = render_html(&html.replace("css/app.css", "css/nope.css"), &json!({"base_path": fixtures().to_str().unwrap()}));
+    let o = render_html(
+        &html.replace("css/app.css", "css/nope.css"),
+        &json!({"base_path": fixtures().to_str().unwrap()}),
+    );
     assert!(page_texts(&o.stdout)[0].contains("Texto visivel"));
 }
 
@@ -241,8 +370,15 @@ fn missing_assets_warn_with_the_url_and_exit_0() {
     let html = r#"<html><body><img src="assets/nope.png" width="10" height="10"><div style="background:url(missing/bg.png)"></div></body></html>"#;
     let o = render_html(html, &base_options());
     assert_eq!(o.code, 0, "{}", o.stderr);
-    let diags: Vec<_> = o.diagnostics().into_iter().filter(|d| d["code"] == "asset_not_found").collect();
-    let urls: Vec<_> = diags.iter().map(|d| d["url"].as_str().unwrap().to_string()).collect();
+    let diags: Vec<_> = o
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d["code"] == "asset_not_found")
+        .collect();
+    let urls: Vec<_> = diags
+        .iter()
+        .map(|d| d["url"].as_str().unwrap().to_string())
+        .collect();
     assert_eq!(urls, vec!["assets/nope.png", "missing/bg.png"]);
     assert!(diags.iter().all(|d| d["level"] == "warn"));
 }
@@ -251,7 +387,11 @@ fn missing_assets_warn_with_the_url_and_exit_0() {
 fn images_the_engine_cannot_draw_warn_instead_of_vanishing() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("corrupt.png"), b"not a png at all").unwrap();
-    fs::write(d.path().join("photo.webp"), b"RIFF\x24\x00\x00\x00WEBPVP8 \x18\x00\x00\x00\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00").unwrap();
+    fs::write(
+        d.path().join("photo.webp"),
+        b"RIFF\x24\x00\x00\x00WEBPVP8 \x18\x00\x00\x00\x30\x01\x00\x9d\x01\x2a\x01\x00\x01\x00",
+    )
+    .unwrap();
     let mut header_only = fs::read(fixture("assets/logo.png")).unwrap();
     header_only.truncate(12);
     fs::write(d.path().join("truncated.png"), header_only).unwrap();
@@ -261,15 +401,50 @@ fn images_the_engine_cannot_draw_warn_instead_of_vanishing() {
         <div style="background:url(data:image/png;base64,{})"></div></body></html>"#,
         "bm90IGEgcG5n" // "not a png"
     );
-    let o = render_html(&html, &json!({"base_path": d.path(), "default_fonts": false}));
+    let o = render_html(
+        &html,
+        &json!({"base_path": d.path(), "default_fonts": false}),
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
-    let diags: Vec<_> = o.diagnostics().into_iter().filter(|d| d["code"] == "asset_unsupported_format").collect();
-    let urls: Vec<_> = diags.iter().map(|d| d["url"].as_str().unwrap().to_string()).collect();
-    assert_eq!(urls, vec!["corrupt.png", "photo.webp", "truncated.png", "data:image/png;base64,bm90IGEgcG5n"], "{}", o.stderr);
-    assert!(diags[1]["message"].as_str().unwrap().contains("(found webp)"), "{}", diags[1]);
+    let diags: Vec<_> = o
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d["code"] == "asset_unsupported_format")
+        .collect();
+    let urls: Vec<_> = diags
+        .iter()
+        .map(|d| d["url"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        urls,
+        vec![
+            "corrupt.png",
+            "photo.webp",
+            "truncated.png",
+            "data:image/png;base64,bm90IGEgcG5n"
+        ],
+        "{}",
+        o.stderr
+    );
+    assert!(
+        diags[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("(found webp)"),
+        "{}",
+        diags[1]
+    );
     assert_eq!(image_count(&o.stdout), 1, "the valid PNG is still drawn");
 
-    let o = run(&["render", "--strict", "--options", &json!({"base_path": d.path()}).to_string()], Some(html.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--strict",
+            "--options",
+            &json!({"base_path": d.path()}).to_string(),
+        ],
+        Some(html.as_bytes()),
+    );
     assert_eq!(o.code, 4, "--strict catches them: {}", o.stderr);
 }
 
@@ -277,16 +452,30 @@ fn images_the_engine_cannot_draw_warn_instead_of_vanishing() {
 fn repeated_missing_asset_is_reported_once() {
     let html = r#"<html><body><img src="x.png"><img src="x.png"><img src="x.png"></body></html>"#;
     let o = render_html(html, &base_options());
-    assert_eq!(o.codes().iter().filter(|c| *c == "asset_not_found").count(), 1);
+    assert_eq!(
+        o.codes().iter().filter(|c| *c == "asset_not_found").count(),
+        1
+    );
 }
 
 #[test]
-fn remote_assets_are_skipped_with_a_warning_even_when_enabled() {
+fn remote_assets_are_skipped_with_a_warning_when_disabled() {
     let html = r#"<html><body><img src="https://example.com/a.png"><div style="background:url(//cdn.example.com/b.png)"></div></body></html>"#;
-    let o = render_html(html, &json!({"remote_enabled": true, "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]}));
+    let o = render_html(
+        html,
+        &json!({"remote_enabled": false, "fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()]}),
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
-    let urls: Vec<_> = o.diagnostics().into_iter().filter(|d| d["code"] == "remote_asset_skipped").map(|d| d["url"].as_str().unwrap().to_string()).collect();
-    assert_eq!(urls, vec!["https://example.com/a.png", "//cdn.example.com/b.png"]);
+    let urls: Vec<_> = o
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d["code"] == "remote_asset_skipped")
+        .map(|d| d["url"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        urls,
+        vec!["https://example.com/a.png", "//cdn.example.com/b.png"]
+    );
     assert_eq!(image_count(&o.stdout), 0);
 }
 
@@ -299,13 +488,32 @@ fn strict_turns_asset_warnings_into_exit_4_and_writes_nothing() {
     let opts = base_options().to_string();
     let html = r#"<html><body><img src="assets/nope.png"></body></html>"#;
 
-    let o = run(&["render", "--strict", "--output", out.to_str().unwrap(), "--options", &opts], Some(html.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--strict",
+            "--output",
+            out.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(html.as_bytes()),
+    );
     assert_eq!(o.code, 4, "{}", o.stderr);
     assert!(o.has_code("asset_not_found") && o.has_code("strict_violation"));
     assert!(!out.exists());
 
     // The same document without --strict renders.
-    let o = run(&["render", "--output", out.to_str().unwrap(), "--options", &opts], Some(html.as_bytes()));
+    let o = run(
+        &[
+            "render",
+            "--output",
+            out.to_str().unwrap(),
+            "--options",
+            &opts,
+        ],
+        Some(html.as_bytes()),
+    );
     assert_eq!(o.code, 0);
     assert!(out.exists());
 }
@@ -314,10 +522,17 @@ fn strict_turns_asset_warnings_into_exit_4_and_writes_nothing() {
 fn strict_ignores_non_asset_warnings() {
     let mut opts = base_options();
     opts["colour_mode"] = json!(1);
-    opts["remote_enabled"] = json!(true);
+    opts["remote_enabled"] = json!(false);
     let html = r#"<html><body><img src="https://example.com/a.png"><p>x</p></body></html>"#;
-    let o = run(&["render", "--strict", "--options", &opts.to_string()], Some(html.as_bytes()));
-    assert_eq!(o.code, 0, "unknown_option, unsupported_option and remote_asset_skipped are not asset_* codes: {}", o.stderr);
+    let o = run(
+        &["render", "--strict", "--options", &opts.to_string()],
+        Some(html.as_bytes()),
+    );
+    assert_eq!(
+        o.code, 0,
+        "unknown_option and remote_asset_skipped are not asset_* codes: {}",
+        o.stderr
+    );
 }
 
 #[test]
@@ -328,7 +543,10 @@ fn strict_also_fails_on_files_outside_the_chroot() {
     fs::copy(fixture("assets/logo.png"), d.path().join("secret.png")).unwrap();
     let html = r#"<html><body><img src="../secret.png" width="10" height="10"></body></html>"#;
     let opts = json!({"base_path": base.to_str().unwrap()}).to_string();
-    let o = run(&["render", "--strict", "--options", &opts], Some(html.as_bytes()));
+    let o = run(
+        &["render", "--strict", "--options", &opts],
+        Some(html.as_bytes()),
+    );
     assert_eq!(o.code, 4);
     assert!(o.has_code("asset_outside_chroot"));
 }
@@ -351,11 +569,16 @@ fn traversal_and_symlink_escapes_are_refused_and_extra_chroot_allows() {
     let o = run(&["render", "--options", &opts], Some(html.as_bytes()));
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(image_count(&o.stdout), 0);
-    let outside_count = o.codes().iter().filter(|c| *c == "asset_outside_chroot").count();
+    let outside_count = o
+        .codes()
+        .iter()
+        .filter(|c| *c == "asset_outside_chroot")
+        .count();
     assert_eq!(outside_count, if cfg!(unix) { 2 } else { 1 });
 
     // Allowing the directory makes both resolve.
-    let opts = json!({"base_path": base.to_str().unwrap(), "chroot": [outside.to_str().unwrap()]}).to_string();
+    let opts = json!({"base_path": base.to_str().unwrap(), "chroot": [outside.to_str().unwrap()]})
+        .to_string();
     let o = run(&["render", "--options", &opts], Some(html.as_bytes()));
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(!o.has_code("asset_outside_chroot"), "{}", o.stderr);
@@ -382,8 +605,14 @@ fn paper_and_orientation() {
     assert_eq!(size(json!({"paper":"a3"})), (842.0, 1191.0));
     assert_eq!(size(json!({"paper":"a5"})), (420.0, 595.0));
     assert_eq!(size(json!({"paper":[300,500]})), (300.0, 500.0));
-    assert_eq!(size(json!({"paper":"a4","orientation":"landscape"})), (842.0, 595.0));
-    assert_eq!(size(json!({"paper":[300,500],"orientation":"landscape"})), (500.0, 300.0));
+    assert_eq!(
+        size(json!({"paper":"a4","orientation":"landscape"})),
+        (842.0, 595.0)
+    );
+    assert_eq!(
+        size(json!({"paper":[300,500],"orientation":"landscape"})),
+        (500.0, 300.0)
+    );
     assert_eq!(size(json!({"orientation":"portrait"})), (595.0, 842.0));
 }
 
@@ -396,10 +625,16 @@ fn margin_moves_the_content() {
         let content = lopdf::content::Content::decode(&doc.get_page_content(id)).unwrap();
         for op in content.operations {
             if op.operator == "Tm" && op.operands.len() == 6 {
-                return (op.operands[4].as_float().unwrap(), op.operands[5].as_float().unwrap());
+                return (
+                    op.operands[4].as_float().unwrap(),
+                    op.operands[5].as_float().unwrap(),
+                );
             }
             if op.operator == "Td" && op.operands.len() == 2 {
-                return (op.operands[0].as_float().unwrap(), op.operands[1].as_float().unwrap());
+                return (
+                    op.operands[0].as_float().unwrap(),
+                    op.operands[1].as_float().unwrap(),
+                );
             }
         }
         panic!("no text positioning operator found");
@@ -410,8 +645,14 @@ fn margin_moves_the_content() {
     b["margin"] = json!("30mm 40mm");
     let (ax, ay) = first_text_origin(&render_html(HELLO, &a).stdout);
     let (bx, by) = first_text_origin(&render_html(HELLO, &b).stdout);
-    assert!(bx - ax > 60.0, "left margin grew by ~30mm = 85pt: {ax} -> {bx}");
-    assert!((by - ay).abs() > 40.0, "top margin grew by ~20mm = 57pt: {ay} -> {by}");
+    assert!(
+        bx - ax > 60.0,
+        "left margin grew by ~30mm = 85pt: {ax} -> {bx}"
+    );
+    assert!(
+        (by - ay).abs() > 40.0,
+        "top margin grew by ~20mm = 57pt: {ay} -> {by}"
+    );
 }
 
 #[test]
@@ -437,34 +678,65 @@ fn default_font_applies_when_the_document_sets_none_and_loses_to_the_document() 
     // Pacifico is the only font registered; without a default font the document has nothing to use.
     let opts_no_default = json!({"fonts": [fixture("assets/Pacifico-Regular.ttf").to_str().unwrap()], "default_fonts": false});
     let o = render_html("<html><body><p>Texto</p></body></html>", &opts_no_default);
-    assert!(base_font_names(&o.stdout).is_empty(), "no font-family and no default_font: nothing matches the registered font");
+    assert!(
+        base_font_names(&o.stdout).is_empty(),
+        "no font-family and no default_font: nothing matches the registered font"
+    );
 
     let o = render_html("<html><body><p>Texto</p></body></html>", &base_options());
-    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("Pacifico-Regular")));
+    assert!(base_font_names(&o.stdout)
+        .iter()
+        .any(|n| n.ends_with("Pacifico-Regular")));
     assert!(page_texts(&o.stdout)[0].contains("Texto"));
 
     // A document-level `html { font-family }` wins over the default: asking for a family that is not
     // registered leaves no usable font, which proves the default was not applied on top of it.
     let mut opts = base_options();
     opts["default_font"] = json!("Pacifico");
-    let o = render_html(r#"<html><head><style>html{font-family:"Nonexistent"}</style></head><body><p>Texto</p></body></html>"#, &opts);
-    assert!(base_font_names(&o.stdout).is_empty(), "{:?}", base_font_names(&o.stdout));
+    let o = render_html(
+        r#"<html><head><style>html{font-family:"Nonexistent"}</style></head><body><p>Texto</p></body></html>"#,
+        &opts,
+    );
+    assert!(
+        base_font_names(&o.stdout).is_empty(),
+        "{:?}",
+        base_font_names(&o.stdout)
+    );
 }
 
+// Linux only: elsewhere the engine finds system fonts itself (CoreText on macOS) and the scan, with
+// HTMLPDF_SYSTEM_FONT_DIRS, is not used.
+#[cfg(target_os = "linux")]
 #[test]
 fn system_fonts_scans_the_font_directories_itself() {
     // The static binary cannot use fontconfig (it is dlopen-ed), so `system_fonts` walks the font
     // directories and registers what it finds. HTMLPDF_SYSTEM_FONT_DIRS points it at the fixtures.
-    let opts = json!({"system_fonts": true, "default_font": "Pacifico", "default_fonts": false}).to_string();
+    let opts = json!({"system_fonts": true, "default_font": "Pacifico", "default_fonts": false})
+        .to_string();
     let dirs = fixture("assets");
-    let o = run_env(&["render", "--options", &opts], Some(b"<html><body><p>Fonte do sistema</p></body></html>"), &[("HTMLPDF_SYSTEM_FONT_DIRS", dirs.to_str().unwrap())]);
+    let o = run_env(
+        &["render", "--options", &opts],
+        Some(b"<html><body><p>Fonte do sistema</p></body></html>"),
+        &[("HTMLPDF_SYSTEM_FONT_DIRS", dirs.to_str().unwrap())],
+    );
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(!o.has_code("no_fonts"));
-    assert!(base_font_names(&o.stdout).iter().any(|n| n.ends_with("Pacifico-Regular")));
+    assert!(base_font_names(&o.stdout)
+        .iter()
+        .any(|n| n.ends_with("Pacifico-Regular")));
 
     let empty = tempfile::tempdir().unwrap();
-    let o = run_env(&["render", "--options", &opts], Some(b"<html><body><p>x</p></body></html>"), &[("HTMLPDF_SYSTEM_FONT_DIRS", empty.path().to_str().unwrap())]);
+    let o = run_env(
+        &["render", "--options", &opts],
+        Some(b"<html><body><p>x</p></body></html>"),
+        &[("HTMLPDF_SYSTEM_FONT_DIRS", empty.path().to_str().unwrap())],
+    );
     assert_eq!(o.code, 0);
-    let w = o.find("no_fonts").expect("warned that nothing can draw text");
-    assert!(w["message"].as_str().unwrap().contains("system font directories"));
+    let w = o
+        .find("no_fonts")
+        .expect("warned that nothing can draw text");
+    assert!(w["message"]
+        .as_str()
+        .unwrap()
+        .contains("system font directories"));
 }
