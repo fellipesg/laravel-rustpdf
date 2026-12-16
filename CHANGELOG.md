@@ -2,6 +2,16 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Fixed
+
+- The `remote_asset_skipped` warning said remote assets were "not supported yet and are never fetched", which has been wrong since 0.6.0. It now reads `<url>: not fetched, remote assets are off (set remote_enabled to fetch them)`. The code is unchanged. `SECURITY.md` no longer claims the binary never fetches remote URLs.
+
+### Docs
+
+- The README requirements no longer say macOS binaries "come with the next release": 0.6.0 ships them.
+
 ## 0.6.0 — 2026-12-16
 
 Remote assets, `rustpdf:try` and downloadable binaries. `htmlpdf` 0.6.0 (the binary changed: image tag `0.6`).
