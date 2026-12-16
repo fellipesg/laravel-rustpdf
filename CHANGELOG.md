@@ -2,7 +2,7 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## 0.6.0 — YYYY-MM-DD
+## 0.6.0 — 2026-12-16
 
 Remote assets, `rustpdf:try` and downloadable binaries. `htmlpdf` 0.6.0 (the binary changed: image tag `0.6`).
 
