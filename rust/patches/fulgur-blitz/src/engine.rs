@@ -92,6 +92,13 @@ pub fn set_leak_documents(leak: bool) {
     LEAK_DOCUMENTS.store(leak, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Size and place text lines like dompdf 3.1.4 instead of like a browser (see
+/// `blitz_dom::set_dompdf_line_height`): a line is `1.1 * factor` times the font's line height and
+/// the baseline sits at 0.8 of the line box. Process-wide, default off.
+pub fn set_dompdf_line_height(on: bool) {
+    blitz_dom::set_dompdf_line_height(on);
+}
+
 impl Engine {
     pub fn builder() -> EngineBuilder {
         EngineBuilder {

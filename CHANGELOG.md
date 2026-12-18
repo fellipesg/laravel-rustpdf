@@ -2,6 +2,22 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Added
+
+- `line_height` option (`"css"`, the default of the binary, or `"dompdf"`). `"dompdf"` sizes text lines like dompdf 3.1.4: a line is `line-height / font-size * fontHeight` tall (`fontHeight` = ascent + descent of the font times 1.1, `normal` = 1.2 times the font size) and the text sits on a baseline 0.8 of the line box below its top, so 9pt DejaVu Sans lines are 13.83pt apart (the browser model: 10.5pt) and an items table has dompdf's row heights (within 1px for the same font). The Laravel package sends `dompdf` by default (`config('rustpdf.options.line_height')`, `RUSTPDF_LINE_HEIGHT`, `->lineHeight('css')` to go back). Engine patches `blitz-dom 0009-dompdf-line-height` and `fulgur-blitz 0011-cell-valign-and-dompdf-line-height`.
+
+### Fixed
+
+- Text extraction no longer loses the rest of a line after the glyphs for `(` and `)` of the font subset (glyph numbers 40 and 41, found in any text with more than 40 distinct characters) meet in one PDF string: smalot/pdfparser ended the string at the first `)`. Every parenthesis in a glyph string is now escaped (krilla patch `0002-escape-parens`); the pages look the same.
+
+- Text with `letter-spacing` can be extracted again: PDF readers that treat a large negative `TJ` number as a space (smalot/pdfparser, so anything that searches or parses the PDF in PHP) returned "V E R E D I T O" for `letter-spacing: 2px` text, because the engine's PDF writer (krilla) wrote the spacing as a gap after every glyph. The spacing is now the PDF character spacing operator (`Tc`) and the `TJ` array only keeps kerning and `word-spacing`; the page looks exactly the same (pixel-identical renders), and pdftotext was already fine. krilla is now vendored in `rust/patches/krilla` (one patch, `series/krilla/0001-char-spacing.patch`), like `blitz-dom` and `fulgur-blitz`.
+
+- A table cell's `vertical-align` is honoured for text: `td` / `th` take `middle` from the row group like in browsers and dompdf, `top` and `bottom` work too (a one-line quantity next to a two-line item name used to sit at the top). Blitz already moved the line boxes of the cell (`align-content`); fulgur-blitz never drew that offset. Engine patch `0011-cell-valign-and-dompdf-line-height`; `baseline` is laid out like `top`.
+
+- `border: 2px dashed` and `dotted` on a small box with `border-radius` no longer render as one or two short dashes (a 10px "provenance dot" looked like a chevron): dashed and dotted borders are now drawn the way dompdf 3.1.4 does, one side at a time with the pattern fitted to the side (an odd number of dashes, so the corners are filled and the pattern is symmetric; dots touch both ends) and a half arc at each rounded corner, so a small ring comes out whole. A small dashed square without a radius no longer starts its dashes at a corner. Solid, double and 3D borders are unchanged. Engine patch `0010-fitted-dashes`.
+
 ## 0.6.1 — 2026-12-16
 
 Fixes: the remote_asset_skipped text, rustpdf:try with a file and laravel-dompdf, the macOS quarantine docs. `htmlpdf` 0.6.1 (the binary changed: image tag `0.6`).

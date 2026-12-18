@@ -239,6 +239,8 @@ pub fn render_pdf(
         )));
     }
 
+    // A process-wide switch of the engine, set for every document (a batch worker renders many).
+    fulgur_blitz::engine::set_dompdf_line_height(opts.dompdf_line_height);
     let engine = render::build_engine(opts, bundle, policy.base.as_deref());
     let pdf = render::render(&engine, &html)?;
 

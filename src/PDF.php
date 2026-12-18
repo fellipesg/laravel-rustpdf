@@ -94,6 +94,15 @@ class PDF
         return $this->setOptions(['collapse_adjacent_breaks' => $collapse]);
     }
 
+    /**
+     * 'dompdf' (the package default, see config/rustpdf.php) sizes and places text lines like
+     * dompdf 3.1.4; 'css' is the browser's model.
+     */
+    public function lineHeight(string $mode = 'dompdf'): static
+    {
+        return $this->setOptions(['line_height' => $mode]);
+    }
+
     public function loadHTML(string $string, ?string $encoding = null): static
     {
         if ($encoding !== null && strcasecmp($encoding, 'UTF-8') !== 0) {

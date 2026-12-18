@@ -953,9 +953,10 @@ fn shape_paragraph_glyph_runs(
         }
 
         let line_height = metrics.line_height.as_px().in_pt();
+        let baseline = metrics.baseline + inline_root::dompdf_baseline_shift(&metrics);
         shaped_lines.push(ShapedLine {
             height: line_height,
-            baseline: metrics.baseline.as_px().in_pt(),
+            baseline: baseline.as_px().in_pt(),
             items,
         });
     }

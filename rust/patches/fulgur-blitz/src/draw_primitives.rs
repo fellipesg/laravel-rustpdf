@@ -1351,33 +1351,71 @@ fn border_3d_colors(
     }
 }
 
-/// Apply border-style dash settings to a stroke.
+/// dompdf's `dashPattern`: the dash array and cap for a dashed or dotted line of `length`,
+/// fitted so the pattern is symmetric along the line. `None` for other styles.
+///
+/// * dashed: dash = gap = `s`, `s` = `length / r` with `r` the odd count nearest to
+///   `length / (3 * width)`, so both ends of the line start and end with a dash;
+/// * dotted: dots (zero-length dashes with round caps) every `s`, `s` fitted to
+///   `length - width` so the first and last dot touch the ends.
+fn fitted_dash_pattern(
+    style: BorderStyleValue,
+    width: f32,
+    length: f32,
+) -> Option<(Vec<f32>, krilla::paint::LineCap)> {
+    match style {
+        BorderStyleValue::Dashed => {
+            let w = 3.0 * width;
+            let s = if length < w {
+                w
+            } else {
+                let mut r = (length / w).round();
+                if r % 2.0 == 0.0 {
+                    r += 1.0;
+                }
+                length / r
+            };
+            Some((vec![s], krilla::paint::LineCap::Butt))
+        }
+        BorderStyleValue::Dotted => {
+            let gap = if width <= 1.0 { 2.0 } else { 1.0 };
+            let w = (gap + 1.0) * width;
+            let s = if length < w {
+                w
+            } else {
+                let l = length - width;
+                let r = (l / w).round().max(1.0);
+                l / r
+            };
+            Some((vec![0.0, s], krilla::paint::LineCap::Round))
+        }
+        _ => None,
+    }
+}
+
+/// Dashed and dotted sides are drawn one side at a time with a pattern fitted to the side.
+fn is_fitted_style(style: BorderStyleValue) -> bool {
+    matches!(style, BorderStyleValue::Dashed | BorderStyleValue::Dotted)
+}
+
+/// Apply border-style dash settings to a stroke of the given line `length`.
 fn apply_border_style(
     stroke: krilla::paint::Stroke,
     style: BorderStyleValue,
     width: f32,
+    length: f32,
 ) -> Option<krilla::paint::Stroke> {
     match style {
         BorderStyleValue::None => None,
         BorderStyleValue::Solid => Some(stroke),
-        BorderStyleValue::Dashed => {
-            let dash_len = width * 3.0;
+        BorderStyleValue::Dashed | BorderStyleValue::Dotted => {
+            let (array, line_cap) = fitted_dash_pattern(style, width, length)?;
             Some(krilla::paint::Stroke {
-                dash: Some(krilla::paint::StrokeDash {
-                    array: vec![dash_len, dash_len],
-                    offset: 0.0,
-                }),
+                line_cap,
+                dash: Some(krilla::paint::StrokeDash { array, offset: 0.0 }),
                 ..stroke
             })
         }
-        BorderStyleValue::Dotted => Some(krilla::paint::Stroke {
-            line_cap: krilla::paint::LineCap::Round,
-            dash: Some(krilla::paint::StrokeDash {
-                array: vec![0.0, width * 2.0],
-                offset: 0.0,
-            }),
-            ..stroke
-        }),
         // NOTE: `Double` here is the solid-stroke fallback used by
         // draw_border_line / draw_block_border when width < 3 (CSS Backgrounds L3).
         // Returning `None` for Double would silently break that fallback.
@@ -1386,6 +1424,173 @@ fn apply_border_style(
         | BorderStyleValue::Ridge
         | BorderStyleValue::Inset
         | BorderStyleValue::Outset => Some(stroke), // handled specially at call site
+    }
+}
+
+/// Point on an ellipse arc centred at `(cx, cy)` with radii `(rx, ry)`, `deg` degrees counter-
+/// clockwise from +x as seen on the page (y points down in the canvas, so `y` is subtracted).
+fn arc_point(cx: f32, cy: f32, rx: f32, ry: f32, deg: f32) -> (f32, f32) {
+    let t = deg.to_radians();
+    (cx + rx * t.cos(), cy - ry * t.sin())
+}
+
+/// Stroke an elliptical arc from `from_deg` to `to_deg` (either direction, at most 90 degrees
+/// per call) as one cubic Bezier.
+#[allow(clippy::too_many_arguments)]
+fn stroke_arc(
+    canvas: &mut Canvas<'_, '_>,
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    from_deg: f32,
+    to_deg: f32,
+    stroke: krilla::paint::Stroke,
+) {
+    let (x0, y0) = arc_point(cx, cy, rx, ry, from_deg);
+    let (x3, y3) = arc_point(cx, cy, rx, ry, to_deg);
+    let a0 = from_deg.to_radians();
+    let a1 = to_deg.to_radians();
+    let k = 4.0 / 3.0 * ((a1 - a0) / 4.0).tan();
+    // Tangent of the (cx + rx cos t, cy - ry sin t) parametrisation.
+    let x1 = x0 - k * rx * a0.sin();
+    let y1 = y0 - k * ry * a0.cos();
+    let x2 = x3 + k * rx * a1.sin();
+    let y2 = y3 + k * ry * a1.cos();
+    let mut pb = krilla::geom::PathBuilder::new();
+    pb.move_to(x0, y0);
+    pb.cubic_to(x1, y1, x2, y2, x3, y3);
+    if let Some(path) = pb.finish() {
+        canvas.surface.set_stroke(Some(stroke));
+        canvas.surface.draw_path(&path);
+    }
+}
+
+/// Draw one dashed or dotted border side the way dompdf's `_border_line` does: a straight
+/// line between the two corner arcs plus a 45 degree half arc at each end. The pattern is
+/// fitted to the straight length (`length - r1 - r2`) and restarts at every sub-path, so an
+/// arc shorter than one dash comes out solid and a small ring stays whole. `side` is
+/// 0 top, 1 right, 2 bottom, 3 left. Without a radius the line spans the whole side, so the
+/// corners are filled and the pattern is symmetric.
+#[allow(clippy::too_many_arguments)]
+fn draw_fitted_side(
+    canvas: &mut Canvas<'_, '_>,
+    side: usize,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    widths: [f32; 4],
+    radii: &[[f32; 2]; 4],
+    style: BorderStyleValue,
+    color: &[u8; 4],
+) {
+    let width = widths[side];
+    // Same proportional scale-down of overlapping radii as `append_rounded_rect_subpath`.
+    let scale = |a: f32, b: f32, edge: f32| -> f32 {
+        let sum = a + b;
+        if sum > edge && sum > 0.0 { edge / sum } else { 1.0 }
+    };
+    let f = scale(radii[0][0], radii[1][0], w)
+        .min(scale(radii[1][1], radii[2][1], h))
+        .min(scale(radii[2][0], radii[3][0], w))
+        .min(scale(radii[3][1], radii[0][1], h));
+    let r = radii.map(|[rx, ry]| [rx * f, ry * f]);
+
+    let horizontal = side == 0 || side == 2;
+    let length = if horizontal { w } else { h };
+    // Corner radii at the start and end of this side (start = left / top).
+    let (c1, c2) = match side {
+        0 => (r[0], r[1]),
+        1 => (r[1], r[2]),
+        2 => (r[3], r[2]),
+        _ => (r[0], r[3]),
+    };
+    // Radius along the side's direction.
+    let (r1, r2) = if horizontal { (c1[0], c2[0]) } else { (c1[1], c2[1]) };
+    let line_len = length - r1 - r2;
+    let Some((pattern, cap)) = fitted_dash_pattern(style, width, line_len) else {
+        return;
+    };
+    let round = matches!(cap, krilla::paint::LineCap::Round);
+    let half = width / 2.0;
+    let stroke = krilla::paint::Stroke {
+        paint: krilla::color::rgb::Color::new(color[0], color[1], color[2]).into(),
+        width,
+        opacity: alpha_to_opacity(color[3]),
+        line_cap: cap,
+        dash: Some(krilla::paint::StrokeDash { array: pattern, offset: 0.0 }),
+        ..Default::default()
+    };
+
+    // Arc radii on the centre line of the border, and dompdf's small overlap / round-cap trim.
+    let arc_radii = |c: [f32; 2]| [(c[0] - half).max(0.0), (c[1] - half).max(0.0)];
+    let trim = |c: [f32; 2]| -> f32 {
+        let a = arc_radii(c);
+        let ar = if horizontal { a[0] } else { a[1] };
+        let mut adj = ar / 80.0;
+        if round && ar > 0.0 {
+            adj -= (half / ar).min(1.0).asin().to_degrees();
+        }
+        adj
+    };
+    let (a1, a2) = (arc_radii(c1), arc_radii(c2));
+    let (adj1, adj2) = (trim(c1), trim(c2));
+    let dl = if round { half } else { 0.0 };
+    let has_arc = |a: [f32; 2], adj: f32| a[0] > 0.0 && a[1] > 0.0 && adj > -22.5;
+
+    // Arc centres are the outer-radius centres; angles are the half of each corner arc that
+    // belongs to this side, walked in the direction of the side (left to right, top to bottom).
+    let (bx, by) = (x + w, y + h);
+    match side {
+        0 => {
+            if has_arc(a1, adj1) {
+                stroke_arc(canvas, x + c1[0], y + c1[1], a1[0], a1[1], 135.0 + adj1, 90.0 - adj1, stroke.clone());
+            }
+            if line_len > 0.0 {
+                let yy = y + half;
+                stroke_line(canvas, x + dl + r1, yy, x + dl + length - r2, yy, stroke.clone());
+            }
+            if has_arc(a2, adj2) {
+                stroke_arc(canvas, bx - c2[0], y + c2[1], a2[0], a2[1], 90.0 + adj2, 45.0 - adj2, stroke);
+            }
+        }
+        1 => {
+            if has_arc(a1, adj1) {
+                stroke_arc(canvas, bx - c1[0], y + c1[1], a1[0], a1[1], 45.0 + adj1, 0.0 - adj1, stroke.clone());
+            }
+            if line_len > 0.0 {
+                let xx = bx - half;
+                stroke_line(canvas, xx, y + dl + r1, xx, y + dl + length - r2, stroke.clone());
+            }
+            if has_arc(a2, adj2) {
+                stroke_arc(canvas, bx - c2[0], by - c2[1], a2[0], a2[1], 0.0 + adj2, -45.0 - adj2, stroke);
+            }
+        }
+        2 => {
+            if has_arc(a1, adj1) {
+                stroke_arc(canvas, x + c1[0], by - c1[1], a1[0], a1[1], 225.0 - adj1, 270.0 + adj1, stroke.clone());
+            }
+            if line_len > 0.0 {
+                let yy = by - half;
+                stroke_line(canvas, x + dl + r1, yy, x + dl + length - r2, yy, stroke.clone());
+            }
+            if has_arc(a2, adj2) {
+                stroke_arc(canvas, bx - c2[0], by - c2[1], a2[0], a2[1], 270.0 - adj2, 315.0 + adj2, stroke);
+            }
+        }
+        _ => {
+            if has_arc(a1, adj1) {
+                stroke_arc(canvas, x + c1[0], y + c1[1], a1[0], a1[1], 135.0 - adj1, 180.0 + adj1, stroke.clone());
+            }
+            if line_len > 0.0 {
+                let xx = x + half;
+                stroke_line(canvas, xx, y + dl + r1, xx, y + dl + length - r2, stroke.clone());
+            }
+            if has_arc(a2, adj2) {
+                stroke_arc(canvas, x + c2[0], by - c2[1], a2[0], a2[1], 180.0 - adj2, 225.0 + adj2, stroke);
+            }
+        }
     }
 }
 
@@ -1539,7 +1744,8 @@ fn draw_border_line(
         }
         _ => {
             let base = colored_stroke(base_color, width, opacity);
-            if let Some(styled) = apply_border_style(base, style, width) {
+            let length = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
+            if let Some(styled) = apply_border_style(base, style, width, length) {
                 stroke_line(canvas, x1, y1, x2, y2, styled);
             }
         }
@@ -1568,7 +1774,13 @@ pub(crate) fn draw_block_border(
 
     let uniform_width = bt == br && br == bb && bb == bl;
     let uniform_style = st == sr && sr == sb && sb == sl;
-    if style.has_radius() && uniform_width && uniform_style && uniform_color && st != BorderStyleValue::None {
+    if style.has_radius()
+        && uniform_width
+        && uniform_style
+        && uniform_color
+        && st != BorderStyleValue::None
+        && !is_fitted_style(st)
+    {
         let inset = bt / 2.0;
         let inset_radii = style.border_radii.map(|[rx, ry]| {
             [
@@ -1589,7 +1801,7 @@ pub(crate) fn draw_block_border(
                 opacity: alpha_to_opacity(bc[3]),
                 ..Default::default()
             };
-            if let Some(styled) = apply_border_style(base, st, bt) {
+            if let Some(styled) = apply_border_style(base, st, bt, 0.0) {
                 canvas.surface.set_fill(None);
                 canvas.surface.set_stroke(Some(styled));
                 canvas.surface.draw_path(&path);
@@ -1615,13 +1827,32 @@ pub(crate) fn draw_block_border(
             stroke_inset_rect(canvas, x, y, w, h, bt - thin_w / 2.0, stroke_thin);
         } else {
             let base = colored_stroke(bc, bt, opacity);
-            if let Some(styled) = apply_border_style(base, st, bt) {
+            if let Some(styled) = apply_border_style(base, st, bt, 0.0) {
                 stroke_inset_rect(canvas, x, y, w, h, bt / 2.0, styled);
             }
         }
         canvas.surface.set_stroke(None);
     } else {
         canvas.surface.set_fill(None);
+
+        // Dashed and dotted sides follow dompdf: pattern fitted per side, corner arcs when
+        // the box has a radius. The other sides keep the straight-line path below.
+        let radii = style.border_radii.map(|[rx, ry]| [rx.to_f32(), ry.to_f32()]);
+        let mut fitted = |side: usize, s: BorderStyleValue, wd: f32, c: &[u8; 4]| {
+            if is_fitted_style(s) && wd > 0.0 {
+                draw_fitted_side(canvas, side, x, y, w, h, [bt, br, bb, bl], &radii, s, c);
+            }
+        };
+        fitted(0, st, bt, &ct);
+        fitted(1, sr, br, &cr);
+        fitted(2, sb, bb, &cb);
+        fitted(3, sl, bl, &cl);
+        let (st, sr, sb, sl) = (
+            if is_fitted_style(st) { BorderStyleValue::None } else { st },
+            if is_fitted_style(sr) { BorderStyleValue::None } else { sr },
+            if is_fitted_style(sb) { BorderStyleValue::None } else { sb },
+            if is_fitted_style(sl) { BorderStyleValue::None } else { sl },
+        );
 
         // top: normal=(0,+half) points down=inward, so outward_sign=-1
         draw_border_line(
@@ -2757,22 +2988,35 @@ mod dp_unit_tests {
     // ── apply_border_style (private) ────────────────────────
 
     #[test]
-    fn apply_border_style_dashed_sets_dash_array() {
+    fn apply_border_style_dashed_fits_the_dash_to_the_length() {
         let stroke = krilla::paint::Stroke::default();
-        let result = apply_border_style(stroke, BorderStyleValue::Dashed, 4.0);
+        // width 4 -> base dash 12; length 100 -> round(100/12) = 8, even -> 9 -> s = 100/9.
+        let result = apply_border_style(stroke, BorderStyleValue::Dashed, 4.0, 100.0);
         let s = result.expect("Dashed returns Some");
+        assert!(matches!(s.line_cap, krilla::paint::LineCap::Butt));
         let dash = s.dash.expect("Dashed must set a dash pattern");
-        assert_eq!(dash.array.len(), 2);
-        // dash_len = width * 3.0 = 12.0
-        assert!((dash.array[0] - 12.0).abs() < 1e-4, "on={}", dash.array[0]);
-        assert!((dash.array[1] - 12.0).abs() < 1e-4, "off={}", dash.array[1]);
+        assert_eq!(dash.array.len(), 1);
+        assert!((dash.array[0] - 100.0 / 9.0).abs() < 1e-4, "s={}", dash.array[0]);
         assert!((dash.offset - 0.0).abs() < 1e-4);
     }
 
     #[test]
-    fn apply_border_style_dotted_sets_round_cap_and_dot_gap() {
+    fn dashed_pattern_has_an_odd_count_and_a_floor_for_short_lines() {
+        for len in [12.0_f32, 30.0, 47.0, 100.0, 333.0] {
+            let (arr, _) = fitted_dash_pattern(BorderStyleValue::Dashed, 2.0, len).unwrap();
+            let n = len / arr[0];
+            assert!((n - n.round()).abs() < 1e-3 && (n.round() as i32) % 2 == 1, "len={len} n={n}");
+        }
+        // shorter than one base dash (3 * width): the dash is the base dash, the line is solid.
+        let (arr, _) = fitted_dash_pattern(BorderStyleValue::Dashed, 2.0, 3.0).unwrap();
+        assert!((arr[0] - 6.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn apply_border_style_dotted_sets_round_cap_and_fitted_gap() {
         let stroke = krilla::paint::Stroke::default();
-        let result = apply_border_style(stroke, BorderStyleValue::Dotted, 4.0);
+        // width 4 -> w = 8; length 100 -> l = 96, r = 12, s = 8.
+        let result = apply_border_style(stroke, BorderStyleValue::Dotted, 4.0, 100.0);
         let s = result.expect("Dotted returns Some");
         assert!(
             matches!(s.line_cap, krilla::paint::LineCap::Round),
@@ -2780,9 +3024,29 @@ mod dp_unit_tests {
         );
         let dash = s.dash.expect("Dotted must set a dash pattern");
         assert_eq!(dash.array.len(), 2);
-        // dot = 0.0, gap = width * 2.0 = 8.0
         assert!((dash.array[0] - 0.0).abs() < 1e-4, "dot={}", dash.array[0]);
         assert!((dash.array[1] - 8.0).abs() < 1e-4, "gap={}", dash.array[1]);
+        // A 1px dotted border leaves a gap of two widths (w = 3).
+        let (arr, _) = fitted_dash_pattern(BorderStyleValue::Dotted, 1.0, 31.0).unwrap();
+        assert!((arr[1] - 3.0).abs() < 1e-4, "s={}", arr[1]);
+    }
+
+    #[test]
+    fn dashed_and_dotted_boxes_with_and_without_radius_draw_without_panicking() {
+        for st in [BorderStyleValue::Dashed, BorderStyleValue::Dotted] {
+            for radius in [0.0_f32, 5.0, 40.0] {
+                for (w, h) in [(10.0_f32, 10.0_f32), (80.0, 30.0), (0.0, 0.0)] {
+                    let style = BlockStyle {
+                        border_color: [0, 0, 0, 255],
+                        border_widths: [2.0, 2.0, 2.0, 2.0].map(|v| v.as_pt()),
+                        border_styles: [st; 4],
+                        border_radii: [[radius.as_pt(), radius.as_pt()]; 4],
+                        ..Default::default()
+                    };
+                    with_canvas_smoke(|canvas| draw_block_border(canvas, &style, 0.0, 0.0, w, h));
+                }
+            }
+        }
     }
 
     // ── colored_stroke (pub(crate)) ─────────────────────────
@@ -3005,7 +3269,7 @@ mod dp_unit_tests {
         // reached — this direct call covers the `None => None` arm.
         let stroke = krilla::paint::Stroke::default();
         assert!(
-            apply_border_style(stroke, BorderStyleValue::None, 4.0).is_none(),
+            apply_border_style(stroke, BorderStyleValue::None, 4.0, 10.0).is_none(),
             "None border style must produce no stroke"
         );
     }
@@ -3013,7 +3277,7 @@ mod dp_unit_tests {
     #[test]
     fn apply_border_style_solid_returns_stroke_unchanged() {
         let stroke = krilla::paint::Stroke::default();
-        let result = apply_border_style(stroke.clone(), BorderStyleValue::Solid, 4.0);
+        let result = apply_border_style(stroke.clone(), BorderStyleValue::Solid, 4.0, 10.0);
         let returned = result.expect("Solid returns Some");
         assert!((returned.width - stroke.width).abs() < 1e-6);
         assert!(returned.dash.is_none());
@@ -3034,7 +3298,7 @@ mod dp_unit_tests {
             BorderStyleValue::Outset,
         ] {
             let stroke = krilla::paint::Stroke::default();
-            let returned = apply_border_style(stroke, style, 4.0)
+            let returned = apply_border_style(stroke, style, 4.0, 10.0)
                 .unwrap_or_else(|| panic!("fallback style {style:?} must return Some"));
             assert!(
                 returned.dash.is_none(),

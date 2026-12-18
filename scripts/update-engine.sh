@@ -5,16 +5,19 @@
 #
 #   <fulgur-version>   fulgur / fulgur-blitz release to fetch (they share a version), e.g. 0.42.0
 #   <blitz-version>    blitz-dom release to fetch, e.g. 0.3.0-beta.8
+#
+# krilla (the PDF writer, vendored for its letter-spacing patch) is always fetched at the version in
+# rust/Cargo.lock: it follows fulgur's own dependency, not an argument.
 #   current            the version in rust/Cargo.lock (the result must equal the vendored trees)
 #
 # Options:
-#   --out DIR          write the patched trees to DIR/{blitz-dom,fulgur-blitz} (default: a new
+#   --out DIR          write the patched trees to DIR/{blitz-dom,fulgur-blitz,krilla} (default: a new
 #                      temporary directory, kept and printed)
 #   --test             copy rust/ into the work directory, swap in the patched trees and run
 #                      `cargo test` (the golden tests) in Docker (image rust:1-trixie, separate
 #                      cache volumes rustpdf-engine-cargo / rustpdf-engine-target)
-#   --install          after every patch applied cleanly, replace rust/patches/blitz-dom and
-#                      rust/patches/fulgur-blitz with the patched trees. Without this flag
+#   --install          after every patch applied cleanly, replace rust/patches/blitz-dom,
+#                      rust/patches/fulgur-blitz and rust/patches/krilla with the patched trees. Without this flag
 #                      nothing under rust/patches is ever touched. Never commits.
 #   -h, --help         this text
 #
@@ -32,7 +35,7 @@ OUT=""
 DO_TEST=0
 DO_INSTALL=0
 
-usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,10 +55,11 @@ lock_version() { # <crate>: version of the crate in rust/Cargo.lock
 
 CUR_FULGUR="$(lock_version fulgur)"
 CUR_BLITZ="$(lock_version blitz-dom)"
+KRILLA="$(lock_version krilla)"
 FULGUR="$1"; BLITZ="$2"
 [ "$FULGUR" = current ] && FULGUR="$CUR_FULGUR"
 [ "$BLITZ" = current ] && BLITZ="$CUR_BLITZ"
-[ -n "$FULGUR" ] && [ -n "$BLITZ" ] || { echo "cannot read the current versions from rust/Cargo.lock" >&2; exit 2; }
+[ -n "$FULGUR" ] && [ -n "$BLITZ" ] && [ -n "$KRILLA" ] || { echo "cannot read the current versions from rust/Cargo.lock" >&2; exit 2; }
 
 if [ -n "$OUT" ]; then
   mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
@@ -67,7 +71,7 @@ fi
 DL="$WORK/.download"
 mkdir -p "$DL"
 
-echo "engine under test: fulgur-blitz $FULGUR, blitz-dom $BLITZ (vendored now: fulgur $CUR_FULGUR, blitz-dom $CUR_BLITZ)"
+echo "engine under test: fulgur-blitz $FULGUR, blitz-dom $BLITZ (vendored now: fulgur $CUR_FULGUR, blitz-dom $CUR_BLITZ), krilla $KRILLA"
 echo "work directory:    $WORK"
 
 fetch() { # <crate> <version>: download and unpack into $WORK/<crate> (pristine)
@@ -84,7 +88,8 @@ fetch() { # <crate> <version>: download and unpack into $WORK/<crate> (pristine)
 echo "fetching pristine crates"
 fetch fulgur-blitz "$FULGUR"
 fetch blitz-dom "$BLITZ"
-rm -f "$WORK/fulgur-blitz/Cargo.lock"
+fetch krilla "$KRILLA"
+rm -f "$WORK/fulgur-blitz/Cargo.lock" "$WORK/krilla/Cargo.lock"
 
 FAILED=0
 apply_series() { # <crate>
@@ -103,30 +108,34 @@ apply_series() { # <crate>
 }
 apply_series blitz-dom
 apply_series fulgur-blitz
+apply_series krilla
 
 if [ "$FAILED" -gt 0 ]; then
   echo
-  echo "$FAILED patch(es) did not apply. Rejected hunks: $WORK/*.rej, patched (partly) trees: $WORK/{blitz-dom,fulgur-blitz}"
+  echo "$FAILED patch(es) did not apply. Rejected hunks: $WORK/*.rej, patched (partly) trees: $WORK/{blitz-dom,fulgur-blitz,krilla}"
   echo "Later patches may fail only because an earlier one did; fix the first failure first."
   exit 1
 fi
 echo "all patches applied"
 
 if [ "$FULGUR" = "$CUR_FULGUR" ] && [ "$BLITZ" = "$CUR_BLITZ" ]; then
-  if diff -r "$WORK/blitz-dom" "$PATCHES/blitz-dom" >/dev/null && diff -r "$WORK/fulgur-blitz" "$PATCHES/fulgur-blitz" >/dev/null; then
+  if diff -r "$WORK/blitz-dom" "$PATCHES/blitz-dom" >/dev/null && diff -r "$WORK/fulgur-blitz" "$PATCHES/fulgur-blitz" >/dev/null \
+     && diff -r "$WORK/krilla" "$PATCHES/krilla" >/dev/null; then
     echo "check: the result is byte-identical to the vendored trees in rust/patches/"
   else
     echo "check FAILED: the result differs from the vendored trees:" >&2
     diff -rq "$WORK/blitz-dom" "$PATCHES/blitz-dom" >&2 || true
     diff -rq "$WORK/fulgur-blitz" "$PATCHES/fulgur-blitz" >&2 || true
+    diff -rq "$WORK/krilla" "$PATCHES/krilla" >&2 || true
     exit 1
   fi
 fi
 
 if [ "$DO_INSTALL" -eq 1 ]; then
-  rm -rf "$PATCHES/blitz-dom" "$PATCHES/fulgur-blitz"
+  rm -rf "$PATCHES/blitz-dom" "$PATCHES/fulgur-blitz" "$PATCHES/krilla"
   cp -R "$WORK/blitz-dom" "$PATCHES/blitz-dom"
   cp -R "$WORK/fulgur-blitz" "$PATCHES/fulgur-blitz"
+  cp -R "$WORK/krilla" "$PATCHES/krilla"
   echo "installed into rust/patches/ (not committed; review with git status / git diff)"
 fi
 
@@ -134,10 +143,11 @@ if [ "$DO_TEST" -eq 1 ]; then
   echo "running the tests in Docker on a copy of rust/ with the patched trees"
   TREE="$WORK/rust"
   mkdir -p "$TREE"
-  rsync -a --exclude target --exclude 'patches/blitz-dom' --exclude 'patches/fulgur-blitz' --exclude 'patches/series' "$ROOT/rust/" "$TREE/"
+  rsync -a --exclude target --exclude 'patches/blitz-dom' --exclude 'patches/fulgur-blitz' --exclude 'patches/krilla' --exclude 'patches/series' "$ROOT/rust/" "$TREE/"
   mkdir -p "$TREE/patches"
   cp -R "$WORK/blitz-dom" "$TREE/patches/blitz-dom"
   cp -R "$WORK/fulgur-blitz" "$TREE/patches/fulgur-blitz"
+  cp -R "$WORK/krilla" "$TREE/patches/krilla"
   LOCKED=(--locked)
   if [ "$FULGUR" != "$CUR_FULGUR" ] || [ "$BLITZ" != "$CUR_BLITZ" ]; then
     # New versions: the pins and the lock file need manual work; try with the current pins.

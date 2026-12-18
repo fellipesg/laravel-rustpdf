@@ -430,6 +430,17 @@ fn convert_inline_box_node(
     Some(node_id)
 }
 
+/// dompdf draws the text of a line on a baseline 0.8 of the line box below the top of the line
+/// (`FrameReflower\Block::vertical_align`), whatever the font; Parley centres the leading around the
+/// font's ascent and descent. In the `dompdf` line-height mode this is how far (CSS px) the contents
+/// of a line move down from where Parley put them; 0 otherwise.
+pub(super) fn dompdf_baseline_shift(metrics: &parley::layout::LineMetrics) -> f32 {
+    if !blitz_dom::dompdf_line_height() {
+        return 0.0;
+    }
+    metrics.block_min_coord + 0.8 * metrics.line_height - metrics.baseline
+}
+
 /// Extract a `ParagraphRender` from an inline root node. The caller
 /// (`try_convert` above, or `list_item::build_list_item_body`) consumes
 /// the returned paragraph and inserts a `ParagraphEntry` into `out`. We
@@ -461,6 +472,10 @@ pub(super) fn extract_paragraph(
 
     let mut shaped_lines = Vec::new();
     let mut accumulated_line_top = crate::units::Pt::ZERO;
+
+    // `align-content` (a table cell's `vertical-align: middle | bottom` reaches Blitz as one) moves
+    // the line boxes as a unit down the content box; Blitz keeps the offset on the text layout.
+    let block_offset = text_layout.block_offset;
 
     for line in parley_layout.lines() {
         let metrics = line.metrics();
@@ -584,8 +599,10 @@ pub(super) fn extract_paragraph(
                         .get_node(node_id)
                         .map(|n| n.final_layout().margin.top.as_px().in_pt())
                         .unwrap_or(crate::units::Pt::ZERO);
-                    let computed_y =
-                        positioned.y.as_px().in_pt() - accumulated_line_top + baseline_shift;
+                    let computed_y = positioned.y.as_px().in_pt() - accumulated_line_top
+                        + baseline_shift
+                        + dompdf_baseline_shift(&metrics).as_px().in_pt()
+                        + block_offset.as_px().in_pt();
                     let visible = doc
                         .get_node(node_id)
                         .map(super::style::extract_opacity_visible)
@@ -606,9 +623,10 @@ pub(super) fn extract_paragraph(
         }
 
         let line_height = metrics.line_height.as_px().in_pt();
+        let baseline = metrics.baseline + dompdf_baseline_shift(&metrics) + block_offset;
         shaped_lines.push(ShapedLine {
             height: line_height,
-            baseline: metrics.baseline.as_px().in_pt(),
+            baseline: baseline.as_px().in_pt(),
             items,
         });
         accumulated_line_top += line_height;

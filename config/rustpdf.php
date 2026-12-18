@@ -101,6 +101,13 @@ return [
         // div with both page-break-before and page-break-after: always) collapses
         // into one. Off by default, like Chrome.
         'collapse_adjacent_breaks' => env('RUSTPDF_COLLAPSE_ADJACENT_BREAKS', false),
+
+        // How text lines are sized and placed. 'dompdf' (the default: this package is a
+        // drop-in for barryvdh/laravel-dompdf) gives the line boxes dompdf 3.1.4 draws, so a
+        // table of 9pt rows has the row heights, and a page the same number of lines, as before
+        // the switch. 'css' is the browser's model (Chrome's line-height: normal, whole-pixel
+        // lines), about 25% tighter for the same HTML.
+        'line_height' => env('RUSTPDF_LINE_HEIGHT', 'dompdf'),
     ],
 
 ];

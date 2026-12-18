@@ -133,7 +133,8 @@ pub(crate) fn build_inline_layout_into(
         .map(|s| stylo_to_parley::case_transform(s))
         .unwrap_or(CaseTransform::NONE);
 
-    let runs = layout_ctx.style_run_builder(font_ctx, scale, true);
+    // htmlpdf patch: dompdf does not round line heights to whole pixels.
+    let runs = layout_ctx.style_run_builder(font_ctx, scale, !crate::dompdf_line_height());
     let mut builder = InlineBuilder::new(
         runs,
         inline_scratch,
