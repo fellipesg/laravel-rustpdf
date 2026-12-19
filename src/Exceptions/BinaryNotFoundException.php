@@ -15,7 +15,7 @@ class BinaryNotFoundException extends RuntimeException
     {
         return new self(
             'htmlpdf is not on the PATH. Add it to your image with '
-            .'`COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf`, or set RUSTPDF_BINARY.'
+            .'`COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf`, or set RUSTPDF_BINARY.'
         );
     }
 }

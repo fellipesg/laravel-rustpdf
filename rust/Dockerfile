@@ -1,6 +1,6 @@
 # The htmlpdf binary as an image, for apps to copy into their own:
 #
-#   COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf
+#   COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf
 #
 # Static musl build (see Dockerfile.build), so it runs on Debian, Ubuntu and Alpine bases
 # alike. Build: docker build -t htmlpdf rust/   (the host's architecture; buildx for others)

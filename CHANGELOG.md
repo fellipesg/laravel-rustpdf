@@ -2,7 +2,13 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.7.0 — 2026-12-19
+
+Closer to dompdf: dashed and dotted borders fitted like dompdf, table cell `vertical-align`, a dompdf line height model, and text extraction of letter-spaced text. `htmlpdf` 0.7.0 (image tag `0.7`).
+
+Install: `COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf`, or `php artisan rustpdf:install-binary`.
+
+**Upgrade note:** the Laravel package now sends `line_height: dompdf` by default, so text lines are taller than in 0.6 (like dompdf) and page breaks can move. Set `RUSTPDF_LINE_HEIGHT=css` to keep the 0.6 layout.
 
 ### Added
 
