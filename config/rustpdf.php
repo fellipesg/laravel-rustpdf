@@ -108,6 +108,11 @@ return [
         // the switch. 'css' is the browser's model (Chrome's line-height: normal, whole-pixel
         // lines), about 25% tighter for the same HTML.
         'line_height' => env('RUSTPDF_LINE_HEIGHT', 'dompdf'),
+
+        // Whether `box-sizing` is honoured. dompdf 3.1.4 does not implement it: every box is
+        // content-box, even under `* { box-sizing: border-box }`. 'dompdf' (the default) does the
+        // same, so width and height keep meaning the content box; 'css' honours the property.
+        'box_sizing' => env('RUSTPDF_BOX_SIZING', 'dompdf'),
     ],
 
 ];

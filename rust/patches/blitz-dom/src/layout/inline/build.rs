@@ -120,7 +120,7 @@ pub(crate) fn build_inline_layout_into(
             .and_then(|parent_id| nodes[parent_id].primary_styles())
     });
 
-    let parley_style = root_node_style
+    let mut parley_style = root_node_style
         .as_ref()
         .map(|s| stylo_to_parley::style(inline_context_root_node_id, s))
         .unwrap_or_else(|| parley::TextStyle {
@@ -132,6 +132,21 @@ pub(crate) fn build_inline_layout_into(
         .as_deref()
         .map(|s| stylo_to_parley::case_transform(s))
         .unwrap_or(CaseTransform::NONE);
+
+    // htmlpdf patch: dompdf has no strut. A line box is as tall as the tallest of its items, so the
+    // root span box (Parley's strut, which is on every line) is given a zero line height and the
+    // root's own text goes into a span with the real style (see `RootText`).
+    let root_text = if crate::dompdf_line_height() {
+        let mut real = parley_style.clone();
+        real.vertical_align = Default::default();
+        parley_style.line_height = parley::LineHeight::Absolute(0.0);
+        Some(RootText {
+            style: real,
+            transform: text_transform.clone(),
+        })
+    } else {
+        None
+    };
 
     // htmlpdf patch: dompdf does not round line heights to whole pixels.
     let runs = layout_ctx.style_run_builder(font_ctx, scale, !crate::dompdf_line_height());
@@ -180,7 +195,7 @@ pub(crate) fn build_inline_layout_into(
     boxes.clear();
 
     SKIP_TRAILING_BR.with(|c| c.set(trailing_br_id(nodes, inline_context_root_node_id)));
-    build_inline_children(&mut builder, boxes, nodes, root_node);
+    build_inline_children(&mut builder, boxes, nodes, root_node, root_text.as_ref());
     SKIP_TRAILING_BR.with(|c| c.set(None));
 
     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
@@ -188,20 +203,28 @@ pub(crate) fn build_inline_layout_into(
     text_layout.offset_map = offset_map;
     return;
 
+    /// The root's text style and transform, when its own text must be wrapped in a span of its own
+    /// (dompdf line-height mode, see `build_inline_layout_into`); `None` below the root.
+    struct RootText {
+        style: parley::TextStyle<'static, 'static, TextBrush>,
+        transform: CaseTransform,
+    }
+
     fn build_inline_children(
         builder: &mut Builder,
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node: &crate::Node,
+        root_text: Option<&RootText>,
     ) {
         if let Some(before_id) = node.before() {
-            build_inline_layout_recursive(builder, boxes, nodes, before_id);
+            build_inline_layout_recursive(builder, boxes, nodes, before_id, root_text);
         }
         for &child_id in node.children.iter() {
-            build_inline_layout_recursive(builder, boxes, nodes, child_id);
+            build_inline_layout_recursive(builder, boxes, nodes, child_id, root_text);
         }
         if let Some(after_id) = node.after() {
-            build_inline_layout_recursive(builder, boxes, nodes, after_id);
+            build_inline_layout_recursive(builder, boxes, nodes, after_id, root_text);
         }
     }
 
@@ -210,6 +233,7 @@ pub(crate) fn build_inline_layout_into(
         boxes: &mut Vec<InlineLayoutBox>,
         nodes: &crate::NodeTree,
         node_id: NodeId,
+        root_text: Option<&RootText>,
     ) {
         let node = &nodes[node_id];
 
@@ -234,6 +258,14 @@ pub(crate) fn build_inline_layout_into(
                 match (display.outside(), display.inside()) {
                     (DisplayOutside::None, DisplayInside::None) => {}
                     (DisplayOutside::None, DisplayInside::Contents) => {
+                        if let (Some(_), Some(s)) = (root_text, style) {
+                            // dompdf line-height mode: a span of its own (the root has no line
+                            // height), so the text below it keeps the real sizes.
+                            builder.push_span(stylo_to_parley::style(node.id, s), text_transform);
+                            build_inline_children(builder, boxes, nodes, node, None);
+                            builder.pop_span();
+                            return;
+                        }
                         let properties = style.map(|s| {
                             [
                                 parley::StyleProperty::WhiteSpaceCollapse(
@@ -251,7 +283,7 @@ pub(crate) fn build_inline_layout_into(
                         });
                         builder
                             .push_modified_span(properties.into_iter().flatten(), text_transform);
-                        build_inline_children(builder, boxes, nodes, node);
+                        build_inline_children(builder, boxes, nodes, node, root_text);
                         builder.pop_span();
                     }
                     (DisplayOutside::Inline, DisplayInside::Flow)
@@ -261,7 +293,13 @@ pub(crate) fn build_inline_layout_into(
                             // A `<br>` that ends the inline context does not start a line.
                             if SKIP_TRAILING_BR.with(|c| c.get()) != Some(node_id) {
                                 // TODO: update span id for br spans
-                                builder.push_line_break(node_id);
+                                if let Some(root) = root_text {
+                                    builder.push_span(root.style.clone(), root.transform.clone());
+                                    builder.push_line_break(node_id);
+                                    builder.pop_span();
+                                } else {
+                                    builder.push_line_break(node_id);
+                                }
                             }
                         } else if node.before().is_some()
                             || !node.children.is_empty()
@@ -274,7 +312,7 @@ pub(crate) fn build_inline_layout_into(
                                     ..Default::default()
                                 });
                             builder.push_span(style, text_transform);
-                            build_inline_children(builder, boxes, nodes, node);
+                            build_inline_children(builder, boxes, nodes, node, None);
                             builder.pop_span();
                         }
                     }
@@ -321,7 +359,15 @@ pub(crate) fn build_inline_layout_into(
                     }
                 };
             }
-            NodeData::Text(data) => builder.push_text(node_id, &data.content),
+            NodeData::Text(data) => match root_text {
+                // White space between items does not make a line taller in dompdf.
+                Some(root) if !data.content.chars().all(|c| c.is_ascii_whitespace()) => {
+                    builder.push_span(root.style.clone(), root.transform.clone());
+                    builder.push_text(node_id, &data.content);
+                    builder.pop_span();
+                }
+                _ => builder.push_text(node_id, &data.content),
+            },
             NodeData::Comment { .. } => {
                 // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
             }

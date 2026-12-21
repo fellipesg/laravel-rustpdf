@@ -34,6 +34,9 @@ pub struct Options {
     pub collapse_adjacent_breaks: bool,
     /// `line_height: "dompdf"`: size and place text lines like dompdf 3.1.4 (default false, `"css"`).
     pub dompdf_line_height: bool,
+    /// `box_sizing: "dompdf"`: every box is content-box, `box-sizing` ignored like dompdf 3.1.4
+    /// (default false, `"css"`).
+    pub dompdf_box_sizing: bool,
     /// `remote_enabled` and its limits (see [`crate::remote`]).
     pub remote: RemoteConfig,
     pub warnings: Vec<OptionWarning>,
@@ -132,6 +135,7 @@ const KNOWN_KEYS: &[&str] = &[
     "lang",
     "collapse_adjacent_breaks",
     "line_height",
+    "box_sizing",
 ];
 
 impl Options {
@@ -266,6 +270,18 @@ impl Options {
                     return Err(CliError::invalid_option(
                         "line_height",
                         "line_height must be \"css\" or \"dompdf\"",
+                    ))
+                }
+            };
+        }
+        if let Some(v) = non_null(&map, "box_sizing") {
+            o.dompdf_box_sizing = match v.as_str().map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("css") => false,
+                Some("dompdf") => true,
+                _ => {
+                    return Err(CliError::invalid_option(
+                        "box_sizing",
+                        "box_sizing must be \"css\" or \"dompdf\"",
                     ))
                 }
             };
@@ -737,6 +753,18 @@ mod tests {
         assert!(ok(r#"{"line_height":"dompdf"}"#).warnings.is_empty());
         assert_eq!(bad(r#"{"line_height":"wide"}"#).exit, 2);
         assert_eq!(bad(r#"{"line_height":true}"#).exit, 2);
+    }
+
+    #[test]
+    fn box_sizing() {
+        assert!(!ok("{}").dompdf_box_sizing);
+        assert!(!ok(r#"{"box_sizing":"css"}"#).dompdf_box_sizing);
+        assert!(ok(r#"{"box_sizing":"dompdf"}"#).dompdf_box_sizing);
+        assert!(ok(r#"{"box_sizing":"DomPDF"}"#).dompdf_box_sizing);
+        assert!(!ok(r#"{"box_sizing":null}"#).dompdf_box_sizing);
+        assert!(ok(r#"{"box_sizing":"dompdf"}"#).warnings.is_empty());
+        assert_eq!(bad(r#"{"box_sizing":"wide"}"#).exit, 2);
+        assert_eq!(bad(r#"{"box_sizing":true}"#).exit, 2);
     }
 
     #[test]

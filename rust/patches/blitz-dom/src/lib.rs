@@ -137,6 +137,21 @@ pub fn set_dompdf_line_height(on: bool) {
 pub fn dompdf_line_height() -> bool {
     DOMPDF_LINE_HEIGHT.load(std::sync::atomic::Ordering::Relaxed)
 }
+/// htmlpdf patch: whether every box is laid out as `box-sizing: content-box` (see [`set_dompdf_box_sizing`]).
+static DOMPDF_BOX_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// htmlpdf patch: ignore `box-sizing` like dompdf 3.1.4, which does not implement it (every box is
+/// content-box, even under `* { box-sizing: border-box }`). Done with an `!important` rule in a
+/// user-agent stylesheet added to every new document, which beats any author declaration.
+/// Process-wide, default off; set it before creating a document.
+pub fn set_dompdf_box_sizing(on: bool) {
+    DOMPDF_BOX_SIZING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_dompdf_box_sizing`].
+pub fn dompdf_box_sizing() -> bool {
+    DOMPDF_BOX_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub use style::invalidation::element::restyle_hints::RestyleHint;
 pub use style::media_queries::MediaType;
 pub use style::stylist::RegisterCustomPropertyResult;

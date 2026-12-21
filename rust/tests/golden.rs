@@ -1944,10 +1944,10 @@ fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() 
     );
 }
 
-/// A row that straddles the page end must keep its cells together. The tall cell is cut at a line edge; a
-/// single-line (or empty) cell next to it used to be pushed whole to the next page, below the tall cell's
-/// remainder, and the last line of the cut cell was dropped. Chrome (letter, 12mm margins, 880px filler)
-/// has "A line1-4", "B single" and "C single" on page 1 and "A line5-6" with the next row on page 2.
+/// A row that straddles the page end moves to the next page whole, with all its cells (dompdf never
+/// splits a row that fits a page). Before, the tall cell was cut at a line edge and the short cells
+/// stayed with its first lines (Chrome's behaviour); a cell was also once pushed below the remainder of
+/// the cut cell, and the last line of the cut cell was dropped.
 #[test]
 fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
     let page = |row: &str| {
@@ -1977,22 +1977,15 @@ fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
         let pdf = rendered(&page(&row), &json!({"paper": "letter", "margin": 12}));
         let texts = page_texts(&pdf);
         assert_eq!(texts.len(), 2, "{name}: {texts:?}");
-        for w in ["A line1", "A line2", "A line3", "A line4", "filler"] {
-            assert!(texts[0].contains(w), "{name}: {w} on page 1: {texts:?}");
-        }
-        for w in ["A line5", "A line6", "next row"] {
+        assert!(texts[0].contains("filler"), "{name}: {texts:?}");
+        for w in [
+            "A line1", "A line2", "A line3", "A line4", "A line5", "A line6", "B single", "next row",
+        ] {
             assert!(texts[1].contains(w), "{name}: {w} on page 2: {texts:?}");
+            assert!(!texts[0].contains(w), "{name}: {w} not on page 1: {texts:?}");
         }
-        assert!(
-            texts[0].contains("B single"),
-            "{name}: the short cell stays with the row on page 1: {texts:?}"
-        );
-        assert!(
-            !texts[1].contains("B single") && !texts[1].contains("C single"),
-            "{name}: {texts:?}"
-        );
         if !name.contains("empty") {
-            assert!(texts[0].contains("C single"), "{name}: {texts:?}");
+            assert!(texts[1].contains("C single"), "{name}: {texts:?}");
         }
     }
 }
@@ -3114,6 +3107,103 @@ fn line_height_dompdf_puts_the_baseline_at_four_fifths_of_the_line_box() {
     );
 }
 
+/// The `[x, y, width, height]` (CSS px) of the red (`#c00`) box a test draws.
+fn red_box(pdf: &[u8]) -> [f32; 4] {
+    filled_rects(pdf, 1)
+        .iter()
+        .find(|(_, c)| c[0] > 0.7 && c[1] < 0.1 && c[2] < 0.1)
+        .expect("the red box")
+        .0
+}
+
+fn near_px(a: f32, b: f32) {
+    assert!((a - b).abs() < 0.6, "{a} != {b}");
+}
+
+/// dompdf 3.1.4 does not implement `box-sizing`: every box is content-box, even under
+/// `* { box-sizing: border-box }`. `box_sizing: "dompdf"` does the same; `"css"` honours it.
+#[test]
+fn box_sizing_dompdf_makes_every_box_content_box_and_css_honours_it() {
+    let html = r#"<!DOCTYPE html><html><head><style>@page { margin: 0 } * { box-sizing: border-box }
+        body { margin: 0 } div { width: 200px; height: 100px; padding: 10px; border: 5px solid #000; background: #c00 }
+        </style></head><body><div></div></body></html>"#;
+    let css = red_box(&rendered(html, &json!({"margin": 0, "box_sizing": "css"})));
+    near_px(css[2], 200.0);
+    near_px(css[3], 100.0);
+    // The default is the css behaviour of 0.6.
+    let default = red_box(&rendered(html, &json!({"margin": 0})));
+    near_px(default[2], 200.0);
+    near_px(default[3], 100.0);
+    // 200 + 2 * 10 + 2 * 5 by 100 + 2 * 10 + 2 * 5
+    let dompdf = red_box(&rendered(html, &json!({"margin": 0, "box_sizing": "dompdf"})));
+    near_px(dompdf[2], 230.0);
+    near_px(dompdf[3], 130.0);
+    // An inline `box-sizing` is ignored too, and so is the table default.
+    let inline = r#"<!DOCTYPE html><html><head><style>@page { margin: 0 } body { margin: 0 }</style></head>
+        <body><div style="box-sizing: border-box; width: 200px; height: 100px; padding: 10px; background: #c00"></div></body></html>"#;
+    near_px(red_box(&rendered(inline, &json!({"margin": 0, "box_sizing": "dompdf"})))[2], 220.0);
+    near_px(red_box(&rendered(inline, &json!({"margin": 0, "box_sizing": "css"})))[2], 200.0);
+}
+
+fn strut_html(inner: &str, style: &str) -> String {
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD
+        .encode(std::fs::read(fixture("assets/logo.png")).unwrap());
+    let inner = inner.replace("IMG", &format!(
+        r#"<img src="data:image/png;base64,{png}" style="width: 40px; height: 40px">"#
+    ));
+    format!(
+        r#"<!DOCTYPE html><html><head><style>@page {{ margin: 0 }} body {{ margin: 0; font-family: 'DejaVu Sans' }}
+        div {{ background: #c00; {style} }}</style></head><body><div>{inner}</div></body></html>"#
+    )
+}
+
+/// dompdf has no strut: a line box is as tall as its tallest item, so a padded div holding only an
+/// image is the image plus the padding. The browser adds the strut's descent below the image.
+#[test]
+fn dompdf_line_height_has_no_strut_for_an_image_only_line() {
+    let html = strut_html("IMG", "padding: 10px; font-size: 16px");
+    let dompdf = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "dompdf"})));
+    near_px(dompdf[3], 60.0);
+    let css = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "css"})));
+    assert!(css[3] > 63.0, "the css line keeps the strut: {css:?}");
+    let default = red_box(&rendered(&html, &json!({"margin": 0})));
+    near_px(default[3], css[3]);
+}
+
+/// White space between two items is not an item: it does not make the line taller either.
+#[test]
+fn dompdf_line_height_white_space_between_items_does_not_add_height() {
+    let html = strut_html("\n  IMG \n  IMG\n", "padding: 10px; font-size: 16px");
+    let dompdf = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "dompdf"})));
+    near_px(dompdf[3], 60.0);
+    assert!(dompdf[2] > 0.0);
+}
+
+/// The text of a line is sized by its own runs, not by the parent's font: two 10px lines inside a
+/// 20px div are two 10px dompdf lines (1.1 * 1.2 * 1.164 * 10px = 15.37px each), not two 20px ones,
+/// and the white space between two spans adds nothing. The default css mode keeps the strut.
+#[test]
+fn dompdf_line_height_lines_come_from_their_runs_not_from_the_parent() {
+    let dompdf = json!({"margin": 0, "line_height": "dompdf"});
+    let two = strut_html(
+        r#"<span style="font-size: 10px">aaa<br>bbb</span>"#,
+        "font-size: 20px",
+    );
+    near_px(red_box(&rendered(&two, &dompdf))[3], 30.73);
+    let spaced = strut_html(
+        r#"<span style="font-size: 10px">aaa</span> <span style="font-size: 10px">bbb</span>"#,
+        "font-size: 20px",
+    );
+    near_px(red_box(&rendered(&spaced, &dompdf))[3], 15.37);
+    // Text straight in the div still has the div's line height.
+    let plain = strut_html("aaa<br>bbb", "font-size: 20px");
+    near_px(red_box(&rendered(&plain, &dompdf))[3], 61.46);
+    // css mode: the 20px strut (24px) on every line.
+    let css = red_box(&rendered(&two, &json!({"margin": 0, "line_height": "css"})));
+    near_px(css[3], 48.0);
+}
+
 /// Every `TJ` on the first page with the character spacing (`Tc`) in force when it is drawn, the
 /// strings' glyph count and the numeric adjustments (1/1000 em) between the glyphs.
 fn tj_runs(pdf: &[u8]) -> Vec<(f32, usize, Vec<f32>)> {
@@ -3249,4 +3339,77 @@ fn glyph_strings_never_carry_unescaped_parentheses() {
         assert_eq!(unescaped_parens_in_strings(&pdf), 0, "style {style:?}");
         assert_eq!(page_texts(&pdf)[0].trim(), text, "style {style:?}");
     }
+}
+
+/// dompdf never splits a table row that fits a page: the row moves to the next page whole. A row of
+/// two stacked blocks (a dot, then a date) used to be cut between them at the page end, with the dots
+/// at the bottom of one page and the dates at the top of the next.
+#[test]
+fn a_one_row_table_with_stacked_blocks_never_splits_across_a_page_break() {
+    let teal = [0.059, 0.463, 0.431];
+    let cell = |d: &str| format!(r#"<td style="text-align:center;padding:0 2px;vertical-align:top"><div style="width:10px;height:10px;margin:0 auto;background:#0f766e"></div><div style="font-size:6.5pt;margin-top:3px;white-space:nowrap">{d}</div></td>"#);
+    let cells: String = ["01/26", "02/26", "03/26"].iter().map(|d| cell(d)).collect();
+    let tables: String = (0..30)
+        .map(|_| format!(r#"<table style="border-collapse:collapse;margin-top:12px" cellpadding="0" cellspacing="0"><tr>{cells}</tr></table>"#))
+        .collect();
+    // Several page heights, so that some page end falls between the dot and the date.
+    for height in (200..260).step_by(3) {
+        let html = format!(
+            "<html><head><style>@page{{size:300px {height}px;margin:20px}}</style></head><body>{tables}</body></html>"
+        );
+        let pdf = rendered(&html, &json!({"default_fonts": true}));
+        let texts = page_texts(&pdf);
+        assert!(texts.len() >= 3, "{texts:?}");
+        let (mut dots_total, mut dates_total) = (0, 0);
+        for (n, t) in texts.iter().enumerate() {
+            let dots = filled_rects(&pdf, n + 1)
+                .iter()
+                .filter(|(r, c)| near(c, &teal) && r[2] > 8.0 && r[2] < 12.0)
+                .count();
+            let dates = t.matches("01/26").count() * 3;
+            assert_eq!(dots, dates, "height {height}, page {}: dots and dates are not together: {texts:?}", n + 1);
+            dots_total += dots;
+            dates_total += dates;
+        }
+        assert_eq!((dots_total, dates_total), (90, 90), "height {height}");
+    }
+}
+
+/// A row of a multi-row table that does not fit the rest of the page moves, with all its cells, to the
+/// next page.
+#[test]
+fn a_row_that_straddles_the_page_end_moves_whole_to_the_next_page() {
+    let rows: String = (1..=12)
+        .map(|i| format!(r#"<tr><td style="vertical-align:top"><div>R{i}a</div><div>R{i}b</div><div>R{i}c</div></td><td style="vertical-align:top"><div>R{i}d</div><div>R{i}e</div></td></tr>"#))
+        .collect();
+    let html = format!(
+        "<html><head><style>@page{{size:300px 200px;margin:20px}} td{{padding:3px}}</style></head><body><table>{rows}</table></body></html>"
+    );
+    let texts = page_texts(&rendered(&html, &json!({"default_fonts": true})));
+    assert!(texts.len() >= 2, "{texts:?}");
+    let mut seen = 0;
+    for (n, t) in texts.iter().enumerate() {
+        for i in 1..=12 {
+            let parts: Vec<bool> = ["a", "b", "c", "d", "e"].iter().map(|s| t.contains(&format!("R{i}{s}"))).collect();
+            assert!(parts.iter().all(|&p| p == parts[0]), "row {i} is split on page {}: {texts:?}", n + 1);
+            seen += parts[0] as usize;
+        }
+    }
+    assert_eq!(seen, 12, "{texts:?}");
+}
+
+/// A row taller than a whole page is still cut: nothing is lost and it terminates.
+#[test]
+fn a_row_taller_than_a_page_still_splits_and_keeps_all_its_content() {
+    let lines: String = (1..=40).map(|i| format!("<div>Line{i}</div>")).collect();
+    let html = format!(
+        "<html><head><style>@page{{size:300px 150px;margin:20px}}</style></head><body><table><tr><td>{lines}</td></tr><tr><td>After</td></tr></table></body></html>"
+    );
+    let texts = page_texts(&rendered(&html, &json!({"default_fonts": true})));
+    assert!(texts.len() >= 3, "{texts:?}");
+    let all = texts.join(" ");
+    for i in 1..=40 {
+        assert!(all.contains(&format!("Line{i}")), "Line{i} lost: {texts:?}");
+    }
+    assert!(all.contains("After"));
 }

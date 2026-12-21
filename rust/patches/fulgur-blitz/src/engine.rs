@@ -99,6 +99,12 @@ pub fn set_dompdf_line_height(on: bool) {
     blitz_dom::set_dompdf_line_height(on);
 }
 
+/// Ignore `box-sizing` like dompdf 3.1.4, which has none: every box is content-box (see
+/// `blitz_dom::set_dompdf_box_sizing`). Process-wide, default off; set it before rendering.
+pub fn set_dompdf_box_sizing(on: bool) {
+    blitz_dom::set_dompdf_box_sizing(on);
+}
+
 impl Engine {
     pub fn builder() -> EngineBuilder {
         EngineBuilder {

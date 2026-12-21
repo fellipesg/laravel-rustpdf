@@ -10,11 +10,18 @@ Install: `COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf`, or
 
 **Upgrade note:** the Laravel package now sends `line_height: dompdf` by default, so text lines are taller than in 0.6 (like dompdf) and page breaks can move. Set `RUSTPDF_LINE_HEIGHT=css` to keep the 0.6 layout.
 
+**Upgrade note:** the package also sends `box_sizing: dompdf` by default: `box-sizing` is ignored and every box is content-box, like dompdf, so a `* { box-sizing: border-box }` reset no longer applies and boxes with padding or borders grow. Set `RUSTPDF_BOX_SIZING=css` to keep the 0.6 behaviour.
+
 ### Added
 
 - `line_height` option (`"css"`, the default of the binary, or `"dompdf"`). `"dompdf"` sizes text lines like dompdf 3.1.4: a line is `line-height / font-size * fontHeight` tall (`fontHeight` = ascent + descent of the font times 1.1, `normal` = 1.2 times the font size) and the text sits on a baseline 0.8 of the line box below its top, so 9pt DejaVu Sans lines are 13.83pt apart (the browser model: 10.5pt) and an items table has dompdf's row heights (within 1px for the same font). The Laravel package sends `dompdf` by default (`config('rustpdf.options.line_height')`, `RUSTPDF_LINE_HEIGHT`, `->lineHeight('css')` to go back). Engine patches `blitz-dom 0009-dompdf-line-height` and `fulgur-blitz 0011-cell-valign-and-dompdf-line-height`.
 
+- `box_sizing` option (`"css"`, the default of the binary, or `"dompdf"`). dompdf 3.1.4 does not implement `box-sizing`, so every box there is content-box even with `* { box-sizing: border-box }`; `"dompdf"` does the same. The Laravel package sends `dompdf` by default (`config('rustpdf.options.box_sizing')`, `RUSTPDF_BOX_SIZING`, `->boxSizing('css')` on `Pdf` and `Batch`). Engine patch `blitz-dom 0010-dompdf-box-sizing-and-no-strut` and `fulgur-blitz 0012-dompdf-box-sizing`.
+- With `line_height: "dompdf"` there is no CSS strut, like in dompdf: a line is as tall as the tallest of its items, so a padded div holding only an `<img>` is the image plus the padding, `span<br>span` lines take their height from the spans and not from the parent's font, and white space between items adds no height. `"css"` is unchanged.
+
 ### Fixed
+
+- A table row that fits a page is never cut at a page end any more: it moves to the next page whole, like dompdf (a series of small one-row tables with a dot above a date had the dots at the bottom of one page and the dates at the top of the next). A row taller than a page is still cut, and `page-break-inside: avoid` on `tr` keeps working. This replaces the browser behaviour of splitting a row between its lines. Engine patch `fulgur-blitz 0013-table-rows-do-not-split`.
 
 - Text extraction no longer loses the rest of a line after the glyphs for `(` and `)` of the font subset (glyph numbers 40 and 41, found in any text with more than 40 distinct characters) meet in one PDF string: smalot/pdfparser ended the string at the first `)`. Every parenthesis in a glyph string is now escaped (krilla patch `0002-escape-parens`); the pages look the same.
 

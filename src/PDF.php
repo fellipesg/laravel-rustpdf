@@ -103,6 +103,15 @@ class PDF
         return $this->setOptions(['line_height' => $mode]);
     }
 
+    /**
+     * 'dompdf' (the package default, see config/rustpdf.php) ignores `box-sizing` like dompdf
+     * 3.1.4, which has none: every box is content-box. 'css' honours it.
+     */
+    public function boxSizing(string $mode = 'dompdf'): static
+    {
+        return $this->setOptions(['box_sizing' => $mode]);
+    }
+
     public function loadHTML(string $string, ?string $encoding = null): static
     {
         if ($encoding !== null && strcasecmp($encoding, 'UTF-8') !== 0) {
