@@ -2,6 +2,10 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## 0.7.1 — 2026-12-22
+
+Package release only: the same code as 0.7.0, which never reached Packagist (its `v0.7.0` was tagged on the 0.6.1 code by mistake and had to be deleted, and Packagist does not reuse a deleted version). `htmlpdf` stays 0.7.0 (image tag `0.7`); see 0.7.0 below for the changes.
+
 ## 0.7.0 — 2026-12-19
 
 Closer to dompdf: dashed and dotted borders fitted like dompdf, table cell `vertical-align`, a dompdf line height model, and text extraction of letter-spaced text. `htmlpdf` 0.7.0 (image tag `0.7`).
