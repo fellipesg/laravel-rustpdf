@@ -8,6 +8,7 @@ The engine is fulgur 0.41 on Blitz 0.3 (a pre-release). It is not a browser: res
 - **Tables.** A `rowspan` cell cut by a page break is not drawn on the following pages. `<col>` / `<colgroup>` borders do not take part in `border-collapse: collapse`. In a table of more than 10,000 rows, a `height` on the table is not distributed over its rows.
 - **`background-clip: text`** and `border-area` are drawn as `border-box`.
 - **Image formats.** PNG, JPEG, GIF and SVG. WebP and BMP are reported as a warning and not drawn. `srcset`, `<picture>` and `<base href>` are not handled.
+- **Images with `width: auto; height: auto` and no size of their own.** The engine only knows the intrinsic size of an image file inside `base_path`. For a `data:` image, a remote one, or a file outside `base_path`, htmlpdf supplies the size (an `aspect-ratio` and a `width` hint), but a CSS `width: auto` (for example `img { width: auto; height: auto }` in a reset, with or without `max-height`) overrides that hint and the image is not drawn. Give such an image a `width` or a `height` in CSS, or put the file inside `base_path`.
 - **`dpi`** is validated and ignored (the output is vector PDF).
 - **Encryption** (`setEncryption()`) and dompdf's `getDomPDF()` are not available.
 - **Windows** is not supported yet: there is no Windows binary, and `rustpdf:install-binary` stops on it. Use Docker or WSL.

@@ -45,13 +45,15 @@ impl UserAgentStylesheet {
         SHEET.clone()
     }
 
-    /// htmlpdf patch: `box-sizing: content-box !important` on everything (see
-    /// [`crate::set_dompdf_box_sizing`]), parsed once.
+    /// htmlpdf patch: `box-sizing: content-box !important` on everything but tables (see
+    /// [`crate::set_dompdf_box_sizing`]), parsed once. dompdf lays a table out border-box: its
+    /// `width` is the outer width, borders and padding included.
     pub fn content_box_sheet() -> Self {
         static SHEET: LazyLock<UserAgentStylesheet> = LazyLock::new(|| {
             UserAgentStylesheet::parse(
                 "* { box-sizing: content-box !important }\n\
-                 *::before, *::after { box-sizing: content-box !important }",
+                 *::before, *::after { box-sizing: content-box !important }\n\
+                 table { box-sizing: border-box !important }",
             )
         });
         SHEET.clone()

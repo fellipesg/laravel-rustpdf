@@ -592,13 +592,16 @@ impl Preparer<'_> {
         key
     }
 
-    /// Load a local image referenced as `raw` relative to `rel_to`. Returns the bytes on success.
+    /// Load a local image referenced as `raw` relative to `rel_to`. Returns the bytes on success, and
+    /// whether the engine can read the file itself (it is inside the base path): outside it the
+    /// image only exists in the asset bundle, like a `data:` image, and the engine does not know
+    /// its size.
     fn load_local_image(
         &mut self,
         raw: &str,
         path: &str,
         rel_to: Option<&Path>,
-    ) -> Option<Arc<Vec<u8>>> {
+    ) -> Option<(Arc<Vec<u8>>, bool)> {
         let loc = match self.policy.locate(path, rel_to) {
             Ok(l) => l,
             Err(p) => {
@@ -618,7 +621,14 @@ impl Preparer<'_> {
                     names.push(alias);
                 }
                 self.register_image(&names, &bytes);
-                Some(bytes)
+                // The engine's loader accepts a file whose real path is inside the real base path.
+                let engine_reads_it = self
+                    .policy
+                    .base
+                    .as_ref()
+                    .and_then(|b| b.canonicalize().ok())
+                    .is_some_and(|b| loc.canonical.starts_with(b));
+                Some((bytes, engine_reads_it))
             }
             Err(p) => {
                 self.report_problem(raw, p);
@@ -631,7 +641,8 @@ impl Preparer<'_> {
 
     fn handle_img(&mut self, node: &Handle) {
         let Some(src) = attr(node, "src") else { return };
-        // Only the bundle knows a `data:` image: the engine reads a file's size itself.
+        // Only the bundle knows a `data:` image (or a file outside the base path): the engine reads
+        // the size of a file inside the base path itself.
         let mut from_data = matches!(classify(&src), Url::Data);
         let bytes = match classify(&src) {
             Url::Skip => return,
@@ -672,7 +683,10 @@ impl Preparer<'_> {
             }
             Url::Local(path) => {
                 match self.load_local_image(&src, &path, self.policy.base.clone().as_deref()) {
-                    Some(b) => b,
+                    Some((bytes, engine_reads_it)) => {
+                        from_data = !engine_reads_it;
+                        bytes
+                    }
                     None => return,
                 }
             }
@@ -682,7 +696,8 @@ impl Preparer<'_> {
 
     /// Workaround for fulgur 0.41: an `<img>` whose height depends on its intrinsic size collapses
     /// to zero height and is not drawn when the engine does not know that size. That is every JPEG
-    /// and every image that only exists in the asset bundle, a `data:` URI (logos and stamps
+    /// and every image that only exists in the asset bundle: a `data:` URI or a file outside the base
+    /// path (logos and stamps
     /// in typical invoices have `width: 150px; height: auto`, or no size at all). Adding an
     /// `aspect-ratio` fixes the "width only" case (height follows the ratio, as in Chrome); when the
     /// author gave neither a `width` nor a `height` attribute the intrinsic `width` is added as well
@@ -690,7 +705,8 @@ impl Preparer<'_> {
     /// image in proportion). Author-given values are never touched.
     fn fix_intrinsic_size(&mut self, node: &Handle, bytes: &[u8], from_data: bool) {
         // Rasters only: `imagesize` does not read SVG, whose size the engine takes from the file.
-        // A file that is not a JPEG is read by the engine itself; a `data:` image never is.
+        // A file inside the base path that is not a JPEG is read by the engine itself; a `data:` image
+        // or a file outside the base path never is.
         if !from_data && !matches!(imagesize::image_type(bytes), Ok(imagesize::ImageType::Jpeg)) {
             return;
         }
