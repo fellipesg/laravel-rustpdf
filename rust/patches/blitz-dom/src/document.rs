@@ -631,6 +631,10 @@ impl BaseDocument {
         for sheet in config.ua_stylesheets {
             doc.add_user_agent_stylesheet(sheet);
         }
+        // htmlpdf patch: dompdf has no `box-sizing`, every box is content-box.
+        if crate::dompdf_box_sizing() {
+            doc.add_user_agent_stylesheet(UserAgentStylesheet::content_box_sheet());
+        }
 
         // Stylo data on the root node container is needed to render the node
         let stylo_element_data = StyloElementData {

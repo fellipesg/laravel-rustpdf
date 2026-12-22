@@ -118,6 +118,40 @@ pub fn dom_node_id(id: taffy::NodeId) -> NodeId {
     NodeId::from_u64(u64::from(id))
 }
 pub use style::Atom;
+
+/// htmlpdf patch: whether text lines are sized like dompdf's (see [`set_dompdf_line_height`]).
+static DOMPDF_LINE_HEIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// htmlpdf patch: size text lines like dompdf 3.1.4 instead of like a browser. dompdf's line box is
+/// `line-height / font-size * fontHeight` tall, where `fontHeight` is the font's ascent plus
+/// descent times `fontHeightRatio` (1.1) and `line-height: normal` is 1.2 times the font size; so a
+/// line is `1.1 * factor` times the font's own line height (`factor` is 1.2 for `normal`, the
+/// number for a unitless value, `length / font-size` for a length). Line heights are not rounded to
+/// whole pixels either. fulgur-blitz also moves each line's baseline to 0.8 of the line box (where
+/// dompdf puts it). Process-wide, default off; set it before laying a document out.
+pub fn set_dompdf_line_height(on: bool) {
+    DOMPDF_LINE_HEIGHT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_dompdf_line_height`].
+pub fn dompdf_line_height() -> bool {
+    DOMPDF_LINE_HEIGHT.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// htmlpdf patch: whether every box is laid out as `box-sizing: content-box` (see [`set_dompdf_box_sizing`]).
+static DOMPDF_BOX_SIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// htmlpdf patch: ignore `box-sizing` like dompdf 3.1.4, which does not implement it (every box is
+/// content-box, even under `* { box-sizing: border-box }`). Done with an `!important` rule in a
+/// user-agent stylesheet added to every new document, which beats any author declaration.
+/// Process-wide, default off; set it before creating a document.
+pub fn set_dompdf_box_sizing(on: bool) {
+    DOMPDF_BOX_SIZING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_dompdf_box_sizing`].
+pub fn dompdf_box_sizing() -> bool {
+    DOMPDF_BOX_SIZING.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub use style::invalidation::element::restyle_hints::RestyleHint;
 pub use style::media_queries::MediaType;
 pub use style::stylist::RegisterCustomPropertyResult;

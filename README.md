@@ -52,7 +52,7 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. Add the binary to your application's image:
 
 ```dockerfile
-COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
 For local development on macOS or Linux without Docker, the package can download the binary for your machine, check it against the release's `SHA256SUMS` and put it in `bin/htmlpdf`:
@@ -109,7 +109,7 @@ See [docs/usage.md](docs/usage.md) and [docs/batch.md](docs/batch.md).
 php artisan vendor:publish --tag=rustpdf-config
 ```
 
-`config/rustpdf.php` has `binary` (`RUSTPDF_BINARY`), `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options`: `paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled` (with `allowed_remote_hosts` and the `remote_*` limits), `local_app_urls` and `collapse_adjacent_breaks`. Paper, orientation and margin left at `null` let the document's `@page` rule decide. Every option is described in [`rust/README.md`](rust/README.md#options-json).
+`config/rustpdf.php` has `binary` (`RUSTPDF_BINARY`), `timeout` (seconds, default 120), `show_warnings`, `strict`, `public_path`, and `options`: `paper`, `orientation`, `margin`, `chroot`, `fonts`, `default_font`, `default_fonts`, `system_fonts`, `remote_enabled` (with `allowed_remote_hosts` and the `remote_*` limits), `local_app_urls`, `collapse_adjacent_breaks`, `line_height` and `box_sizing`. `box_sizing` is `dompdf` by default (`RUSTPDF_BOX_SIZING`, or `->boxSizing('css')` per document): `box-sizing` is ignored and every box is content-box, as in dompdf 3.1.4, which does not implement it; `css` honours it. `line_height` is `dompdf` by default (`RUSTPDF_LINE_HEIGHT`, or `->lineHeight('css')` per document): text lines are sized and placed like dompdf 3.1.4, so existing documents keep their row heights and line pitch; `css` is the browser model, about 25% tighter. Paper, orientation and margin left at `null` let the document's `@page` rule decide. Every option is described in [`rust/README.md`](rust/README.md#options-json).
 
 Relative URLs resolve against `public_path()`, and local files may be read from it and from the `chroot` list (default `[base_path()]`).
 

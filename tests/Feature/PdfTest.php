@@ -101,6 +101,34 @@ class PdfTest extends TestCase
         $this->assertFalse(config('rustpdf.options.collapse_adjacent_breaks'));
     }
 
+    public function test_line_height_defaults_to_the_dompdf_model_and_can_go_back_to_css(): void
+    {
+        $this->assertSame('dompdf', config('rustpdf.options.line_height'));
+
+        $doc = Pdf::loadHTML('<p>x</p>');
+        $doc->output();
+        $this->assertSame('dompdf', $this->lastCall()['options']['line_height']);
+
+        $css = Pdf::loadHTML('<p>x</p>')->lineHeight('css');
+        $css->output();
+        $this->assertSame('css', $this->lastCall()['options']['line_height']);
+        $this->assertSame('css', Pdf::loadHTML('<p>x</p>')->setOption('line_height', 'css')->getOptions()['line_height']);
+    }
+
+    public function test_box_sizing_defaults_to_the_dompdf_model_and_can_go_back_to_css(): void
+    {
+        $this->assertSame('dompdf', config('rustpdf.options.box_sizing'));
+
+        $doc = Pdf::loadHTML('<p>x</p>');
+        $doc->output();
+        $this->assertSame('dompdf', $this->lastCall()['options']['box_sizing']);
+
+        $css = Pdf::loadHTML('<p>x</p>')->boxSizing('css');
+        $css->output();
+        $this->assertSame('css', $this->lastCall()['options']['box_sizing']);
+        $this->assertSame('css', Pdf::loadHTML('<p>x</p>')->setOption('box_sizing', 'css')->getOptions()['box_sizing']);
+    }
+
     public function test_each_facade_call_is_a_new_document(): void
     {
         $a = Pdf::loadHTML('<p>a</p>')->setPaper('a5');

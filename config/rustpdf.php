@@ -4,7 +4,7 @@ return [
 
     /*
     | Path to the htmlpdf binary. Null finds `htmlpdf` on the PATH; in Docker:
-    | COPY --from=fellipesg/htmlpdf:0.6 /htmlpdf /usr/local/bin/htmlpdf
+    | COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf
     */
     'binary' => env('RUSTPDF_BINARY'),
 
@@ -101,6 +101,18 @@ return [
         // div with both page-break-before and page-break-after: always) collapses
         // into one. Off by default, like Chrome.
         'collapse_adjacent_breaks' => env('RUSTPDF_COLLAPSE_ADJACENT_BREAKS', false),
+
+        // How text lines are sized and placed. 'dompdf' (the default: this package is a
+        // drop-in for barryvdh/laravel-dompdf) gives the line boxes dompdf 3.1.4 draws, so a
+        // table of 9pt rows has the row heights, and a page the same number of lines, as before
+        // the switch. 'css' is the browser's model (Chrome's line-height: normal, whole-pixel
+        // lines), about 25% tighter for the same HTML.
+        'line_height' => env('RUSTPDF_LINE_HEIGHT', 'dompdf'),
+
+        // Whether `box-sizing` is honoured. dompdf 3.1.4 does not implement it: every box is
+        // content-box, even under `* { box-sizing: border-box }`. 'dompdf' (the default) does the
+        // same, so width and height keep meaning the content box; 'css' honours the property.
+        'box_sizing' => env('RUSTPDF_BOX_SIZING', 'dompdf'),
     ],
 
 ];

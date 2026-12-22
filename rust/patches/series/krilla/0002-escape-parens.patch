@@ -1,0 +1,25 @@
+# A glyph string is cut before every glyph code holding `)`, so pdf-writer escapes every parenthesis (content.rs).
+
+diff -ruN a/src/content.rs b/src/content.rs
+--- a/src/content.rs
++++ b/src/content.rs
+@@ -627,7 +627,19 @@
+                 adjustment = 0.0;
+             }
+ 
++            // pdf-writer leaves the parentheses of a string unescaped when they balance, and some
++            // extractors (smalot/pdfparser) end the string at the first `)` they see, dropping the
++            // rest of the text. Cutting the string before every glyph code that holds a `)` leaves
++            // each piece unbalanced (it starts with `)`, or holds a lone `(`), so every parenthesis
++            // is escaped. The pieces follow each other in the array with no adjustment between them.
++            let start = encoded.len();
+             pdf_glyph.encode_into(encoded);
++            if start > 0 && encoded[start..].contains(&b')') {
++                let code = encoded.split_off(start);
++                items.show(Str(encoded));
++                encoded.clear();
++                encoded.extend_from_slice(&code);
++            }
+ 
+             // What `Tc` already moves by is not part of the adjustment. A glyph whose extra is
+             // within the tolerance of the common value takes exactly that value.

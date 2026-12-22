@@ -1,6 +1,6 @@
 name: engine-updates
 
-# Weekly check for a newer fulgur / fulgur-blitz / blitz-dom on crates.io than the one in
+# Weekly check for a newer fulgur / fulgur-blitz / blitz-dom / krilla on crates.io than the one in
 # rust/Cargo.lock. It only opens an issue in this repository (one per crate and version, never twice);
 # it does not update anything. Next step is `scripts/update-engine.sh <fulgur> <blitz>`.
 
@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GH_REPO}/contents/rust/Cargo.lock" > Cargo.lock
-          for crate in fulgur fulgur-blitz blitz-dom; do
+          for crate in fulgur fulgur-blitz blitz-dom krilla; do
             awk -v c="$crate" '$0 == "name = \"" c "\"" { getline; gsub(/version = |"/, ""); print c " " $0; exit }' Cargo.lock
           done | tee current.txt
 

@@ -1,6 +1,6 @@
 [package]
 name = "htmlpdf"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2021"
 description = "HTML to PDF command line wrapper around the fulgur engine"
 license = "MIT"
@@ -53,3 +53,7 @@ fulgur-blitz = { path = "patches/fulgur-blitz" }
 # blitz-dom 0.3.0-beta.7 with htmlpdf's table / `<br>` / memory fixes; the patch series against the
 # crates.io release is patches/series/blitz-dom/.
 blitz-dom = { path = "patches/blitz-dom" }
+# krilla 0.7.0 (the PDF writer fulgur draws with) with letter-spacing written as `Tc` instead of
+# a gap after every glyph in `TJ`; the patch series against the crates.io release is
+# patches/series/krilla/.
+krilla = { path = "patches/krilla" }

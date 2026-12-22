@@ -447,6 +447,9 @@ pub(crate) fn vertical_align(style: &stylo::ComputedValues) -> parley::VerticalA
     parley::VerticalAlign::new(alignment, shift)
 }
 
+/// htmlpdf patch: dompdf's `fontHeightRatio` option (default 1.1), see `crate::set_dompdf_line_height`.
+const DOMPDF_FONT_HEIGHT_RATIO: f32 = 1.1;
+
 pub(crate) fn style(
     span_id: NodeId,
     style: &stylo::ComputedValues,
@@ -456,10 +459,22 @@ pub(crate) fn style(
 
     // Convert font size and line height
     let font_size = font_styles.font_size.used_size.0.px();
-    let line_height = match font_styles.line_height {
-        stylo::LineHeight::Normal => parley::LineHeight::NORMAL,
-        stylo::LineHeight::Number(num) => parley::LineHeight::FontSizeRelative(num.0),
-        stylo::LineHeight::Length(value) => parley::LineHeight::Absolute(value.0.px()),
+    let line_height = if crate::dompdf_line_height() {
+        // dompdf: 1.1 (its `fontHeightRatio`) times `factor` times the font's own line height, where
+        // `factor` is 1.2 for `normal`, the number, or `length / font-size`.
+        let factor = match font_styles.line_height {
+            stylo::LineHeight::Normal => 1.2,
+            stylo::LineHeight::Number(num) => num.0,
+            stylo::LineHeight::Length(value) if font_size > 0.0 => value.0.px() / font_size,
+            stylo::LineHeight::Length(_) => 0.0,
+        };
+        parley::LineHeight::MetricsRelative(DOMPDF_FONT_HEIGHT_RATIO * factor.max(0.0))
+    } else {
+        match font_styles.line_height {
+            stylo::LineHeight::Normal => parley::LineHeight::NORMAL,
+            stylo::LineHeight::Number(num) => parley::LineHeight::FontSizeRelative(num.0),
+            stylo::LineHeight::Length(value) => parley::LineHeight::Absolute(value.0.px()),
+        }
     };
     let vertical_align = self::vertical_align(style);
 

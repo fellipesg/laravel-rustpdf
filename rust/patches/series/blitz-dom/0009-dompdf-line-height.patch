@@ -1,0 +1,84 @@
+# dompdf line-height model: htmlpdf's `line_height: "dompdf"` switch (lines 1.1 * factor times the font's line height, not rounded to whole pixels).
+
+diff -ruN a/src/layout/inline/build.rs b/src/layout/inline/build.rs
+--- a/src/layout/inline/build.rs
++++ b/src/layout/inline/build.rs
+@@ -133,7 +133,8 @@
+         .map(|s| stylo_to_parley::case_transform(s))
+         .unwrap_or(CaseTransform::NONE);
+ 
+-    let runs = layout_ctx.style_run_builder(font_ctx, scale, true);
++    // htmlpdf patch: dompdf does not round line heights to whole pixels.
++    let runs = layout_ctx.style_run_builder(font_ctx, scale, !crate::dompdf_line_height());
+     let mut builder = InlineBuilder::new(
+         runs,
+         inline_scratch,
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -118,6 +118,25 @@
+     NodeId::from_u64(u64::from(id))
+ }
+ pub use style::Atom;
++
++/// htmlpdf patch: whether text lines are sized like dompdf's (see [`set_dompdf_line_height`]).
++static DOMPDF_LINE_HEIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// htmlpdf patch: size text lines like dompdf 3.1.4 instead of like a browser. dompdf's line box is
++/// `line-height / font-size * fontHeight` tall, where `fontHeight` is the font's ascent plus
++/// descent times `fontHeightRatio` (1.1) and `line-height: normal` is 1.2 times the font size; so a
++/// line is `1.1 * factor` times the font's own line height (`factor` is 1.2 for `normal`, the
++/// number for a unitless value, `length / font-size` for a length). Line heights are not rounded to
++/// whole pixels either. fulgur-blitz also moves each line's baseline to 0.8 of the line box (where
++/// dompdf puts it). Process-wide, default off; set it before laying a document out.
++pub fn set_dompdf_line_height(on: bool) {
++    DOMPDF_LINE_HEIGHT.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// See [`set_dompdf_line_height`].
++pub fn dompdf_line_height() -> bool {
++    DOMPDF_LINE_HEIGHT.load(std::sync::atomic::Ordering::Relaxed)
++}
+ pub use style::invalidation::element::restyle_hints::RestyleHint;
+ pub use style::media_queries::MediaType;
+ pub use style::stylist::RegisterCustomPropertyResult;
+diff -ruN a/src/text/parley/stylo_to_parley.rs b/src/text/parley/stylo_to_parley.rs
+--- a/src/text/parley/stylo_to_parley.rs
++++ b/src/text/parley/stylo_to_parley.rs
+@@ -447,6 +447,9 @@
+     parley::VerticalAlign::new(alignment, shift)
+ }
+ 
++/// htmlpdf patch: dompdf's `fontHeightRatio` option (default 1.1), see `crate::set_dompdf_line_height`.
++const DOMPDF_FONT_HEIGHT_RATIO: f32 = 1.1;
++
+ pub(crate) fn style(
+     span_id: NodeId,
+     style: &stylo::ComputedValues,
+@@ -456,10 +459,22 @@
+ 
+     // Convert font size and line height
+     let font_size = font_styles.font_size.used_size.0.px();
+-    let line_height = match font_styles.line_height {
+-        stylo::LineHeight::Normal => parley::LineHeight::NORMAL,
+-        stylo::LineHeight::Number(num) => parley::LineHeight::FontSizeRelative(num.0),
+-        stylo::LineHeight::Length(value) => parley::LineHeight::Absolute(value.0.px()),
++    let line_height = if crate::dompdf_line_height() {
++        // dompdf: 1.1 (its `fontHeightRatio`) times `factor` times the font's own line height, where
++        // `factor` is 1.2 for `normal`, the number, or `length / font-size`.
++        let factor = match font_styles.line_height {
++            stylo::LineHeight::Normal => 1.2,
++            stylo::LineHeight::Number(num) => num.0,
++            stylo::LineHeight::Length(value) if font_size > 0.0 => value.0.px() / font_size,
++            stylo::LineHeight::Length(_) => 0.0,
++        };
++        parley::LineHeight::MetricsRelative(DOMPDF_FONT_HEIGHT_RATIO * factor.max(0.0))
++    } else {
++        match font_styles.line_height {
++            stylo::LineHeight::Normal => parley::LineHeight::NORMAL,
++            stylo::LineHeight::Number(num) => parley::LineHeight::FontSizeRelative(num.0),
++            stylo::LineHeight::Length(value) => parley::LineHeight::Absolute(value.0.px()),
++        }
+     };
+     let vertical_align = self::vertical_align(style);
+ 

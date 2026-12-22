@@ -45,6 +45,18 @@ impl UserAgentStylesheet {
         SHEET.clone()
     }
 
+    /// htmlpdf patch: `box-sizing: content-box !important` on everything (see
+    /// [`crate::set_dompdf_box_sizing`]), parsed once.
+    pub fn content_box_sheet() -> Self {
+        static SHEET: LazyLock<UserAgentStylesheet> = LazyLock::new(|| {
+            UserAgentStylesheet::parse(
+                "* { box-sizing: content-box !important }\n\
+                 *::before, *::after { box-sizing: content-box !important }",
+            )
+        });
+        SHEET.clone()
+    }
+
     pub fn sheet(&self) -> &DocumentStyleSheet {
         &self.0
     }

@@ -1,0 +1,153 @@
+# Letter-spacing is written as the PDF character spacing (`Tc`) instead of a gap after every glyph in `TJ` (content.rs).
+
+diff -ruN a/src/content.rs b/src/content.rs
+--- a/src/content.rs
++++ b/src/content.rs
+@@ -561,17 +561,46 @@
+         *cur_x += glyph.x_advance(size);
+     }
+ 
+-    fn encode_glyphs_with_individual_positioning(
++    fn encode_glyphs_with_individual_positioning<G: Glyph>(
+         &mut self,
+         cur_x: &mut f32,
+         pdf_font: &dyn PdfFont,
+         size: f32,
+         context_color: rgb::Color,
+-        glyphs: &[impl Glyph],
++        glyphs: &[G],
+     ) {
+         self.scratch.clear();
+         let encoded = &mut self.scratch;
+ 
++        let units_per_em = pdf_font.units_per_em();
++        let scale = |val| val * units_per_em;
++
++        // The space a glyph's advance holds on top of the font's own advance (letter-spacing,
++        // word-spacing, kerning), in the font's units.
++        let extra = |glyph: &G| {
++            pdf_font
++                .font()
++                .advance_width(glyph.glyph_id())
++                .map(|n| scale(glyph.x_advance(1.0)) - scale(n / pdf_font.font().units_per_em()))
++                .unwrap_or(0.0)
++        };
++
++        // When most glyphs share one extra advance, that is letter-spacing. It becomes the PDF
++        // character spacing (`Tc`) and leaves the `TJ` array, so that the array only holds real
++        // kerning and word-spacing. Text extractors that read a large negative `TJ` number as a
++        // space ("V E R E D I T O") then read the word. Only the glyphs followed by another glyph
++        // count: the last one's extra never reaches the array.
++        let char_spacing = common_extra(
++            glyphs[..glyphs.len().saturating_sub(1)]
++                .iter()
++                .map(&extra),
++        );
++        if char_spacing != 0.0 {
++            // `Tc` is in unscaled text space units, not in thousandths of the font size.
++            self.content
++                .set_char_spacing(char_spacing / units_per_em * size);
++        }
++
+         let mut adjustment = 0.0;
+         let mut positioned = self.content.show_positioned();
+         let mut items = positioned.items();
+@@ -581,13 +610,7 @@
+                 .get_gid(ColoredGlyph::new(glyph.glyph_id(), context_color))
+                 .unwrap();
+ 
+-            let scale = |val| val * pdf_font.units_per_em();
+-
+-            let x_advance = scale(glyph.x_advance(1.0));
+-            let font_advance = pdf_font
+-                .font()
+-                .advance_width(glyph.glyph_id())
+-                .map(|n| scale(n / pdf_font.font().units_per_em()));
++            let glyph_extra = extra(glyph);
+             let x_offset = scale(glyph.x_offset(1.0));
+ 
+             adjustment += x_offset;
+@@ -600,15 +623,21 @@
+                 }
+ 
+                 // Adjustment is always in 1000 units, even for Type3 fonts.
+-                items.adjust(-(adjustment / pdf_font.units_per_em() * PDF_UNITS_PER_EM));
++                items.adjust(-(adjustment / units_per_em * PDF_UNITS_PER_EM));
+                 adjustment = 0.0;
+             }
+ 
+             pdf_glyph.encode_into(encoded);
+ 
+-            if let Some(font_advance) = font_advance {
+-                adjustment += x_advance - font_advance;
+-            }
++            // What `Tc` already moves by is not part of the adjustment. A glyph whose extra is
++            // within the tolerance of the common value takes exactly that value.
++            adjustment += if char_spacing != 0.0
++                && (glyph_extra - char_spacing).abs() <= CHAR_SPACING_TOLERANCE
++            {
++                0.0
++            } else {
++                glyph_extra - char_spacing
++            };
+ 
+             adjustment -= x_offset;
+             // cur_x/cur_y and glyph metrics are in user space units.
+@@ -621,6 +650,12 @@
+ 
+         items.finish();
+         positioned.finish();
++
++        if char_spacing != 0.0 {
++            // Text state outlives `ET`; the next glyph group of the same graphics state must not
++            // inherit it.
++            self.content.set_char_spacing(0.0);
++        }
+     }
+ 
+     #[allow(clippy::too_many_arguments)]
+@@ -1266,4 +1301,44 @@
+     }
+ 
+     Rect::from_ltrb(bl, bt, br, bb).unwrap()
++}
++
++/// How far (in font units) a glyph's extra advance may be from the common one and still count as
++/// the same letter-spacing: float noise of the shaper, far below anything visible.
++const CHAR_SPACING_TOLERANCE: f32 = 0.05;
++
++/// The extra advance shared by at least half of `extras` (in font units), or `0.0` when there is
++/// none or it is no more than float noise. The most frequent value wins; the result is the mean of
++/// the values within `CHAR_SPACING_TOLERANCE` of it.
++fn common_extra(extras: impl Iterator<Item = f32>) -> f32 {
++    let mut extras: Vec<f32> = extras.collect();
++    // Ordinary text: most glyphs have no extra at all.
++    let none = extras
++        .iter()
++        .filter(|e| e.abs() <= CHAR_SPACING_TOLERANCE)
++        .count();
++    if extras.is_empty() || none * 2 >= extras.len() {
++        return 0.0;
++    }
++
++    // The widest window of sorted values no wider than the tolerance is the most frequent value.
++    extras.sort_by(|a, b| a.total_cmp(b));
++    let (mut best_start, mut best_len) = (0, 0);
++    let mut end = 0;
++    for start in 0..extras.len() {
++        end = end.max(start);
++        while end < extras.len() && extras[end] - extras[start] <= CHAR_SPACING_TOLERANCE {
++            end += 1;
++        }
++        if end - start > best_len {
++            (best_start, best_len) = (start, end - start);
++        }
++    }
++
++    if best_len * 2 < extras.len() {
++        return 0.0;
++    }
++
++    let window = &extras[best_start..best_start + best_len];
++    window.iter().sum::<f32>() / best_len as f32
+ }

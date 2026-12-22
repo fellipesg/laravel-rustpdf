@@ -161,6 +161,20 @@ class Batch
         return $this;
     }
 
+    public function lineHeight(string $mode = 'dompdf'): static
+    {
+        $this->template->lineHeight($mode);
+
+        return $this;
+    }
+
+    public function boxSizing(string $mode = 'dompdf'): static
+    {
+        $this->template->boxSizing($mode);
+
+        return $this;
+    }
+
     /**
      * @param  array<string, string>  $info
      */

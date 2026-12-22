@@ -1,0 +1,20 @@
+# A table row (and its cells' content) that fits a page is never fragmented: it moves to the next page whole, like dompdf. Rows taller than a page are still cut.
+
+diff -ruN a/src/pagination_layout.rs b/src/pagination_layout.rs
+--- a/src/pagination_layout.rs	2026-12-21 20:20:20
++++ b/src/pagination_layout.rs	2026-12-21 20:20:20
+@@ -3082,6 +3082,14 @@
+                     .is_some_and(|p| {
+                         matches!(p.break_inside, Some(crate::draw_primitives::BreakInside::Avoid))
+                     })
++                    // dompdf never splits a table row that fits a page: it moves to the next
++                    // page whole. Only a row taller than a page is cut (like any avoid box).
++                    || doc
++                        .get_node(row_id)
++                        .is_some_and(|r| {
++                            let h = r.final_layout().size.height;
++                            h.is_finite() && h <= page_height_px + 1.0
++                        })
+             }
+         });
+         let avoid_inside = row_avoids
