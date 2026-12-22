@@ -501,6 +501,14 @@ fn draw_v2_page(
     // `geometry` map per page) is what fixes the O(P²) regression
     // documented in fulgur-v1cm.
 
+    let mut late_table_borders: Vec<(
+        &crate::drawables::TableEntry,
+        &crate::pagination_layout::PaginationGeometry,
+        &crate::pagination_layout::Fragment,
+        f32,
+        f32,
+    )> = Vec::new();
+
     for &node_id in page_node_ids {
         // SAFETY: `per_page_node_ids` is populated from `geometry`'s keys
         // in `render_v2`, so every `node_id` here is guaranteed to be in
@@ -704,6 +712,18 @@ fn draw_v2_page(
                 );
                 continue;
             }
+            // A table that continues on another page: its rows (and a repeated header) reach the
+            // very edge of the fragment, so their backgrounds covered the half of the table's border
+            // that lies there when the frame came first. Paint the frame without its border now and
+            // the border after everything else on the page (see `late_table_borders` below).
+            if let Some(table) = drawables.tables.get(&node_id)
+                && geom.is_split()
+                && frag.height > crate::units::Px::ZERO
+            {
+                draw_table_v2(canvas, table, geom, x_pt, y_pt, frag, false);
+                late_table_borders.push((table, geom, frag, x_pt, y_pt));
+                continue;
+            }
             dispatch_fragment(
                 canvas,
                 node_id,
@@ -718,6 +738,11 @@ fn draw_v2_page(
                 page_index,
             );
         }
+    }
+
+    // Post-pass: the borders of the split tables of this page, over their cells' backgrounds.
+    for (table, geom, frag, x_pt, y_pt) in late_table_borders {
+        draw_table_border(canvas, table, geom, x_pt, y_pt, frag);
     }
 
     // Post-pass: paint multicol column rules between columns. Column
@@ -1080,7 +1105,7 @@ pub(crate) fn dispatch_fragment(
     page_index: u32,
 ) {
     if let Some(table) = drawables.tables.get(&node_id) {
-        draw_table_v2(canvas, table, geom, x_pt, y_pt, frag);
+        draw_table_v2(canvas, table, geom, x_pt, y_pt, frag, true);
         return;
     }
     // True when this block / list-item / paragraph spans multiple
@@ -2845,6 +2870,9 @@ fn draw_block_inner_paint(
 /// [`draw_under_clip_table`] instead so the clip path wraps every
 /// cell dispatched in the same scope. Split tables size their frame
 /// from the current fragment in both paths.
+///
+/// `with_border: false` leaves the border out, for the caller that paints it later with
+/// [`draw_table_border`].
 fn draw_table_v2(
     canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
     entry: &crate::drawables::TableEntry,
@@ -2852,6 +2880,7 @@ fn draw_table_v2(
     x: f32,
     y: f32,
     frag: &crate::pagination_layout::Fragment,
+    with_border: bool,
 ) {
     use crate::draw_primitives::draw_with_opacity;
 
@@ -2867,7 +2896,33 @@ fn draw_table_v2(
     draw_with_opacity(canvas, entry.opacity, |canvas| {
         let (total_width, total_height) = table_box_size(entry, geom, frag);
         if entry.visible {
-            paint_table_outer_frame(canvas, entry, x, y, total_width, total_height);
+            paint_table_outer_frame(canvas, entry, x, y, total_width, total_height, with_border);
+        }
+    });
+}
+
+/// The border of a split table's fragment, painted after the cells (see `draw_v2_page`).
+fn draw_table_border(
+    canvas: &mut crate::draw_primitives::Canvas<'_, '_>,
+    entry: &crate::drawables::TableEntry,
+    geom: &crate::pagination_layout::PaginationGeometry,
+    x: f32,
+    y: f32,
+    frag: &crate::pagination_layout::Fragment,
+) {
+    use crate::draw_primitives::draw_with_opacity;
+
+    draw_with_opacity(canvas, entry.opacity, |canvas| {
+        if entry.visible {
+            let (total_width, total_height) = table_box_size(entry, geom, frag);
+            crate::draw_primitives::draw_block_border(
+                canvas,
+                &entry.style,
+                x,
+                y,
+                total_width,
+                total_height,
+            );
         }
     });
 }
@@ -2914,17 +2969,20 @@ fn paint_table_outer_frame(
     y: f32,
     total_width: f32,
     total_height: f32,
+    with_border: bool,
 ) {
     crate::background::draw_box_shadows(canvas, &entry.style, x, y, total_width, total_height);
     crate::background::draw_background(canvas, &entry.style, x, y, total_width, total_height);
-    crate::draw_primitives::draw_block_border(
-        canvas,
-        &entry.style,
-        x,
-        y,
-        total_width,
-        total_height,
-    );
+    if with_border {
+        crate::draw_primitives::draw_block_border(
+            canvas,
+            &entry.style,
+            x,
+            y,
+            total_width,
+            total_height,
+        );
+    }
 }
 
 /// Push a `compute_overflow_clip_path` clip around the table's current
@@ -2961,8 +3019,18 @@ fn draw_under_clip_table(
     draw_with_opacity(canvas, table.opacity, |canvas| {
         // bg / border / shadow OUTSIDE the clip, mirroring
         // `draw_under_clip` for blocks (`pageable.rs:1796-1827`).
+        // The border of a split table goes after the cells (see `draw_v2_page`).
+        let border_last = geom.is_split();
         if table.visible && !zero_height_slice {
-            paint_table_outer_frame(canvas, table, x_pt, y_pt, total_width, total_height);
+            paint_table_outer_frame(
+                canvas,
+                table,
+                x_pt,
+                y_pt,
+                total_width,
+                total_height,
+                !border_last,
+            );
         }
 
         // Push clip — fall through to descendant dispatch even if
@@ -3135,6 +3203,16 @@ fn draw_under_clip_table(
 
         if clip_pushed {
             canvas.surface.pop();
+        }
+        if border_last && table.visible && !zero_height_slice {
+            crate::draw_primitives::draw_block_border(
+                canvas,
+                &table.style,
+                x_pt,
+                y_pt,
+                total_width,
+                total_height,
+            );
         }
     });
 }

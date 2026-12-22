@@ -2,6 +2,17 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## 0.7.2 — 2026-12-22
+
+Fixes found comparing a real document against dompdf 3.1.4. `htmlpdf` 0.7.2 (image tag `0.7`) and package `v0.7.2`.
+
+### Fixed
+
+- `line_height: dompdf`: an image (or inline-block) that is the only thing on its line is no longer moved up by 0.2 times its height. dompdf skips the baseline alignment for such a frame (white space and `<br>` do not count), so a logo alone in a padded `div` sits at the padding. Lines with text or a second box keep the 0.8 baseline. Engine patch `fulgur-blitz 0014-dompdf-lone-inline-box`.
+- `box_sizing: dompdf`: tables stay border-box, as in dompdf, so `width: 100%` (or a fixed or percentage width) is the outer width. A collapsed table with side borders overflowed its container by half their sum, and a `separate` one with a border and padding by all of it. Engine patch `blitz-dom 0011-dompdf-tables-are-border-box`.
+- A table that continues on the next page lost its bottom border (and the top one of the continuation) when the row next to that edge had a background: the cell backgrounds covered the table frame. The border of a split table is now painted after its cells. Engine patch `fulgur-blitz 0015-table-border-over-split-cell-backgrounds`.
+- An `<img>` without a size, in a file inside `chroot` but outside `base_path`, was not drawn (any format but JPEG); it gets its intrinsic size like a `data:` image. `width: auto; height: auto` on `data:` and outside-`base_path` images is still not drawn: see `docs/limitations.md`.
+
 ## 0.7.1 — 2026-12-22
 
 Package release only: the same code as 0.7.0, which never reached Packagist (its `v0.7.0` was tagged on the 0.6.1 code by mistake and had to be deleted, and Packagist does not reuse a deleted version). `htmlpdf` stays 0.7.0 (image tag `0.7`); see 0.7.0 below for the changes.

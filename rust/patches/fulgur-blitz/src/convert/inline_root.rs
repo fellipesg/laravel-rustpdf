@@ -441,6 +441,30 @@ pub(super) fn dompdf_baseline_shift(metrics: &parley::layout::LineMetrics) -> f3
     metrics.block_min_coord + 0.8 * metrics.line_height - metrics.baseline
 }
 
+/// dompdf leaves a line alone when its only content is a single inline box (an image or an
+/// inline-block): `FrameReflower\Block::vertical_align` skips such a frame ("the only one on the
+/// line, excluding empty text frames"), so a lone image sits at the top of its line box instead of
+/// having its bottom moved to 0.8 of the line. White space and `<br>` are not other content; text or a
+/// second inline box is. Whether the baseline shift applies to this line's `items`.
+fn dompdf_shifts_line(items: &[LineItem], text: &str) -> bool {
+    let mut boxes = 0;
+    for item in items {
+        match item {
+            LineItem::InlineBox(_) | LineItem::Image(_) => boxes += 1,
+            LineItem::Text(run) => {
+                let has_text = run.glyphs.iter().any(|g| {
+                    text.get(g.text_range.clone())
+                        .is_none_or(|t| !t.trim().is_empty())
+                });
+                if has_text {
+                    return true;
+                }
+            }
+        }
+    }
+    boxes != 1
+}
+
 /// Extract a `ParagraphRender` from an inline root node. The caller
 /// (`try_convert` above, or `list_item::build_list_item_body`) consumes
 /// the returned paragraph and inserts a `ParagraphEntry` into `out`. We
@@ -601,7 +625,6 @@ pub(super) fn extract_paragraph(
                         .unwrap_or(crate::units::Pt::ZERO);
                     let computed_y = positioned.y.as_px().in_pt() - accumulated_line_top
                         + baseline_shift
-                        + dompdf_baseline_shift(&metrics).as_px().in_pt()
                         + block_offset.as_px().in_pt();
                     let visible = doc
                         .get_node(node_id)
@@ -622,8 +645,20 @@ pub(super) fn extract_paragraph(
             }
         }
 
+        // `computed_y` above is Parley's position of each box; dompdf's baseline shift moves it with
+        // the text (`dompdf_shifts_line` for the one case where it does not).
+        let shift = if dompdf_shifts_line(&items, &text) {
+            dompdf_baseline_shift(&metrics)
+        } else {
+            0.0
+        };
+        for item in &mut items {
+            if let LineItem::InlineBox(b) = item {
+                b.computed_y += shift.as_px().in_pt();
+            }
+        }
         let line_height = metrics.line_height.as_px().in_pt();
-        let baseline = metrics.baseline + dompdf_baseline_shift(&metrics) + block_offset;
+        let baseline = metrics.baseline + shift + block_offset;
         shaped_lines.push(ShapedLine {
             height: line_height,
             baseline: baseline.as_px().in_pt(),

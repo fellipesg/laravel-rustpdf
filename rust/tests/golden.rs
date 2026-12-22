@@ -688,6 +688,65 @@ fn stroked_lines(pdf: &[u8], page: usize) -> (Vec<f32>, Vec<f32>, Vec<[f32; 3]>)
     (merge(xs), merge(ys), colours)
 }
 
+/// The horizontal stroked lines of one page (1-based) that a fill painted after them covers, as
+/// `(y, x0, x1)` in CSS px: a border a later background hides. Same `cm`-flip assumption as
+/// `stroked_lines`; a line counts as hidden when a later fill spans its y strictly inside and covers
+/// more than half of its length.
+fn hidden_horizontal_lines(pdf: &[u8], page: usize) -> Vec<(f32, f32, f32)> {
+    let doc = parse(pdf);
+    let pid = *doc.get_pages().get(&(page as u32)).expect("page exists");
+    let content = lopdf::content::Content::decode(&doc.get_page_content(pid)).unwrap();
+    let mut path: Vec<(f32, f32)> = Vec::new();
+    // (y, x0, x1, painting order) of strokes; (x0, y0, x1, y1, painting order) of fills.
+    let (mut lines, mut fills) = (Vec::new(), Vec::new());
+    for (order, op) in content.operations.iter().enumerate() {
+        let pt = |i: usize| num(&op.operands[i]) / 0.75;
+        match op.operator.as_str() {
+            "m" => path = vec![(pt(0), pt(1))],
+            "l" => path.push((pt(0), pt(1))),
+            "re" => path = vec![(pt(0), pt(1)), (pt(0) + pt(2), pt(1) + pt(3))],
+            "S" | "s" => {
+                if path.len() == 2 && (path[0].1 - path[1].1).abs() < 0.01 {
+                    lines.push((
+                        path[0].1,
+                        path[0].0.min(path[1].0),
+                        path[0].0.max(path[1].0),
+                        order,
+                    ));
+                }
+                path.clear();
+            }
+            "f" | "F" | "f*" => {
+                if !path.is_empty() {
+                    let (x0, x1) = path
+                        .iter()
+                        .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+                    let (y0, y1) = path
+                        .iter()
+                        .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+                    fills.push((x0, y0, x1, y1, order));
+                }
+                path.clear();
+            }
+            "n" | "B" | "b" => path.clear(),
+            _ => {}
+        }
+    }
+    let mut hidden = Vec::new();
+    for (y, x0, x1, at) in lines {
+        let covered = fills.iter().any(|&(fx0, fy0, fx1, fy1, later)| {
+            later > at
+                && fy0 < y - 0.05
+                && y + 0.05 < fy1
+                && (fx1.min(x1) - fx0.max(x0)) > 0.5 * (x1 - x0)
+        });
+        if covered {
+            hidden.push((y, x0, x1));
+        }
+    }
+    hidden
+}
+
 fn near(a: &[f32], b: &[f32]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.3)
 }
@@ -803,6 +862,63 @@ fn collapsed_borders_hold_across_a_page_break() {
         texts[0].contains("Item") && texts[1].contains("Item"),
         "the header repeats: {texts:?}"
     );
+}
+
+/// A table that continues on the next page keeps its closing border on the page it ends, and its
+/// opening border on the continuation, when the row (or the repeated header) next to that edge has a
+/// background: the table frame was painted first and the cell backgrounds, which reach the edge of the
+/// fragment, covered it (the page showed a shaded row and no line under it). Tried with page heights
+/// that end the first page on an even (shaded) and on an odd row; `collapse` and `separate` alike.
+#[test]
+fn a_split_table_keeps_its_border_over_the_background_of_the_edge_rows() {
+    let rows: String = (1..=40)
+        .map(|i| format!("<tr><td>row {i}</td><td>x</td></tr>"))
+        .collect();
+    let (mut even_end, mut odd_end) = (false, false);
+    for collapse in ["collapse", "separate"] {
+        for height in [200, 213, 226, 239] {
+            let html = format!(
+                r#"<!DOCTYPE html><html><head><style>@page {{ size: 400px {height}px; margin: 20px }}
+                body {{ margin: 0; font-family: 'DejaVu Sans'; font-size: 10px }}
+                table {{ width: 100%; border-collapse: {collapse}; border-spacing: 0; border: 1px solid #000 }}
+                th, td {{ border: 1px solid #000; padding: 4px }}
+                th {{ background: #dde }} tr:nth-child(even) td {{ background: #f4f7fa }}</style></head>
+                <body><table><thead><tr><th>Item</th><th>Qty</th></tr></thead><tbody>{rows}</tbody></table></body></html>"#
+            );
+            let pdf = rendered(&html, &json!({}));
+            let texts = page_texts(&pdf);
+            assert!(
+                texts.len() >= 3,
+                "{collapse} {height}: {} pages",
+                texts.len()
+            );
+            for (i, text) in texts.iter().enumerate().take(texts.len() - 1) {
+                let last: u32 = text
+                    .split("row ")
+                    .last()
+                    .and_then(|t| t.split_whitespace().next())
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or_else(|| panic!("{collapse} {height} page {}: {text:?}", i + 1));
+                if last.is_multiple_of(2) {
+                    even_end = true;
+                } else {
+                    odd_end = true;
+                }
+                let hidden = hidden_horizontal_lines(&pdf, i + 1);
+                assert!(
+                    hidden.is_empty(),
+                    "{collapse} {height} page {} (ends on row {last}): borders under a background: {hidden:?}",
+                    i + 1
+                );
+            }
+            let hidden = hidden_horizontal_lines(&pdf, texts.len());
+            assert!(
+                hidden.is_empty(),
+                "{collapse} {height} last page: {hidden:?}"
+            );
+        }
+    }
+    assert!(even_end && odd_end, "both kinds of page end were tried");
 }
 
 /// `border-spacing` in the separate-borders model: the gap between cells, and the same gap between the
@@ -1940,6 +2056,37 @@ fn data_uri_images_without_both_dimensions_use_their_intrinsic_size_and_ratio() 
         } else {
             assert!(dh > 10.0, "{css} {img:.60}: has a height, {dh}");
         }
+    }
+    // A file inside the chroot but outside the base path is not read by the engine from disk either:
+    // it has to get the same treatment as a `data:` image (it vanished without a size).
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().to_path_buf();
+    std::fs::copy(fixture("assets/logo.png"), outside.join("logo.png")).unwrap();
+    let opts = json!({
+        "base_path": fixtures().to_str().unwrap(),
+        "chroot": [fixtures().to_str().unwrap(), outside.to_str().unwrap()],
+    });
+    let src = outside.join("logo.png");
+    for (css, w, h) in [
+        ("", 360.0, 120.0),
+        ("img{max-width:100px}", 75.0, 25.0),
+        (
+            ".logo{width:150px;height:auto!important;max-height:100px!important}",
+            112.5,
+            37.5,
+        ),
+        ("img{width:240px}", 180.0, 60.0),
+    ] {
+        let html = format!(
+            r#"<html><head><style>{css}</style></head><body><img class="logo" src="{}"></body></html>"#,
+            src.display()
+        );
+        let pdf = rendered(&html, &opts);
+        let s = drawn_image_sizes(&pdf);
+        assert!(
+            s.len() == 1 && (s[0].0 - w).abs() < 1.0 && (s[0].1.abs() - h).abs() < 1.0,
+            "outside the base path {css}: {s:?}, Chrome has {w} x {h}"
+        );
     }
     // A file with only a CSS width behaves the same.
     let pdf = rendered(
@@ -3147,6 +3294,52 @@ fn near_px(a: f32, b: f32) {
     assert!((a - b).abs() < 0.6, "{a} != {b}");
 }
 
+/// A table is `box-sizing: border-box` in dompdf 3.1.4 whatever the stylesheet says: `width: 100%`
+/// and `width: 300px` are the outer width, borders (and padding) included, for
+/// `border-collapse: collapse` and for `separate` alike (measured). The content-box rule that
+/// `box_sizing: dompdf` applies to every other box made a collapsed table overflow its container by
+/// half the sum of its side borders, and a separate one by the whole of its borders and padding.
+/// `box_sizing: css` has always laid tables out border-box, so it is the reference.
+#[test]
+fn box_sizing_dompdf_keeps_tables_border_box() {
+    let page = |table_css: &str| {
+        format!(
+            r#"<!DOCTYPE html><html><head><style>@page {{ margin: 0 }} * {{ margin: 0; padding: 0 }}
+            body {{ padding: 20px }} table {{ {table_css} }} td {{ background: #c00 }}</style></head>
+            <body><table><tr><td>a</td><td>c</td></tr></table></body></html>"#
+        )
+    };
+    // The right edge of the painted red (cells; the table's own background for separate tables).
+    let widest = |table_css: &str, mode: &str| {
+        let pdf = rendered(&page(table_css), &json!({"margin": 0, "box_sizing": mode}));
+        filled_rects(&pdf, 1)
+            .iter()
+            .filter(|(_, c)| c[0] > 0.7 && c[1] < 0.1 && c[2] < 0.1)
+            .map(|(r, _)| r[0] + r[2])
+            .fold(0.0f32, f32::max)
+    };
+    let collapsed = "width: 100%; border-collapse: collapse;";
+    let separate = "width: 100%; border-collapse: separate; border-spacing: 0; border: 4px solid #c00; padding: 6px; background: #c00;";
+    let cases = [
+        // (table css, expected right edge in px: the container's 774 minus the unpainted outer half
+        // of a collapsed border)
+        (format!("{collapsed} border-left: 4px solid #c00; border-right: 1px solid #c00"), 772.0),
+        (format!("{collapsed} border-left: 8px solid #c00"), 773.0),
+        (format!("{collapsed} border-right: 4px solid #c00"), 771.0),
+        (separate.to_string(), 773.7),
+        (
+            "width: 300px; border-collapse: separate; border-spacing: 0; border: 4px solid #c00; padding: 6px; background: #c00;".to_string(),
+            320.0,
+        ),
+    ];
+    for (css, want) in cases {
+        for mode in ["css", "dompdf"] {
+            let edge = widest(&css, mode);
+            assert!((edge - want).abs() < 0.9, "{mode} {css}: {edge} != {want}");
+        }
+    }
+}
+
 /// dompdf 3.1.4 does not implement `box-sizing`: every box is content-box, even under
 /// `* { box-sizing: border-box }`. `box_sizing: "dompdf"` does the same; `"css"` honours it.
 #[test]
@@ -3187,13 +3380,20 @@ fn box_sizing_dompdf_makes_every_box_content_box_and_css_honours_it() {
     );
 }
 
-fn strut_html(inner: &str, style: &str) -> String {
+fn image_data_uri() -> String {
     use base64::Engine as _;
     let png = base64::engine::general_purpose::STANDARD
         .encode(std::fs::read(fixture("assets/logo.png")).unwrap());
+    format!("data:image/png;base64,{png}")
+}
+
+fn strut_html(inner: &str, style: &str) -> String {
     let inner = inner.replace(
         "IMG",
-        &format!(r#"<img src="data:image/png;base64,{png}" style="width: 40px; height: 40px">"#),
+        &format!(
+            r#"<img src="{}" style="width: 40px; height: 40px">"#,
+            image_data_uri()
+        ),
     );
     format!(
         r#"<!DOCTYPE html><html><head><style>@page {{ margin: 0 }} body {{ margin: 0; font-family: 'DejaVu Sans' }}
@@ -3218,6 +3418,149 @@ fn dompdf_line_height_has_no_strut_for_an_image_only_line() {
     assert!(css[3] > 63.0, "the css line keeps the strut: {css:?}");
     let default = red_box(&rendered(&html, &json!({"margin": 0})));
     near_px(default[3], css[3]);
+}
+
+/// `[x, y, width, height]` (CSS px from the page's top left) of every image a page draws, from the
+/// `cm` that precedes each `Do` with the transforms in force (`q` / `Q` / `cm`) applied.
+fn drawn_image_boxes(pdf: &[u8], page: usize) -> Vec<[f32; 4]> {
+    type M = [f32; 6];
+    fn mul(a: M, b: M) -> M {
+        // a applied first, then b (PDF row-vector convention).
+        [
+            a[0] * b[0] + a[1] * b[2],
+            a[0] * b[1] + a[1] * b[3],
+            a[2] * b[0] + a[3] * b[2],
+            a[2] * b[1] + a[3] * b[3],
+            a[4] * b[0] + a[5] * b[2] + b[4],
+            a[4] * b[1] + a[5] * b[3] + b[5],
+        ]
+    }
+    let doc = parse(pdf);
+    let pid = *doc.get_pages().get(&(page as u32)).expect("page exists");
+    let page_h = doc
+        .get_object(pid)
+        .and_then(|o| o.as_dict())
+        .ok()
+        .and_then(|d| d.get(b"MediaBox").ok())
+        .and_then(|o| o.as_array().ok())
+        .map(|a| num(&a[3]))
+        .expect("MediaBox");
+    let content = lopdf::content::Content::decode(&doc.get_page_content(pid)).unwrap();
+    let (mut ctm, mut stack, mut out): (M, Vec<M>, Vec<[f32; 4]>) =
+        ([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], Vec::new(), Vec::new());
+    for op in &content.operations {
+        match op.operator.as_str() {
+            "q" => stack.push(ctm),
+            "Q" => ctm = stack.pop().unwrap_or(ctm),
+            "cm" if op.operands.len() == 6 => {
+                let m = [0, 1, 2, 3, 4, 5].map(|i| num(&op.operands[i]));
+                ctm = mul(m, ctm);
+            }
+            "Do" => {
+                let xs = [0.0f32, 1.0].map(|u| [0.0f32, 1.0].map(|v| (u, v)));
+                let pts: Vec<(f32, f32)> = xs
+                    .iter()
+                    .flatten()
+                    .map(|&(u, v)| {
+                        (
+                            u * ctm[0] + v * ctm[2] + ctm[4],
+                            u * ctm[1] + v * ctm[3] + ctm[5],
+                        )
+                    })
+                    .collect();
+                let (x0, x1) = pts
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+                let (y0, y1) = pts
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+                out.push([
+                    x0 / 0.75,
+                    (page_h - y1) / 0.75,
+                    (x1 - x0) / 0.75,
+                    (y1 - y0) / 0.75,
+                ]);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `strut_html` with a second kind of image: `IMG` is 40px, `@BIG@` 80px.
+fn mixed_html(inner: &str, style: &str) -> String {
+    let big = format!(
+        r#"<img src="{}" style="width: 80px; height: 80px">"#,
+        image_data_uri()
+    );
+    strut_html(inner, style).replace("@BIG@", &big)
+}
+
+/// dompdf (`FrameReflower\Block::vertical_align`) leaves an inline box alone when it is the only
+/// thing on its line (white space and `<br>` do not count): measured with dompdf 3.1.4, a 48px image
+/// in a div with 14px of padding is drawn at y = 14, not at 0.8 * the line box minus its height.
+/// With the baseline shift applied to it too, the image rose 0.2 * its height out of the box.
+#[test]
+fn dompdf_line_height_leaves_a_lone_image_where_it_sits() {
+    let dompdf = json!({"margin": 0, "line_height": "dompdf"});
+    for inner in ["IMG", " IMG ", "\n  IMG\n", "IMG<br>"] {
+        let html = strut_html(inner, "padding: 14px 0; font-size: 16px");
+        let pdf = rendered(&html, &dompdf);
+        let (b, img) = (red_box(&pdf), drawn_image_boxes(&pdf, 1));
+        assert_eq!(img.len(), 1, "{inner:?}");
+        near_px(img[0][1] - b[1], 14.0);
+        near_px(img[0][3], 40.0);
+    }
+    // The css modes put the image on the line's top too (the strut only adds below it).
+    for opts in [
+        json!({"margin": 0, "line_height": "css"}),
+        json!({"margin": 0}),
+    ] {
+        let pdf = rendered(
+            &strut_html("IMG", "padding: 14px 0; font-size: 16px"),
+            &opts,
+        );
+        near_px(drawn_image_boxes(&pdf, 1)[0][1] - red_box(&pdf)[1], 14.0);
+    }
+}
+
+/// An image in a cell beside a taller one, `vertical-align: middle`: centred in the row.
+#[test]
+fn dompdf_line_height_centres_a_lone_image_in_its_cell() {
+    let html = strut_html(
+        r#"<table style="border-collapse: separate; border-spacing: 0; background: #c00"><tr>
+        <td style="vertical-align: middle; padding: 0">IMG</td>
+        <td style="padding: 0"><div style="height: 100px; background: #fff"></div></td></tr></table>"#,
+        "background: none; font-size: 16px",
+    );
+    let pdf = rendered(&html, &json!({"margin": 0, "line_height": "dompdf"}));
+    let (b, img) = (red_box(&pdf), drawn_image_boxes(&pdf, 1));
+    near_px(b[3], 100.0);
+    // (100 - 40) / 2
+    near_px(img[0][1] - b[1], 30.0);
+}
+
+/// With text (or another box) on the line, dompdf puts the baseline 0.8 of the line box below its
+/// top and the image's bottom on it, whether the image is shorter or taller than the text. (Measured
+/// with dompdf 3.1.4: a 20px image beside 16px text bottoms at 29.7 for a line of 24.6; an 80px one
+/// beside the same text bottoms at 64 for a line of 80, so it sticks out above the box.)
+#[test]
+fn dompdf_line_height_puts_an_image_that_shares_its_line_on_the_baseline() {
+    let dompdf = json!({"margin": 0, "line_height": "dompdf"});
+    for inner in ["IMG HHH", "@BIG@ HHH", "IMG IMG", "HHH IMG"] {
+        let html = mixed_html(inner, "padding: 10px 0; font-size: 16px");
+        let pdf = rendered(&html, &dompdf);
+        let (b, imgs) = (red_box(&pdf), drawn_image_boxes(&pdf, 1));
+        let line = b[3] - 20.0;
+        for img in imgs {
+            let bottom = img[1] + img[3] - b[1] - 10.0;
+            assert!(
+                (bottom - 0.8 * line).abs() < 0.6,
+                "{inner:?}: the image bottom is at {bottom}, 0.8 of the {line}px line is {}",
+                0.8 * line
+            );
+        }
+    }
 }
 
 /// White space between two items is not an item: it does not make the line taller either.
