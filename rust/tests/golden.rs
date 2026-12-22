@@ -545,7 +545,10 @@ fn a_small_dashed_ring_is_drawn_as_a_whole_ring() {
     let strokes = dashed_strokes(&rendered(html, &json!({"default_fonts": false})));
     // 10px box, 2px border, radius 5: the centre line is a circle of radius 4 (perimeter 25.1px).
     // Every side is two 45-degree arcs shorter than one dash (6px), so each comes out solid.
-    assert!(strokes.len() >= 8, "expected 8 arc strokes, got {strokes:?}");
+    assert!(
+        strokes.len() >= 8,
+        "expected 8 arc strokes, got {strokes:?}"
+    );
     let perimeter = 2.0 * std::f32::consts::PI * 4.0;
     let painted: f32 = strokes.iter().map(|(_, chord, _)| chord).sum();
     assert!(
@@ -554,7 +557,10 @@ fn a_small_dashed_ring_is_drawn_as_a_whole_ring() {
     );
     for (dash, chord, _) in &strokes {
         assert_eq!(dash.len(), 1, "dashed: one length for dash and gap");
-        assert!(*chord < dash[0], "an arc shorter than the dash is solid: {chord} vs {dash:?}");
+        assert!(
+            *chord < dash[0],
+            "an arc shorter than the dash is solid: {chord} vs {dash:?}"
+        );
     }
 }
 
@@ -565,7 +571,10 @@ fn a_small_dotted_ring_keeps_a_dot_on_every_arc() {
         .ring { width: 6px; height: 6px; margin: 20px; border: 2px dotted #92400e; border-radius: 5px; }
         </style></head><body><div class="ring"></div></body></html>"#;
     let strokes = dashed_strokes(&rendered(html, &json!({"default_fonts": false})));
-    assert!(strokes.len() >= 8, "expected 8 arc strokes, got {strokes:?}");
+    assert!(
+        strokes.len() >= 8,
+        "expected 8 arc strokes, got {strokes:?}"
+    );
     for (dash, _, _) in &strokes {
         assert_eq!(dash.len(), 2, "dotted: [0, gap]");
         assert!(dash[0].abs() < 1e-3 && dash[1] >= 4.0 - 1e-3, "{dash:?}");
@@ -1979,10 +1988,14 @@ fn a_row_that_straddles_the_page_end_keeps_its_cells_together() {
         assert_eq!(texts.len(), 2, "{name}: {texts:?}");
         assert!(texts[0].contains("filler"), "{name}: {texts:?}");
         for w in [
-            "A line1", "A line2", "A line3", "A line4", "A line5", "A line6", "B single", "next row",
+            "A line1", "A line2", "A line3", "A line4", "A line5", "A line6", "B single",
+            "next row",
         ] {
             assert!(texts[1].contains(w), "{name}: {w} on page 2: {texts:?}");
-            assert!(!texts[0].contains(w), "{name}: {w} not on page 1: {texts:?}");
+            assert!(
+                !texts[0].contains(w),
+                "{name}: {w} not on page 1: {texts:?}"
+            );
         }
         if !name.contains("empty") {
             assert!(texts[1].contains("C single"), "{name}: {texts:?}");
@@ -3020,7 +3033,8 @@ fn table_cell_content_follows_vertical_align_middle_top_and_bottom() {
     let row = valign_html("", "").replace("<tr>", "<tr style=\"vertical-align: bottom\">");
     let b = baselines(&row, &opts);
     assert!((b[2] - b[0] - 10.5).abs() < 0.3, "{b:?}");
-    let attr = valign_html("", "").replace("<td style=\"\">AAA", "<td valign=\"top\" style=\"\">AAA");
+    let attr =
+        valign_html("", "").replace("<td style=\"\">AAA", "<td valign=\"top\" style=\"\">AAA");
     let attr = attr.replace("<td style=\"\">4x", "<td valign=\"bottom\" style=\"\">4x");
     let b = baselines(&attr, &opts);
     assert!((b[2] - b[0] - 10.5).abs() < 0.3, "{b:?}");
@@ -3033,7 +3047,10 @@ fn table_cell_blocks_and_rowspan_cells_are_aligned_in_their_row() {
         table { border-spacing: 0 } td { padding: 6px }</style></head><body>
         <table><tr><td><div>AAA</div><div>BBB</div></td><td><div>4x</div></td></tr></table></body></html>"#;
     let b = baselines(blocks, &opts);
-    assert!((b[2] - b[0] - 5.25).abs() < 0.3, "block children are centred: {b:?}");
+    assert!(
+        (b[2] - b[0] - 5.25).abs() < 0.3,
+        "block children are centred: {b:?}"
+    );
 
     let span = r#"<!DOCTYPE html><html><head><style>@page { margin: 0 } body { margin: 0; font-size: 9pt }
         table { border-spacing: 0 } td { padding: 6px }</style></head><body>
@@ -3049,7 +3066,8 @@ fn table_cell_blocks_and_rowspan_cells_are_aligned_in_their_row() {
 
 #[test]
 fn a_collapsed_table_cell_is_centred_too() {
-    let html = valign_html("", "").replace("<table>", "<table style=\"border-collapse: collapse\">");
+    let html =
+        valign_html("", "").replace("<table>", "<table style=\"border-collapse: collapse\">");
     let b = baselines(&html, &json!({"margin": 0}));
     assert!((b[2] - b[0] - 5.25).abs() < 0.5, "{b:?}");
 }
@@ -3076,7 +3094,13 @@ fn line_height_dompdf_gives_the_dompdf_line_box_and_css_stays_the_default() {
     let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} != {b}");
 
     near(pitch(&json!({"margin": 0}), "font-size: 9pt"), 10.5);
-    near(pitch(&json!({"margin": 0, "line_height": "css"}), "font-size: 9pt"), 10.5);
+    near(
+        pitch(
+            &json!({"margin": 0, "line_height": "css"}),
+            "font-size: 9pt",
+        ),
+        10.5,
+    );
     near(pitch(&dompdf, "font-size: 9pt"), 13.83);
     near(pitch(&dompdf, "font-size: 10pt"), 15.37);
     near(pitch(&dompdf, "font-size: 20pt; line-height: 1.2"), 30.73);
@@ -3084,7 +3108,10 @@ fn line_height_dompdf_gives_the_dompdf_line_box_and_css_stays_the_default() {
     // 30px = 22.5pt of a 10pt font: 22.5 / 10 * 12.80
     near(pitch(&dompdf, "font-size: 10pt; line-height: 30px"), 28.81);
     // The default mode is untouched by a line-height (26.67px, rounded to whole pixels: 27px).
-    near(pitch(&json!({"margin": 0}), "font-size: 10pt; line-height: 2"), 20.25);
+    near(
+        pitch(&json!({"margin": 0}), "font-size: 10pt; line-height: 2"),
+        20.25,
+    );
 }
 
 /// dompdf draws a line's text on a baseline 0.8 of the line box below its top.
@@ -3135,23 +3162,39 @@ fn box_sizing_dompdf_makes_every_box_content_box_and_css_honours_it() {
     near_px(default[2], 200.0);
     near_px(default[3], 100.0);
     // 200 + 2 * 10 + 2 * 5 by 100 + 2 * 10 + 2 * 5
-    let dompdf = red_box(&rendered(html, &json!({"margin": 0, "box_sizing": "dompdf"})));
+    let dompdf = red_box(&rendered(
+        html,
+        &json!({"margin": 0, "box_sizing": "dompdf"}),
+    ));
     near_px(dompdf[2], 230.0);
     near_px(dompdf[3], 130.0);
     // An inline `box-sizing` is ignored too, and so is the table default.
     let inline = r#"<!DOCTYPE html><html><head><style>@page { margin: 0 } body { margin: 0 }</style></head>
         <body><div style="box-sizing: border-box; width: 200px; height: 100px; padding: 10px; background: #c00"></div></body></html>"#;
-    near_px(red_box(&rendered(inline, &json!({"margin": 0, "box_sizing": "dompdf"})))[2], 220.0);
-    near_px(red_box(&rendered(inline, &json!({"margin": 0, "box_sizing": "css"})))[2], 200.0);
+    near_px(
+        red_box(&rendered(
+            inline,
+            &json!({"margin": 0, "box_sizing": "dompdf"}),
+        ))[2],
+        220.0,
+    );
+    near_px(
+        red_box(&rendered(
+            inline,
+            &json!({"margin": 0, "box_sizing": "css"}),
+        ))[2],
+        200.0,
+    );
 }
 
 fn strut_html(inner: &str, style: &str) -> String {
     use base64::Engine as _;
     let png = base64::engine::general_purpose::STANDARD
         .encode(std::fs::read(fixture("assets/logo.png")).unwrap());
-    let inner = inner.replace("IMG", &format!(
-        r#"<img src="data:image/png;base64,{png}" style="width: 40px; height: 40px">"#
-    ));
+    let inner = inner.replace(
+        "IMG",
+        &format!(r#"<img src="data:image/png;base64,{png}" style="width: 40px; height: 40px">"#),
+    );
     format!(
         r#"<!DOCTYPE html><html><head><style>@page {{ margin: 0 }} body {{ margin: 0; font-family: 'DejaVu Sans' }}
         div {{ background: #c00; {style} }}</style></head><body><div>{inner}</div></body></html>"#
@@ -3163,9 +3206,15 @@ fn strut_html(inner: &str, style: &str) -> String {
 #[test]
 fn dompdf_line_height_has_no_strut_for_an_image_only_line() {
     let html = strut_html("IMG", "padding: 10px; font-size: 16px");
-    let dompdf = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "dompdf"})));
+    let dompdf = red_box(&rendered(
+        &html,
+        &json!({"margin": 0, "line_height": "dompdf"}),
+    ));
     near_px(dompdf[3], 60.0);
-    let css = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "css"})));
+    let css = red_box(&rendered(
+        &html,
+        &json!({"margin": 0, "line_height": "css"}),
+    ));
     assert!(css[3] > 63.0, "the css line keeps the strut: {css:?}");
     let default = red_box(&rendered(&html, &json!({"margin": 0})));
     near_px(default[3], css[3]);
@@ -3175,7 +3224,10 @@ fn dompdf_line_height_has_no_strut_for_an_image_only_line() {
 #[test]
 fn dompdf_line_height_white_space_between_items_does_not_add_height() {
     let html = strut_html("\n  IMG \n  IMG\n", "padding: 10px; font-size: 16px");
-    let dompdf = red_box(&rendered(&html, &json!({"margin": 0, "line_height": "dompdf"})));
+    let dompdf = red_box(&rendered(
+        &html,
+        &json!({"margin": 0, "line_height": "dompdf"}),
+    ));
     near_px(dompdf[3], 60.0);
     assert!(dompdf[2] > 0.0);
 }
@@ -3232,7 +3284,9 @@ fn tj_runs(pdf: &[u8]) -> Vec<(f32, usize, Vec<f32>)> {
 }
 
 fn spaced_html(style: &str, text: &str) -> String {
-    format!(r#"<!DOCTYPE html><html><body style="font-size: 12pt; margin: 0"><p style="{style}">{text}</p></body></html>"#)
+    format!(
+        r#"<!DOCTYPE html><html><body style="font-size: 12pt; margin: 0"><p style="{style}">{text}</p></body></html>"#
+    )
 }
 
 /// Letter-spacing is the PDF character spacing (`Tc`), not a gap after every glyph in the `TJ`
@@ -3347,8 +3401,15 @@ fn glyph_strings_never_carry_unescaped_parentheses() {
 #[test]
 fn a_one_row_table_with_stacked_blocks_never_splits_across_a_page_break() {
     let teal = [0.059, 0.463, 0.431];
-    let cell = |d: &str| format!(r#"<td style="text-align:center;padding:0 2px;vertical-align:top"><div style="width:10px;height:10px;margin:0 auto;background:#0f766e"></div><div style="font-size:6.5pt;margin-top:3px;white-space:nowrap">{d}</div></td>"#);
-    let cells: String = ["01/26", "02/26", "03/26"].iter().map(|d| cell(d)).collect();
+    let cell = |d: &str| {
+        format!(
+            r#"<td style="text-align:center;padding:0 2px;vertical-align:top"><div style="width:10px;height:10px;margin:0 auto;background:#0f766e"></div><div style="font-size:6.5pt;margin-top:3px;white-space:nowrap">{d}</div></td>"#
+        )
+    };
+    let cells: String = ["01/26", "02/26", "03/26"]
+        .iter()
+        .map(|d| cell(d))
+        .collect();
     let tables: String = (0..30)
         .map(|_| format!(r#"<table style="border-collapse:collapse;margin-top:12px" cellpadding="0" cellspacing="0"><tr>{cells}</tr></table>"#))
         .collect();
@@ -3367,7 +3428,12 @@ fn a_one_row_table_with_stacked_blocks_never_splits_across_a_page_break() {
                 .filter(|(r, c)| near(c, &teal) && r[2] > 8.0 && r[2] < 12.0)
                 .count();
             let dates = t.matches("01/26").count() * 3;
-            assert_eq!(dots, dates, "height {height}, page {}: dots and dates are not together: {texts:?}", n + 1);
+            assert_eq!(
+                dots,
+                dates,
+                "height {height}, page {}: dots and dates are not together: {texts:?}",
+                n + 1
+            );
             dots_total += dots;
             dates_total += dates;
         }
@@ -3390,8 +3456,15 @@ fn a_row_that_straddles_the_page_end_moves_whole_to_the_next_page() {
     let mut seen = 0;
     for (n, t) in texts.iter().enumerate() {
         for i in 1..=12 {
-            let parts: Vec<bool> = ["a", "b", "c", "d", "e"].iter().map(|s| t.contains(&format!("R{i}{s}"))).collect();
-            assert!(parts.iter().all(|&p| p == parts[0]), "row {i} is split on page {}: {texts:?}", n + 1);
+            let parts: Vec<bool> = ["a", "b", "c", "d", "e"]
+                .iter()
+                .map(|s| t.contains(&format!("R{i}{s}")))
+                .collect();
+            assert!(
+                parts.iter().all(|&p| p == parts[0]),
+                "row {i} is split on page {}: {texts:?}",
+                n + 1
+            );
             seen += parts[0] as usize;
         }
     }
