@@ -4,6 +4,10 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 ## Unreleased
 
+### Added
+
+- `RustPdf\Testing\InteractsWithPdfSnapshots`: `assertPdfMatchesSnapshot()` pins a PDF's text lines, positions and page breaks (and optionally its pixels) in `tests/__snapshots__/rustpdf`, and fails with a readable diff when they change. Reads the PDF with poppler.
+
 ### Changed
 
 - README "When it fits" describes the dompdf-compatible defaults; the Tailwind numbers are labelled as browser-model (`css`) numbers.
