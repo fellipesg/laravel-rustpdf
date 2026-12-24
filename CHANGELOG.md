@@ -9,6 +9,9 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 - `RustPdf\Testing\InteractsWithPdfSnapshots`: `assertPdfMatchesSnapshot()` pins a PDF's text lines, positions and page breaks (and optionally its pixels) in `tests/__snapshots__/rustpdf`, and fails with a readable diff when they change. Reads the PDF with poppler.
 - `php artisan rustpdf:snapshot {view} --data= --name= --from=rustpdf|dompdf --visual --update --check --strict`, and `--all` over `config('rustpdf.snapshots.documents')`: the same snapshots without PHPUnit. `--check` never writes and exits non-zero on a difference, for CI. `--from=dompdf` renders the baseline with barryvdh/laravel-dompdf (now a dev dependency of the package, still only suggested for apps).
 
+- `docs/snapshots.md`: requirements (poppler), the dompdf migration workflow and its tolerances, the everyday workflow, the command reference, determinism, a GitHub Actions example and how to update the engine.
+- Docs recommend pinning the exact binary version (`fellipesg/htmlpdf:0.7.2`, not `0.7`) in production and CI, and updating it together with the package and the snapshots. The image examples use `0.8.0`.
+
 ### Changed
 
 - README "When it fits" describes the dompdf-compatible defaults; the Tailwind numbers are labelled as browser-model (`css`) numbers.

@@ -98,7 +98,8 @@ class Matcher
 
         $source = $options['source'] ?? 'rustpdf';
         $visual = (bool) ($options['visual'] ?? false);
-        $checks = $options['checks'] ?? self::SOURCES;
+        // A PDF that dompdf made is only ever compared with the dompdf baseline: the engines differ.
+        $checks = $options['checks'] ?? ($source === 'dompdf' && is_string($input) ? ['dompdf'] : self::SOURCES);
         $warnings = [];
 
         if ($input instanceof PDF && ! ($options['allow_remote'] ?? false) && ($input->getOptions()['remote_enabled'] ?? false)) {
@@ -163,7 +164,19 @@ class Matcher
             }
 
             if ($failures !== []) {
-                return ['status' => 'failed', 'message' => implode("\n\n", $failures), 'warnings' => $warnings];
+                $message = implode("\n\n", $failures);
+
+                // The baseline of this render's own source does not depend on the other baselines passing: write
+                // it when it is missing (and writing is allowed), and still fail.
+                if (! $this->update && ! $this->check && ! $this->ci && ! is_file($this->file($name, $source, 'json'))) {
+                    $created = $this->createOrUpdate($input, $path, $name, $source, $options, $current, $existing, $rasters, $warnings);
+                    if ($created['status'] === 'created') {
+                        $message .= "\n\n".$created['message'];
+                    }
+                    $warnings = $created['warnings'];
+                }
+
+                return ['status' => 'failed', 'message' => $message, 'warnings' => $warnings];
             }
 
             return $this->createOrUpdate($input, $path, $name, $source, $options, $current, $existing, $rasters, $warnings);

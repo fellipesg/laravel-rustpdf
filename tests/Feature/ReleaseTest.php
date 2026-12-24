@@ -22,10 +22,11 @@ class ReleaseTest extends TestCase
     public function test_image_tag_in_docs_matches_the_version(): void
     {
         foreach (['README.md', 'docs/installation.md', 'config/rustpdf.php'] as $file) {
-            $found = preg_match_all('#fellipesg/htmlpdf:(\d+\.\d+)(?![\d.])#', file_get_contents(self::ROOT.'/'.$file), $m);
+            $found = preg_match_all('#fellipesg/htmlpdf:(\d+\.\d+(?:\.\d+)?)(?![\d.])#', file_get_contents(self::ROOT.'/'.$file), $m);
 
             $this->assertGreaterThan(0, $found, "{$file} should show the image tag");
-            $this->assertSame([Release::imageTag()], array_values(array_unique($m[1])), "image tag in {$file}");
+            // The moving tag (0.7) or the exact pin (0.7.2) of this release, nothing older.
+            $this->assertSame([], array_values(array_diff($m[1], [Release::imageTag(), Release::VERSION])), "image tag in {$file}");
         }
     }
 
