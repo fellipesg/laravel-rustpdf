@@ -1,6 +1,6 @@
 # PDF snapshots: design
 
-Status: proposal, no code yet. The maintainer approves this before phase 2.
+Status: approved on 2026-12-24, with the recommendations of section 8. Implementation follows in phases 2 to 4.
 
 ## 0. Goal
 
