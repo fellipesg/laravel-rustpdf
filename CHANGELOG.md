@@ -2,18 +2,22 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
-## Unreleased
+## 0.8.0 — 2026-12-24
+
+PDF snapshots, and page and body margins like dompdf. `htmlpdf` 0.8.0 (image tag `0.8`) and package `v0.8.0`.
+
+Install: `COPY --from=fellipesg/htmlpdf:0.8.0 /htmlpdf /usr/local/bin/htmlpdf`, or `php artisan rustpdf:install-binary`.
 
 ### Added
 
 - `RustPdf\Testing\InteractsWithPdfSnapshots`: `assertPdfMatchesSnapshot()` pins a PDF's text lines, positions and page breaks (and optionally its pixels) in `tests/__snapshots__/rustpdf`, and fails with a readable diff when they change. Reads the PDF with poppler.
 - `php artisan rustpdf:snapshot {view} --data= --name= --from=rustpdf|dompdf --visual --update --check --strict`, and `--all` over `config('rustpdf.snapshots.documents')`: the same snapshots without PHPUnit. `--check` never writes and exits non-zero on a difference, for CI. `--from=dompdf` renders the baseline with barryvdh/laravel-dompdf (now a dev dependency of the package, still only suggested for apps).
-
 - `docs/snapshots.md`: requirements (poppler), the dompdf migration workflow and its tolerances, the everyday workflow, the command reference, determinism, a GitHub Actions example and how to update the engine.
-- Docs recommend pinning the exact binary version (`fellipesg/htmlpdf:0.7.2`, not `0.7`) in production and CI, and updating it together with the package and the snapshots. The image examples use `0.8.0`.
+- Docs recommend pinning the exact binary version (`fellipesg/htmlpdf:0.8.0`, not `0.8`) in production and CI, and updating it together with the package and the snapshots.
 
 ### Changed
 
+- `php artisan rustpdf:install-binary` and the "not on the PATH" error print the exact image tag (`fellipesg/htmlpdf:0.8.0`) instead of `0.8`.
 - README "When it fits" describes the dompdf-compatible defaults; the Tailwind numbers are labelled as browser-model (`css`) numbers.
 
 ### Fixed

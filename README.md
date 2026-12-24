@@ -55,10 +55,10 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. Add the binary to your application's image:
 
 ```dockerfile
-COPY --from=fellipesg/htmlpdf:0.7.2 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.8.0 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
-Pin the exact version in production and CI: `0.7.2` stays the same, while `0.7` follows every 0.7.x release. Update the binary together with the package and your [PDF snapshots](docs/snapshots.md). `php artisan rustpdf:install-binary` installs the exact version the package expects.
+Pin the exact version in production and CI: `0.8.0` stays the same, while `0.8` follows every 0.8.x release. Update the binary together with the package and your [PDF snapshots](docs/snapshots.md). `php artisan rustpdf:install-binary` installs the exact version the package expects.
 
 For local development on macOS or Linux without Docker, the package can download the binary for your machine, check it against the release's `SHA256SUMS` and put it in `bin/htmlpdf`:
 
