@@ -3829,3 +3829,119 @@ fn a_row_taller_than_a_page_still_splits_and_keeps_all_its_content() {
     }
     assert!(all.contains("After"));
 }
+
+// ---- default_margin: the margin of a document that sets none ----
+
+/// First text run of a one-line page: (x, baseline from the top) in pt.
+fn first_run_origin(page_css: &str, opts: &serde_json::Value) -> (f32, f32) {
+    let html = format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>{page_css} body {{ margin: 0 }} p {{ margin: 0 }}</style></head><body><p>Linha</p></body></html>"
+    );
+    let r = text_runs(&rendered(&html, opts));
+    (r[0].x, r[0].baseline_from_top)
+}
+
+fn with(key: &str, value: &str) -> serde_json::Value {
+    let mut o = base_options();
+    o[key] = json!(value);
+    o
+}
+
+const MM_20: f32 = 56.693;
+const MM_12: f32 = 34.016;
+
+#[test]
+fn default_margin_applies_when_the_document_sets_no_page_margin_and_omitted_keeps_20mm() {
+    let (x, y) = first_run_origin("", &with("default_margin", "12mm"));
+    let (x20, y20) = first_run_origin("", &base_options());
+    assert!((x - MM_12).abs() < 0.1, "left edge at 12 mm, got {x}");
+    assert!(
+        (x20 - MM_20).abs() < 0.1,
+        "omitted: fulgur's 20 mm, got {x20}"
+    );
+    assert!(
+        (y20 - y - (MM_20 - MM_12)).abs() < 0.1,
+        "top margin too: {y20} vs {y}"
+    );
+}
+
+#[test]
+fn default_margin_takes_the_same_syntax_as_margin() {
+    let (x, y) = first_run_origin("", &with("default_margin", "10mm 30mm"));
+    let (_, y10) = first_run_origin("", &with("default_margin", "10mm"));
+    assert!((x - 30.0 * 72.0 / 25.4).abs() < 0.1, "left 30 mm, got {x}");
+    assert!((y - y10).abs() < 0.1, "top 10 mm in both");
+}
+
+#[test]
+fn an_author_page_margin_wins_over_default_margin() {
+    let (x, _) = first_run_origin("@page { margin: 15mm }", &with("default_margin", "12mm"));
+    assert!((x - 15.0 * 72.0 / 25.4).abs() < 0.1, "got {x}");
+}
+
+#[test]
+fn default_margin_fills_the_sides_an_author_page_rule_leaves_unset() {
+    // dompdf: its user-agent `@page { margin: 1.2cm }` stays under `@page { margin-top: 30mm }`.
+    let (x, y) = first_run_origin(
+        "@page { margin-top: 30mm }",
+        &with("default_margin", "12mm"),
+    );
+    let (_, y12) = first_run_origin("", &with("default_margin", "12mm"));
+    assert!(
+        (x - MM_12).abs() < 0.1,
+        "left side from default_margin, got {x}"
+    );
+    assert!(
+        (y - y12 - (30.0 - 12.0) * 72.0 / 25.4).abs() < 0.1,
+        "top side from the author rule: {y} vs {y12}"
+    );
+    // The same, the other way round: an author left margin leaves the top at the default.
+    let (x, y) = first_run_origin(
+        "@page { margin-left: 25mm }",
+        &with("default_margin", "12mm"),
+    );
+    assert!((x - 25.0 * 72.0 / 25.4).abs() < 0.1, "got {x}");
+    assert!(
+        (y - y12).abs() < 0.1,
+        "top from default_margin: {y} vs {y12}"
+    );
+}
+
+#[test]
+fn the_margin_option_wins_over_default_margin_and_the_page_rule() {
+    let mut o = with("default_margin", "12mm");
+    o["margin"] = json!("25mm");
+    let want = 25.0 * 72.0 / 25.4;
+    let (x, _) = first_run_origin("", &o);
+    assert!((x - want).abs() < 0.1, "no @page: got {x}");
+    let (x, _) = first_run_origin("@page { margin: 15mm }", &o);
+    assert!((x - want).abs() < 0.1, "with @page: got {x}");
+}
+
+// ---- box_sizing: dompdf also gives the body no margin, like dompdf's stylesheet ----
+
+fn body_origin(style: &str, box_sizing: &str) -> f32 {
+    let html = format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>{style} p {{ margin: 0 }}</style></head><body><p>Linha</p></body></html>"
+    );
+    let mut o = with("default_margin", "1.2cm");
+    o["box_sizing"] = json!(box_sizing);
+    text_runs(&rendered(&html, &o))[0].x
+}
+
+#[test]
+fn box_sizing_dompdf_has_no_body_margin_and_an_author_body_margin_wins() {
+    let x = body_origin("", "dompdf");
+    assert!((x - MM_12).abs() < 0.1, "text at the page margin, got {x}");
+    let x = body_origin("body { margin: 20px }", "dompdf");
+    assert!(
+        (x - MM_12 - 15.0).abs() < 0.1,
+        "author body margin (20px = 15pt) wins, got {x}"
+    );
+}
+
+#[test]
+fn box_sizing_css_keeps_the_8px_body_margin() {
+    let x = body_origin("", "css");
+    assert!((x - MM_12 - 6.0).abs() < 0.1, "8px = 6pt, got {x}");
+}

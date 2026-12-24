@@ -113,6 +113,14 @@ return [
         // content-box, even under `* { box-sizing: border-box }`. 'dompdf' (the default) does the
         // same, so width and height keep meaning the content box; 'css' honours the property.
         'box_sizing' => env('RUSTPDF_BOX_SIZING', 'dompdf'),
+
+        // The page margin of a document with no `@page { margin }` of its own (number = mm, or
+        // 1 to 4 CSS lengths like 'margin'). dompdf 3.1.4's user-agent stylesheet gives every
+        // page `@page { margin: 1.2cm }`, so this is the default here: the same usable width and
+        // page breaks as dompdf. Applied side by side, as in dompdf: `@page { margin-top: 2cm }`
+        // keeps 1.2cm on the other three sides. 'margin' above overrides it. Set null (or
+        // RUSTPDF_DEFAULT_MARGIN=20mm) for htmlpdf's own 20mm.
+        'default_margin' => env('RUSTPDF_DEFAULT_MARGIN', '1.2cm'),
     ],
 
     /*

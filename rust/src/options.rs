@@ -20,6 +20,9 @@ pub struct Options {
     pub paper: Option<(f32, f32)>,
     pub landscape: Option<bool>,
     pub margin: Option<Margin>,
+    /// `default_margin`: the margin of a document that sets none, per side (the base the `@page`
+    /// cascade starts from). `margin` overrides it.
+    pub default_margin: Option<Margin>,
     pub base_path: Option<PathBuf>,
     pub chroot: Vec<PathBuf>,
     pub fonts: Vec<PathBuf>,
@@ -115,6 +118,7 @@ const KNOWN_KEYS: &[&str] = &[
     "paper",
     "orientation",
     "margin",
+    "default_margin",
     "base_path",
     "chroot",
     "fonts",
@@ -180,7 +184,10 @@ impl Options {
             );
         }
         if let Some(v) = non_null(&map, "margin") {
-            o.margin = Some(parse_margin(v)?);
+            o.margin = Some(parse_margin("margin", v)?);
+        }
+        if let Some(v) = non_null(&map, "default_margin") {
+            o.default_margin = Some(parse_margin("default_margin", v)?);
         }
         if let Some(v) = non_null(&map, "base_path") {
             let p = string_opt("base_path", v)?;
@@ -424,20 +431,20 @@ fn parse_paper(v: &Value) -> Result<(f32, f32), CliError> {
     }
 }
 
-fn parse_margin(v: &Value) -> Result<Margin, CliError> {
-    let bad = |m: &str| CliError::invalid_option("margin", m.to_string());
+fn parse_margin(name: &'static str, v: &Value) -> Result<Margin, CliError> {
+    let bad = |m: &str| CliError::invalid_option(name, m.to_string());
     match v {
         Value::Number(n) => {
             let mm = n
                 .as_f64()
                 .filter(|d| d.is_finite() && *d >= 0.0)
-                .ok_or_else(|| bad("margin must not be negative"))?;
+                .ok_or_else(|| bad(&format!("{name} must not be negative")))?;
             Ok(Margin::uniform_mm(mm as f32))
         }
         Value::String(s) => parse_margin_css(s).map_err(|m| bad(&m)),
-        _ => Err(bad(
-            "margin must be a number (mm) or a CSS-like string such as \"10mm 15mm\"",
-        )),
+        _ => Err(bad(&format!(
+            "{name} must be a number (mm) or a CSS-like string such as \"10mm 15mm\""
+        ))),
     }
 }
 
@@ -576,6 +583,33 @@ mod tests {
         let m = parse_margin_css("5 6 7").unwrap();
         assert_eq!(m.right, m.left);
         assert_eq!(parse_margin_css("0").unwrap().top, 0.0);
+    }
+
+    #[test]
+    fn default_margin_is_parsed_like_margin_and_is_not_margin() {
+        let o = ok("{}");
+        assert!(o.default_margin.is_none());
+        let o = ok(r#"{"default_margin":"1.2cm"}"#);
+        let m = o.default_margin.unwrap();
+        assert!((m.top - 34.016).abs() < 0.01 && m.top == m.left);
+        assert!(o.margin.is_none());
+        let m = ok(r#"{"default_margin":12}"#).default_margin.unwrap();
+        assert!((m.right - 34.016).abs() < 0.01);
+        let m = ok(r#"{"default_margin":"10mm 20mm"}"#)
+            .default_margin
+            .unwrap();
+        assert!(m.top < m.left);
+        assert!(ok(r#"{"default_margin":null}"#).default_margin.is_none());
+        assert!(ok(r#"{"default_margin":"1cm"}"#).warnings.is_empty());
+        for j in [
+            r#"{"default_margin":-1}"#,
+            r#"{"default_margin":"1 2 3 4 5"}"#,
+            r#"{"default_margin":"10em"}"#,
+            r#"{"default_margin":true}"#,
+        ] {
+            let e = bad(j);
+            assert_eq!(e.exit, 2, "{j}");
+        }
     }
 
     #[test]

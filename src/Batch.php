@@ -175,6 +175,13 @@ class Batch
         return $this;
     }
 
+    public function defaultMargin(string|int|float|null $margin): static
+    {
+        $this->template->defaultMargin($margin);
+
+        return $this;
+    }
+
     /**
      * @param  array<string, string>  $info
      */
