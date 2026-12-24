@@ -254,4 +254,41 @@ class SnapshotCommandTest extends TestCase
         $this->assertSame(1, $code, $output);
         $this->assertStringContainsString('dompdf snapshot', $output);
     }
+
+    public function test_a_dompdf_render_is_not_compared_with_a_rustpdf_baseline(): void
+    {
+        if (! class_exists(\Barryvdh\DomPDF\PDF::class)) {
+            $this->markTestSkipped('barryvdh/laravel-dompdf is not installed.');
+        }
+
+        $this->snapshot(['view' => 'snap-a', '--data' => $this->dataFile('One')]);
+
+        [$code, $output] = $this->snapshot(['view' => 'snap-a', '--from' => 'dompdf', '--data' => $this->dataFile('Something else entirely')]);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('created snap-a', $output);
+        $this->assertFileExists($this->file('snap-a.dompdf.json'));
+    }
+
+    public function test_the_rustpdf_baseline_is_created_even_when_the_dompdf_one_differs(): void
+    {
+        if (! class_exists(\Barryvdh\DomPDF\PDF::class)) {
+            $this->markTestSkipped('barryvdh/laravel-dompdf is not installed.');
+        }
+
+        $this->snapshot(['view' => 'snap-a', '--from' => 'dompdf', '--data' => $this->dataFile('One')]);
+
+        [$code, $output] = $this->snapshot(['view' => 'snap-a', '--data' => $this->dataFile('A quite different title')]);
+
+        $this->assertSame(1, $code, $output);
+        $this->assertStringContainsString('dompdf snapshot', $output);
+        $this->assertStringContainsString('snapshot created: ', $output);
+        $this->assertFileExists($this->file('snap-a.rustpdf.json'));
+
+        // The rustpdf baseline exists now: --check reports only the dompdf differences.
+        [$code, $output] = $this->snapshot(['view' => 'snap-a', '--check' => true, '--data' => $this->dataFile('A quite different title')]);
+        $this->assertSame(1, $code, $output);
+        $this->assertStringContainsString('dompdf snapshot', $output);
+        $this->assertStringNotContainsString('rustpdf snapshot', $output);
+    }
 }

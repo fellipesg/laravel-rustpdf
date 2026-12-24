@@ -251,6 +251,32 @@ class PdfSnapshotTest extends TestCase
         $this->assertStringContainsString("dompdf snapshot 'both'", $message);
     }
 
+    public function test_a_dompdf_pdf_is_never_compared_with_a_rustpdf_baseline(): void
+    {
+        $this->attempt($this->items(90), 'solo');
+        $path = $this->dir.'/other.pdf';
+        $this->items(40)->save($path);
+
+        // Only a rustpdf baseline exists: nothing to compare with, so the dompdf baseline is created.
+        $this->assertStringStartsWith('incomplete: snapshot created', $this->attempt($path, 'solo', ['source' => 'dompdf']));
+        $this->assertFileExists($this->snapshotFile('solo.dompdf.json'));
+        $this->assertFileDoesNotExist($this->snapshotFile('solo.rustpdf.diff.txt'));
+    }
+
+    public function test_a_missing_baseline_of_the_renders_own_source_is_created_even_when_another_baseline_fails(): void
+    {
+        $path = $this->dir.'/old.pdf';
+        $this->items(90)->save($path);
+        $this->attempt($path, 'mig', ['source' => 'dompdf']);
+
+        $message = $this->attempt($this->items(40), 'mig', ['source' => 'rustpdf']);
+
+        $this->assertStringContainsString("dompdf snapshot 'mig'", $message);
+        $this->assertStringContainsString('snapshot created: ', $message);
+        $this->assertStringStartsNotWith('incomplete', $message);
+        $this->assertFileExists($this->snapshotFile('mig.rustpdf.json'));
+    }
+
     public function test_the_visual_option_passes_against_itself_and_fails_on_a_visible_change(): void
     {
         $block = fn (string $color) => Pdf::loadHTML("<p>Same text</p><div style=\"height:200pt;background:{$color}\"></div>");

@@ -24,4 +24,5 @@ The API follows `barryvdh/laravel-dompdf`, so switching is mostly an import chan
 1. `composer require rustpdf/laravel-rustpdf` and add the binary to your image.
 2. Replace the `Barryvdh\DomPDF\Facade\Pdf` import with `RustPdf\Facades\Pdf`.
 3. Copy the `options` array of `config/dompdf.php` into `config/rustpdf.php` (publish it with `php artisan vendor:publish --tag=rustpdf-config`).
-4. Render your documents, read `$pdf->getWarnings()` and compare the output.
+4. Render your documents, read `$pdf->getWarnings()` and compare the output. To compare it with what dompdf produced, make a baseline with laravel-dompdf before you switch (`php artisan rustpdf:snapshot pdf.invoice --from=dompdf`) and check against it afterwards (`php artisan rustpdf:snapshot --all --check`). See [snapshots.md](snapshots.md).
+5. Pin the exact binary version (`fellipesg/htmlpdf:0.7.2`) and update it together with the package; see [installation.md](installation.md#pinning-the-version).

@@ -20,7 +20,7 @@ return Pdf::loadView('invoices.show', ['invoice' => $invoice])
 
 This package suits applications that render many or large documents from Blade views and want to keep the look of their laravel-dompdf output.
 
-- You use laravel-dompdf and want to keep your code and your layout. The API is the same, so the change is the import. By default the output follows dompdf's layout (its line heights, its box sizing, table rows kept whole), so existing templates keep their look.
+- You use laravel-dompdf and want to keep your code and your layout. The API is the same, so the change is the import. By default the output follows dompdf's layout (its line heights, its box sizing, table rows kept whole), so existing templates keep their look. To prove it for your own templates, pin them with [PDF snapshots](docs/snapshots.md): render once with dompdf, switch, and compare.
 - It is faster and does not run out of memory. In the benchmark, 100 invoices take 0.92 s as a loop and 0.33 s with `Pdf::batch()`, against 13.2 s for dompdf. On a 20,000-row table (`table-20k`) laravel-rustpdf finishes in 3.5 s and 364 pages, while dompdf was killed by the out-of-memory killer and the Chromium-based packages ran out of memory inside the 4 GB cap.
 - You do not want Chrome, Node or wkhtmltopdf in your image. The renderer is one static binary added with a single `COPY` line, and a small document uses about 60 MB in its largest process.
 - With `RUSTPDF_BOX_SIZING=css` and `RUSTPDF_LINE_HEIGHT=css` (the browser model) it also renders modern CSS that dompdf does not support, such as flexbox, grid or Tailwind CSS v4 output. In that mode, on the `tailwind` document the page-1 RMSE against Chrome is 0.034, against 0.30 for dompdf and wkhtmltopdf, and 13 of 13 checks pass, against 7 or 8 of 13 (measured with htmlpdf 0.5.1, which had only the browser model; see `benchmarks/RESULTS.md`). With the default dompdf model a Tailwind or `border-box` layout renders as dompdf would, so boxes with padding grow. If your templates are written for Tailwind, switch to `css`.
@@ -34,6 +34,7 @@ The method and the full tables are in [Benchmarks](#benchmarks).
 - dompdf-compatible layout by default: dompdf's line heights and box model, and table rows kept whole across pages.
 - Flexbox, grid, `@page` margin boxes (headers, footers, page counters) and CSS page breaks, `thead` / `tfoot` repeated on every page. Tailwind CSS v4 output needs the `css` model (`RUSTPDF_BOX_SIZING=css`, `RUSTPDF_LINE_HEIGHT=css`).
 - Embedded DejaVu and Liberation fonts, so text draws on any machine; your own fonts through `@font-face` or the `fonts` option.
+- PDF snapshots for your own templates: `assertPdfMatchesSnapshot()` and `php artisan rustpdf:snapshot` fail with a readable diff when text, positions or page breaks change, against a dompdf baseline or a previous render. See [docs/snapshots.md](docs/snapshots.md).
 - Output is written by the binary straight to a file, so large PDFs do not pass through PHP memory.
 - `Pdf::batch()` for many documents in parallel from one process.
 - dompdf-compatible method names and options.
@@ -54,8 +55,10 @@ php artisan vendor:publish --tag=rustpdf-config   # optional
 The service provider and the `Pdf` alias are auto-discovered. Add the binary to your application's image:
 
 ```dockerfile
-COPY --from=fellipesg/htmlpdf:0.7 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.7.2 /htmlpdf /usr/local/bin/htmlpdf
 ```
+
+Pin the exact version in production and CI: `0.7.2` stays the same, while `0.7` follows every 0.7.x release. Update the binary together with the package and your [PDF snapshots](docs/snapshots.md). `php artisan rustpdf:install-binary` installs the exact version the package expects.
 
 For local development on macOS or Linux without Docker, the package can download the binary for your machine, check it against the release's `SHA256SUMS` and put it in `bin/htmlpdf`:
 
