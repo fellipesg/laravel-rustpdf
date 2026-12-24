@@ -38,21 +38,34 @@ class Matcher
 
     private readonly bool $update;
 
+    private readonly bool $check;
+
+    private readonly bool $strict;
+
     private readonly Extractor $extractor;
 
     private readonly Raster $raster;
 
     private readonly Comparator $comparator;
 
+    /**
+     * `$ci` and `$update` default to the CI and RUSTPDF_UPDATE_SNAPSHOTS environment variables. `$check` compares
+     * only: it never writes a baseline and a missing one is a failure. `$strict` makes a stale accepted difference
+     * a failure too. The last two are for `rustpdf:snapshot --check [--strict]`; the assertion uses neither.
+     */
     public function __construct(
         private readonly string $directory,
         ?bool $ci = null,
         ?bool $update = null,
         ?Poppler $poppler = null,
+        bool $check = false,
+        bool $strict = false,
     ) {
         $poppler ??= new Poppler;
         $this->ci = $ci ?? (string) getenv('CI') !== '';
         $this->update = $update ?? filter_var(getenv('RUSTPDF_UPDATE_SNAPSHOTS'), FILTER_VALIDATE_BOOLEAN);
+        $this->check = $check;
+        $this->strict = $strict;
         $this->extractor = new Extractor($poppler);
         $this->raster = new Raster($poppler);
         $this->comparator = new Comparator;
@@ -135,9 +148,16 @@ class Matcher
                 $failures[] = Report::short($name, $existingSource, $differences, $result['notes'], $report);
             }
 
-            if (! $this->update) {
+            if (! $this->update && ! $this->strict) {
                 foreach (Comparator::stale($accepted, array_values(array_unique($used))) as $entry) {
                     $warnings[] = "Accepted difference matched nothing (stale), remove it from {$name}.accepted.json: "
+                        .json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                }
+            }
+
+            if ($this->strict && ! $this->update) {
+                foreach (Comparator::stale($accepted, array_values(array_unique($used))) as $entry) {
+                    $failures[] = "Accepted difference matched nothing (stale), remove it from {$name}.accepted.json: "
                         .json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 }
             }
@@ -168,6 +188,15 @@ class Matcher
         $needJson = ! is_file($jsonFile);
         $needPng = $visual && ! is_file($this->file($name, $source, 'p1.png'));
         $anyExisting = $existing !== [] || array_filter(self::SOURCES, fn (string $s) => is_file($this->file($name, $s, 'json'))) !== [];
+
+        if ($this->check && ! $this->update) {
+            // Compare only: nothing to compare against, or no image to compare with, is a failure.
+            $missing = $existing === [] ? $jsonFile : ($needPng ? $this->file($name, $source, 'p1.png') : null);
+
+            return $missing === null
+                ? ['status' => 'passed', 'message' => '', 'warnings' => $warnings]
+                : ['status' => 'failed', 'message' => "PDF snapshot missing: {$missing}. Create it with rustpdf:snapshot (without --check).", 'warnings' => $warnings];
+        }
 
         $write = $this->update || ($needJson && (! $anyExisting || isset($options['source']))) || (! $needJson && $needPng);
 

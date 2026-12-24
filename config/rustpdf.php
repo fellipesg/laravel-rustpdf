@@ -116,9 +116,18 @@ return [
     ],
 
     /*
-    | PDF snapshot tests (RustPdf\Testing\InteractsWithPdfSnapshots). `path` is the
-    | directory the baselines are written to; `documents` is the list of documents
-    | the snapshot command reads (not used yet).
+    | PDF snapshots (RustPdf\Testing\InteractsWithPdfSnapshots and `php artisan rustpdf:snapshot`).
+    |
+    | `path`: the directory the baselines are written to.
+    |
+    | `documents`: what `rustpdf:snapshot --all` reads. A list of entries:
+    |   'view'    the Blade view name (required)
+    |   'data'    the view data: the path of a JSON file, of a PHP file that returns an array, an array, or null
+    |   'name'    the snapshot name; default: the view name with dots replaced by dashes
+    |   'options' the assertion options (max_dx, max_dy, visual, checks...), plus 'from' => 'rustpdf'|'dompdf'
+    |             (alias 'source'), the renderer and baseline source for this entry (default: --from, else rustpdf)
+    |
+    |   ['view' => 'pdf.invoice', 'data' => base_path('tests/fixtures/invoice.php'), 'name' => 'invoice', 'options' => []],
     */
     'snapshots' => [
         'path' => base_path('tests/__snapshots__/rustpdf'),

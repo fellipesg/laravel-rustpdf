@@ -110,6 +110,23 @@ class TryCommandTest extends TestCase
         $this->assertFileDoesNotExist($file.'.dompdf.pdf');
     }
 
+    public function test_it_compares_with_dompdf_when_it_is_installed(): void
+    {
+        if (! class_exists(\Barryvdh\DomPDF\PDF::class)) {
+            $this->markTestSkipped('barryvdh/laravel-dompdf is not installed.');
+        }
+        $file = $this->dir.'/doc.html';
+        copy(__DIR__.'/../fixtures/page.html', $file);
+
+        $this->artisan('rustpdf:try', ['input' => $file])
+            ->expectsOutputToContain('laravel-dompdf')
+            ->doesntExpectOutputToContain('not installed')
+            ->doesntExpectOutputToContain('dompdf: failed')
+            ->assertSuccessful();
+
+        $this->assertStringStartsWith('%PDF', file_get_contents(realpath($this->dir).'/doc.html.dompdf.pdf'));
+    }
+
     public function test_it_reports_warnings_without_engine_noise(): void
     {
         $file = $this->dir.'/doc.html';
