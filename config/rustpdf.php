@@ -115,4 +115,14 @@ return [
         'box_sizing' => env('RUSTPDF_BOX_SIZING', 'dompdf'),
     ],
 
+    /*
+    | PDF snapshot tests (RustPdf\Testing\InteractsWithPdfSnapshots). `path` is the
+    | directory the baselines are written to; `documents` is the list of documents
+    | the snapshot command reads (not used yet).
+    */
+    'snapshots' => [
+        'path' => base_path('tests/__snapshots__/rustpdf'),
+        'documents' => [],
+    ],
+
 ];
