@@ -30,7 +30,11 @@ abstract class TestCase extends Orchestra
 
     protected function getPackageProviders($app): array
     {
-        return [RustPdfServiceProvider::class];
+        return array_values(array_filter([
+            RustPdfServiceProvider::class,
+            // A dev dependency: rustpdf:try and rustpdf:snapshot --from=dompdf use it.
+            class_exists(\Barryvdh\DomPDF\ServiceProvider::class) ? \Barryvdh\DomPDF\ServiceProvider::class : null,
+        ]));
     }
 
     protected function getPackageAliases($app): array

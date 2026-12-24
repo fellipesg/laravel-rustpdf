@@ -5,6 +5,7 @@ namespace RustPdf;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use RustPdf\Console\InstallBinaryCommand;
+use RustPdf\Console\SnapshotCommand;
 use RustPdf\Console\TryCommand;
 
 class RustPdfServiceProvider extends ServiceProvider
@@ -56,6 +57,7 @@ class RustPdfServiceProvider extends ServiceProvider
             $this->commands([
                 InstallBinaryCommand::class,
                 TryCommand::class,
+                SnapshotCommand::class,
             ]);
         }
     }
