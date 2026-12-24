@@ -2,6 +2,12 @@
 
 All notable changes to the `htmlpdf` binary and the Laravel package. The image tag (`fellipesg/htmlpdf:<major>.<minor>`) matches `htmlpdf --version`.
 
+## Unreleased
+
+### Changed
+
+- README "When it fits" describes the dompdf-compatible defaults; the Tailwind numbers are labelled as browser-model (`css`) numbers.
+
 ## 0.7.2 — 2026-12-22
 
 Fixes found comparing a real document against dompdf 3.1.4. `htmlpdf` 0.7.2 (image tag `0.7`) and package `v0.7.2`.
