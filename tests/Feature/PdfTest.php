@@ -129,6 +129,30 @@ class PdfTest extends TestCase
         $this->assertSame('css', Pdf::loadHTML('<p>x</p>')->setOption('box_sizing', 'css')->getOptions()['box_sizing']);
     }
 
+    public function test_default_margin_is_dompdfs_12mm_and_can_be_changed_or_dropped(): void
+    {
+        $this->assertSame('1.2cm', config('rustpdf.options.default_margin'));
+
+        Pdf::loadHTML('<p>x</p>')->output();
+        $this->assertSame('1.2cm', $this->lastCall()['options']['default_margin']);
+        $this->assertArrayNotHasKey('margin', $this->lastCall()['options']);
+
+        Pdf::loadHTML('<p>x</p>')->defaultMargin('10mm 15mm')->output();
+        $this->assertSame('10mm 15mm', $this->lastCall()['options']['default_margin']);
+
+        Pdf::loadHTML('<p>x</p>')->defaultMargin(12)->output();
+        $this->assertSame(12, $this->lastCall()['options']['default_margin']);
+
+        // Null drops the key, so the binary keeps its own 20 mm.
+        Pdf::loadHTML('<p>x</p>')->defaultMargin(null)->output();
+        $this->assertArrayNotHasKey('default_margin', $this->lastCall()['options']);
+
+        config(['rustpdf.options.default_margin' => '20mm']);
+        Pdf::loadHTML('<p>x</p>')->output();
+        $this->assertSame('20mm', $this->lastCall()['options']['default_margin']);
+        $this->assertSame('5mm', Pdf::loadHTML('<p>x</p>')->setOption('default_margin', '5mm')->getOptions()['default_margin']);
+    }
+
     public function test_each_facade_call_is_a_new_document(): void
     {
         $a = Pdf::loadHTML('<p>a</p>')->setPaper('a5');

@@ -47,13 +47,16 @@ impl UserAgentStylesheet {
 
     /// htmlpdf patch: `box-sizing: content-box !important` on everything but tables (see
     /// [`crate::set_dompdf_box_sizing`]), parsed once. dompdf lays a table out border-box: its
-    /// `width` is the outer width, borders and padding included.
+    /// `width` is the outer width, borders and padding included. `body { margin: 0 }` (not
+    /// `!important`, so an author rule wins): dompdf's stylesheet gives the body no margin, where
+    /// the default sheet has 8px.
     pub fn content_box_sheet() -> Self {
         static SHEET: LazyLock<UserAgentStylesheet> = LazyLock::new(|| {
             UserAgentStylesheet::parse(
                 "* { box-sizing: content-box !important }\n\
                  *::before, *::after { box-sizing: content-box !important }\n\
-                 table { box-sizing: border-box !important }",
+                 table { box-sizing: border-box !important }\n\
+                 body { margin: 0 }",
             )
         });
         SHEET.clone()

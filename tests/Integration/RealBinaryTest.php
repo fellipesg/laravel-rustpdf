@@ -86,6 +86,24 @@ class RealBinaryTest extends TestCase
         $this->assertMatchesRegularExpression('/^Page size:\s+595\.\d+ x 419\.\d+ pts/m', $info);
     }
 
+    public function test_a_document_without_a_page_margin_gets_dompdfs_12mm_not_20mm(): void
+    {
+        $html = '<style>body{margin:0}</style><p style="margin:0">margem</p>';
+
+        $left = function (\RustPdf\PDF $doc): float {
+            $path = $this->dir.'/margin.pdf';
+            file_put_contents($path, $doc->output());
+            preg_match('/<word xMin="([\d.]+)"/', $this->exec(['pdftotext', '-bbox', $path, '-']), $m);
+
+            return (float) $m[1];
+        };
+
+        // 1.2cm = 34.0pt, 20mm = 56.7pt.
+        $this->assertEqualsWithDelta(34.0, $left(Pdf::loadHTML($html)), 0.6);
+        $this->assertEqualsWithDelta(56.7, $left(Pdf::loadHTML($html)->defaultMargin(null)), 0.6);
+        $this->assertEqualsWithDelta(42.5, $left(Pdf::loadHTML('<style>@page{margin:15mm}</style>'.$html)), 0.6);
+    }
+
     public function test_relative_image_resolves_against_public_path(): void
     {
         $pdf = Pdf::loadHTML('<img src="img/dot.png" style="width:50px"><p>ok</p>');

@@ -112,6 +112,16 @@ class PDF
         return $this->setOptions(['box_sizing' => $mode]);
     }
 
+    /**
+     * The page margin of a document with no `@page { margin }`, side by side (number = mm, or
+     * CSS lengths such as '1.2cm' or '10mm 15mm'). The package default is dompdf's 1.2cm, see
+     * config/rustpdf.php. Null goes back to htmlpdf's 20mm.
+     */
+    public function defaultMargin(string|int|float|null $margin): static
+    {
+        return $this->setOptions(['default_margin' => $margin]);
+    }
+
     public function loadHTML(string $string, ?string $encoding = null): static
     {
         if ($encoding !== null && strcasecmp($encoding, 'UTF-8') !== 0) {

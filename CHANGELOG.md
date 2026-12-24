@@ -13,6 +13,12 @@ All notable changes to the `htmlpdf` binary and the Laravel package. The image t
 
 - README "When it fits" describes the dompdf-compatible defaults; the Tailwind numbers are labelled as browser-model (`css`) numbers.
 
+### Fixed
+
+- A document with no `@page { margin }` was laid out with fulgur's 20 mm margins, while dompdf 3.1.4's stylesheet gives every page `@page { margin: 1.2cm }`, so the usable width and the page breaks differed. New `default_margin` option (same syntax as `margin`): the base the `@page` cascade starts from, overlaid per side by the document's own `@page` margins (`@page { margin-top: 2cm }` keeps `default_margin` on the other three sides, like dompdf); `margin` still overrides everything and an omitted `default_margin` keeps the binary's 20 mm. The Laravel package sends `1.2cm` by default (`config('rustpdf.options.default_margin')`, `RUSTPDF_DEFAULT_MARGIN`, `->defaultMargin()` on `Pdf` and `Batch`). `box_sizing: dompdf` also resets the `body` margin to 0 (the browser default is 8px, dompdf has none; an author `body { margin }` wins), so the first text sits exactly where dompdf puts it. Engine patches `fulgur-blitz 0016-default-margin` and `blitz-dom 0012-dompdf-body-margin`.
+
+**Upgrade note:** documents without an `@page` margin now get 12 mm margins on every page instead of 20 mm (like dompdf), so lines are wider and page breaks can move. Documents without a `body` margin rule also lose the browser's 8px around the body in `box_sizing: dompdf` mode, like dompdf. Set `RUSTPDF_DEFAULT_MARGIN=20mm` and `RUSTPDF_BOX_SIZING=css` to keep the old layout.
+
 ## 0.7.2 — 2026-12-22
 
 Fixes found comparing a real document against dompdf 3.1.4. `htmlpdf` 0.7.2 (image tag `0.7`) and package `v0.7.2`.

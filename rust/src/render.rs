@@ -116,6 +116,9 @@ pub fn build_engine(
     if let Some(l) = opts.landscape {
         b = b.landscape(l);
     }
+    if let Some(m) = opts.default_margin {
+        b = b.default_margin(m);
+    }
     if let Some(m) = opts.margin {
         b = b.margin(m);
     }

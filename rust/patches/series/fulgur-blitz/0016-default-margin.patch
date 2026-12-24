@@ -1,0 +1,76 @@
+# default margin: EngineBuilder::default_margin(Margin) is the base of the @page margin cascade (instead of fulgur's 20 mm) without being an override, so a document's own @page margin wins per side and margin() still overrides everything.
+
+diff -ruN a/src/engine.rs b/src/engine.rs
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -109,6 +109,7 @@
+     pub fn builder() -> EngineBuilder {
+         EngineBuilder {
+             config_builder: Config::builder(),
++            default_margin: None,
+             assets: None,
+             base_path: None,
+             template: None,
+@@ -1392,6 +1393,7 @@
+ 
+ pub struct EngineBuilder {
+     config_builder: ConfigBuilder,
++    default_margin: Option<Margin>,
+     assets: Option<AssetBundle>,
+     base_path: Option<PathBuf>,
+     template: Option<(String, String)>,
+@@ -1411,6 +1413,14 @@
+         self
+     }
+ 
++    /// The page margin of a document that sets none: the base the `@page` cascade starts from
++    /// (instead of fulgur's 20 mm), overlaid per side by the document's `@page { margin }` rules
++    /// like a user-agent `@page` rule. [`margin`](Self::margin) still overrides everything.
++    pub fn default_margin(mut self, margin: Margin) -> Self {
++        self.default_margin = Some(margin);
++        self
++    }
++
+     pub fn landscape(mut self, landscape: bool) -> Self {
+         self.config_builder = self.config_builder.landscape(landscape);
+         self
+@@ -1516,8 +1526,14 @@
+             }
+         }
+ 
++        let mut config = self.config_builder.build();
++        if let Some(m) = self.default_margin {
++            if !config.overrides.margin {
++                config.margin = m;
++            }
++        }
+         Engine {
+-            config: self.config_builder.build(),
++            config,
+             assets: self.assets,
+             base_path: self.base_path,
+             template: self.template,
+@@ -1610,6 +1626,23 @@
+         assert!((config.page_size.width - 612.0).abs() < 0.01);
+         assert!((config.page_size.height - 792.0).abs() < 0.01);
+         assert!(config.overrides.page_size);
++    }
++
++    #[test]
++    fn builder_default_margin_is_not_an_override_and_margin_wins() {
++        let engine = Engine::builder()
++            .default_margin(Margin::uniform(34.0))
++            .build();
++        let config = engine.config();
++        assert_eq!(config.margin, Margin::uniform(34.0));
++        assert!(!config.overrides.margin);
++
++        let engine = Engine::builder()
++            .default_margin(Margin::uniform(34.0))
++            .margin(Margin::uniform(10.0))
++            .build();
++        assert_eq!(engine.config().margin, Margin::uniform(10.0));
++        assert!(engine.config().overrides.margin);
+     }
+ 
+     #[test]
