@@ -14,11 +14,12 @@
         "symfony/process": "^7.0|^8.0"
     },
     "require-dev": {
+        "barryvdh/laravel-dompdf": "^3.1",
         "orchestra/testbench": "^9.0|^10.0|^11.0",
         "phpunit/phpunit": "^11.0|^12.0"
     },
     "suggest": {
-        "barryvdh/laravel-dompdf": "Lets `php artisan rustpdf:try` render your document with dompdf too and compare."
+        "barryvdh/laravel-dompdf": "Lets `php artisan rustpdf:try` render your document with dompdf too and compare, and `php artisan rustpdf:snapshot --from=dompdf` pin a dompdf baseline to migrate against."
     },
     "autoload": {
         "psr-4": {
