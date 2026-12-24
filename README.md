@@ -18,19 +18,21 @@ return Pdf::loadView('invoices.show', ['invoice' => $invoice])
 
 ## When it fits
 
-This package suits applications that render many or large documents from Blade views and want to stay close to the laravel-dompdf API.
+This package suits applications that render many or large documents from Blade views and want to keep the look of their laravel-dompdf output.
 
-- You use laravel-dompdf and it is slow or runs out of memory. The API is the same, so the change is the import. In the benchmark, 100 invoices take 0.92 s as a loop and 0.33 s with `Pdf::batch()`, against 13.2 s for dompdf. On a 20,000-row table (`table-20k`) laravel-rustpdf finishes in 3.5 s and 364 pages, while dompdf was killed by the out-of-memory killer and the Chromium-based packages ran out of memory inside the 4 GB cap.
-- Your templates use CSS that dompdf does not support, such as flexbox, grid or Tailwind CSS v4 output. On the `tailwind` document the page-1 RMSE against Chrome is 0.034, against 0.30 for dompdf and wkhtmltopdf, and 13 of 13 checks pass, against 7 or 8 of 13.
+- You use laravel-dompdf and want to keep your code and your layout. The API is the same, so the change is the import. By default the output follows dompdf's layout (its line heights, its box sizing, table rows kept whole), so existing templates keep their look.
+- It is faster and does not run out of memory. In the benchmark, 100 invoices take 0.92 s as a loop and 0.33 s with `Pdf::batch()`, against 13.2 s for dompdf. On a 20,000-row table (`table-20k`) laravel-rustpdf finishes in 3.5 s and 364 pages, while dompdf was killed by the out-of-memory killer and the Chromium-based packages ran out of memory inside the 4 GB cap.
 - You do not want Chrome, Node or wkhtmltopdf in your image. The renderer is one static binary added with a single `COPY` line, and a small document uses about 60 MB in its largest process.
+- With `RUSTPDF_BOX_SIZING=css` and `RUSTPDF_LINE_HEIGHT=css` (the browser model) it also renders modern CSS that dompdf does not support, such as flexbox, grid or Tailwind CSS v4 output. In that mode, on the `tailwind` document the page-1 RMSE against Chrome is 0.034, against 0.30 for dompdf and wkhtmltopdf, and 13 of 13 checks pass, against 7 or 8 of 13 (measured with htmlpdf 0.5.1, which had only the browser model; see `benchmarks/RESULTS.md`). With the default dompdf model a Tailwind or `border-box` layout renders as dompdf would, so boxes with padding grow. If your templates are written for Tailwind, switch to `css`.
 
-It is not the right fit if you need JavaScript, remote assets from internal hosts, output identical to Chrome, or complex floats across page breaks; see [docs/limitations.md](docs/limitations.md). In that case, look at [spatie/laravel-pdf](https://github.com/spatie/laravel-pdf) or [Browsershot](https://github.com/spatie/browsershot).
+It is not the right fit if you need JavaScript, remote assets from internal hosts, or complex floats across page breaks; see [docs/limitations.md](docs/limitations.md). It is also not the right fit if you need PDF/A, PDF/UA (tagged, accessible PDF) or ZUGFeRD / Factur-X e-invoices: [Fagus](https://github.com/nforst/fagus) renders like Chrome and writes those. For output identical to Chrome, look at [spatie/laravel-pdf](https://github.com/spatie/laravel-pdf) or [Browsershot](https://github.com/spatie/browsershot).
 
 The method and the full tables are in [Benchmarks](#benchmarks).
 
 ## Features
 
-- Flexbox, grid, Tailwind CSS v4 output, `@page` margin boxes (headers, footers, page counters) and CSS page breaks, `thead` / `tfoot` repeated on every page.
+- dompdf-compatible layout by default: dompdf's line heights and box model, and table rows kept whole across pages.
+- Flexbox, grid, `@page` margin boxes (headers, footers, page counters) and CSS page breaks, `thead` / `tfoot` repeated on every page. Tailwind CSS v4 output needs the `css` model (`RUSTPDF_BOX_SIZING=css`, `RUSTPDF_LINE_HEIGHT=css`).
 - Embedded DejaVu and Liberation fonts, so text draws on any machine; your own fonts through `@font-face` or the `fonts` option.
 - Output is written by the binary straight to a file, so large PDFs do not pass through PHP memory.
 - `Pdf::batch()` for many documents in parallel from one process.
