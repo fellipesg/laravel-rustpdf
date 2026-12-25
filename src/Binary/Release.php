@@ -9,7 +9,7 @@ namespace RustPdf\Binary;
 final class Release
 {
     /** The htmlpdf version the package expects. Keep in step with rust/Cargo.toml and the image tag in the docs. */
-    public const VERSION = '0.7.2';
+    public const VERSION = '0.8.0';
 
     public const REPOSITORY = 'fellipesg/laravel-rustpdf';
 

@@ -29,7 +29,7 @@ class InstallBinaryCommand extends Command
                 $os,
                 $arch,
                 implode(', ', Release::PLATFORMS),
-                Release::imageTag(),
+                Release::VERSION,
             ));
 
             return self::FAILURE;

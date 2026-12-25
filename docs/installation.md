@@ -18,10 +18,10 @@ The package renders by running `htmlpdf`, a static Rust binary built on the [ful
 Copy it out of the published image into your application's image:
 
 ```dockerfile
-COPY --from=fellipesg/htmlpdf:0.7.2 /htmlpdf /usr/local/bin/htmlpdf
+COPY --from=fellipesg/htmlpdf:0.8.0 /htmlpdf /usr/local/bin/htmlpdf
 ```
 
-The image tag matches the `htmlpdf --version` line. `0.7.2` pins one release; `0.7` follows every 0.7.x release, so a rebuild can change the output without any change in your code; `latest` and `edge` also exist. Pin the exact version in production and CI, and see [Pinning the version](#pinning-the-version). The same image is also published at `ghcr.io/fellipesg/htmlpdf`, which has no Docker Hub pull rate limit. The binary is a single static file (about 27 MB, with the DejaVu and Liberation fonts included) with no runtime dependencies, so it works on Debian, Ubuntu and Alpine based images, on amd64 and arm64.
+The image tag matches the `htmlpdf --version` line. `0.8.0` pins one release; `0.8` follows every 0.8.x release, so a rebuild can change the output without any change in your code; `latest` and `edge` also exist. Pin the exact version in production and CI, and see [Pinning the version](#pinning-the-version). The same image is also published at `ghcr.io/fellipesg/htmlpdf`, which has no Docker Hub pull rate limit. The binary is a single static file (about 27 MB, with the DejaVu and Liberation fonts included) with no runtime dependencies, so it works on Debian, Ubuntu and Alpine based images, on amd64 and arm64.
 
 Keep the binary inside the image rather than on a bind mount: on Docker Desktop a binary run from a bind mount is paged in through virtiofs and starts much slower.
 
@@ -55,7 +55,7 @@ After a launch attempt the same file keeps hanging even without the attribute. D
 
 ### Pinning the version
 
-Pin the exact binary version, in your Dockerfile and in CI (`fellipesg/htmlpdf:0.7.2`, not `0.7`). A new patch release can move lines by a point or two, and you want that to happen when you choose, with your [snapshots](snapshots.md) next to it, not when an image is rebuilt. Update the binary together with the package and with the snapshots: update both, run `php artisan rustpdf:snapshot --all --check`, review the differences, then update the baselines or accept them.
+Pin the exact binary version, in your Dockerfile and in CI (`fellipesg/htmlpdf:0.8.0`, not `0.8`). A new patch release can move lines by a point or two, and you want that to happen when you choose, with your [snapshots](snapshots.md) next to it, not when an image is rebuilt. Update the binary together with the package and with the snapshots: update both, run `php artisan rustpdf:snapshot --all --check`, review the differences, then update the baselines or accept them.
 
 `php artisan rustpdf:install-binary` already installs the exact version the package expects (`RustPdf\Binary\Release::VERSION`, from the GitHub Release `htmlpdf-v<version>`), so with Composer locking the package version, the binary it installs is pinned too. For a Docker image, keep the tag in your Dockerfile equal to that version.
 
@@ -74,7 +74,7 @@ Point `RUSTPDF_BINARY` at the result.
 
 ```bash
 htmlpdf --version
-# htmlpdf 0.7.2
+# htmlpdf 0.8.0
 # fulgur 0.41.0
 ```
 
